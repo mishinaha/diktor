@@ -713,7 +713,7 @@ and handle_site env body clauses =
   in
   let op_full cl = match Tree.get_resolved cl with Some (Tree.ROp op) -> Some (op, false) | Some (Tree.RNeverOp op) -> Some (op, true) | _ -> None in
   let ops = List.filter_map (fun cl -> Option.map (fun o -> (cl, o)) (op_full cl)) clauses in
-  let effect =
+  let eff =
     match ops with
     | (_, (op, _)) :: _ -> effect_sym env.tb (Type.intern (fst (split_last_dot (Type.name_of op))))
     | [] -> bug "KIR の書き出し: 操作節のない handle です"
@@ -783,7 +783,7 @@ and handle_site env body clauses =
         finish fr ~order:(next_order ()) { pd_yield = true; pd_dicts = 0; pd_result = rep_of_node c.T.cl_body; pd_pats = []; pd_guard = None; pd_body = b };
         Some { I.p_fn = sym; p_caps = [] }
   in
-  I.Handle { I.h_tail = env.tail; h_effect = effect; h_body = body_part; h_ops = op_parts; h_return = ret_part; h_cancel = cancel_part }
+  I.Handle { I.h_tail = env.tail; h_effect = eff; h_body = body_part; h_ops = op_parts; h_return = ret_part; h_cancel = cancel_part }
 
 (* ## 18.11 キャプチャの番号の確定
 
