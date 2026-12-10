@@ -315,7 +315,7 @@ w.kir の types セクションの最後のバイトが W のフィールド数�
 runtime の印の付いた操作を持つエフェクトは、handle できない。
 プレリュードを Console だけを宣言するファイルに差し替え、ユーザのエフェクト W の handle を、プレリュードの Console の handle に書き換える。
 
-  $ printf 'pub effect Console = { write: (String) => Int32 }\n' > pconsole.kel
+  $ printf 'pub effect Console = { write: (String) => {} }\n' > pconsole.kel
   $ cat > hw.kel <<'EOF'
   > effect W = { write: (String) => Int32 }
   > let g(): Int32 = perform write("a") handle { case write(s) => resume(1) }
