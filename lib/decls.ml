@@ -572,7 +572,7 @@ let add_alias info =
   (* 組み込みスカラーの名前は、エイリアスでも再宣言できない(newtype と同じ検査)。
      C の既知名のシグネチャとの照合は型名で比べるので、type Float64 = String が通ると、
      照合は、Float64 と書いた宣言に対して、Float64 でなければならないという矛盾した診断を出す *)
-  if Hashtbl.mem reserved_type_names info.al_name && not !in_prelude then
+  if Hashtbl.mem reserved_type_names info.al_name then
     type_error ("組み込み型 " ^ Type.display_of info.al_name ^ " は型エイリアスで再宣言できません")
   else check_std_type_twin "型エイリアス" info.al_name;
   claim_type_name "型エイリアス" info.al_name;
@@ -650,7 +650,7 @@ let datas : (oid, data_info) Hashtbl.t = Hashtbl.create 64
 let ctor_owner : (oid, oid) Hashtbl.t = Hashtbl.create 128 (* コンストラクタ名 → データ型名 *)
 
 let add_data info =
-  if Hashtbl.mem reserved_type_names info.dd_name && not !in_prelude then
+  if Hashtbl.mem reserved_type_names info.dd_name then
     type_error ("組み込み型 " ^ Type.display_of info.dd_name ^ " は newtype で再宣言できません")
   else check_std_type_twin "newtype" info.dd_name;
   claim_type_name "newtype" info.dd_name;
@@ -735,7 +735,7 @@ let declare_effect name =
   (* 組み込みスカラーの名前は effect でも再宣言できない(add_alias と同じ検査)。型名の
      名前空間も newtype や型エイリアスと共有するので、effect List は List の再宣言に
      なる(§6.1 の type_namespace) *)
-  if Hashtbl.mem reserved_type_names name && not !in_prelude then
+  if Hashtbl.mem reserved_type_names name then
     type_error ("組み込み型 " ^ Type.display_of name ^ " は effect で再宣言できません")
   else check_std_type_twin "effect" name;
   claim_type_name "effect" name;
