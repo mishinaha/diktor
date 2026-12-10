@@ -4872,6 +4872,39 @@ let register_effect env (e : T.effect') =
       e.T.ef_ops
   in
   dup e.T.ef_ops;
+  (* 処理系が実装を持つ操作(Console の write、Print の print)は、
+     プレリュードが宣言する型を `(String) => {}` と照合する。
+     実装は引数を文字列として読み、Unit を返す。型の合わない宣言を受理すると、
+     型検査を通ったプログラムの中で、宣言の型と違う値が流れる。
+     エイリアスを展開した後の型で比べ、操作の行は比べない。
+     ほかの操作と、この操作のないエフェクトは、そのまま受理する。
+     診断は、その操作の型を指す *)
+  (if !Decls.in_prelude then
+     match List.assoc_opt e.T.ef_name Prims.prelude_string_ops with
+     | None -> ()
+     | Some op -> (
+         match (List.assoc_opt (intern op) ops, List.assoc_opt op e.T.ef_ops) with
+         | Some ty, Some te ->
+             let is_string t = match repr t with TCon (c, []) -> c = intern "String" | _ -> false in
+             let is_unit t = match repr t with TRecord r -> repr r = TRowEmpty | _ -> false in
+             let ok =
+               match repr ty with
+               | TArrow (p, r, _) -> (
+                   is_unit r
+                   &&
+                   match repr p with
+                   | TRecord row -> (
+                       match repr row with
+                       | TRowExtend (l, t, rest) -> l = Type.l_item && is_string t && repr rest = TRowEmpty
+                       | _ -> false)
+                   | _ -> false)
+               | _ -> false
+             in
+             if not ok then
+               at_node te (fun () ->
+                   type_error
+                     ("プレリュードの effect " ^ e.T.ef_name ^ " の操作 " ^ op ^ " の型は (String) => {} でなければなりません"))
+         | _ -> ()));
   Decls.set_effect_ops { Decls.ef_name = intern e.T.ef_name; ef_ops = ops }
 
 let binding_name (b : T.let_binding') = match snd b.T.lb_name with T.PVar x -> Some x | _ -> None

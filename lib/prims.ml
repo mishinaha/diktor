@@ -251,3 +251,10 @@ let runtime_effects = [ "Console" ]
 (* 上の一覧に Blocking を加えたもの。包含 runtime_effects ⊆ toplevel_effects が
    必ず成り立つように、連結で定義する *)
 let toplevel_effects = runtime_effects @ [ "Blocking" ]
+
+(* プレリュードが宣言するエフェクトのうち、処理系が実装を持つ操作である。
+   エフェクトの名前と操作の名前の組で、どの操作も文字列を 1 つ受け取って Unit を返す。
+   Console の write は実行の出力に、Print の print は対話的な実行の出力に使う。
+   実装は引数を文字列として読み、Unit を返すので、
+   第11章は、プレリュードのこれらの操作の型を `(String) => {}` と照合する *)
+let prelude_string_ops = [ ("Console", "write"); ("Print", "print") ]
