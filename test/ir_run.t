@@ -200,7 +200,7 @@ FILE を開けても書き込みに失敗すれば、出力が小さくても終
 以下のテストは、--no-prelude で書き出した .kir の 1 バイトを書き換え、検証で拒否されることを確かめる。
 書き換える位置は、ライタが書き出す表と式の順序と、起点のファイルの名前の長さで決まる。
 --no-prelude を付けているので、位置はプレリュードの内容によらない。
-ファイルの名前を変えると、元のファイルのパスの長さが変わった分だけ位置がずれる。
+ファイルの名前を変えると、元のファイルのパスの長さが変わった分だけ位置がずれる。辞書を取る extern の __int32_nex は実装のない名前なので、書き換える前の実行は実行時エラー(3)で終わる。
 
   $ cat > vrules.kel <<'EOF'
   > type class C1[A] { val a: (A) => Int32 }
@@ -209,17 +209,17 @@ FILE を開けても書き込みに失敗すれば、出力が小さくても終
   > type instance C1[T] { let a(t: T): Int32 = 1 }
   > type instance C2[T] { let b(t: T): Int32 = 2; let c(t: T): Int32 = 3 }
   > effect Out = { write: (String) => Int32 }
-  > extern "prim" let __int32_neg[A: Show](x: A): Int32
+  > extern "prim" let __int32_nex[A: Show](x: A): Int32
   > let twice[A: Add](x: A): A = x + x
   > let f(x: Int32): Int32 = { let p = x + 1; let q = p * 2; q }
   > let o(): Int32 @ {Out} = perform write("x")
-  > let r: Int32 = a(T) + b(T) + twice(1) + f(2) + __int32_neg(1)
+  > let r: Int32 = a(T) + b(T) + twice(1) + f(2) + __int32_nex(1)
   > newtype U = U1(Int32) | U2(Int32)
   > let m(u: U): Int32 = u match { case U1(x) => x case U2(y) => y }
   > let e: Boolean = {a = m(U1(1))} == {a = 1}
   > EOF
-  $ diktor --no-prelude --emit-ir vrules.kir vrules.kel && diktor --run-ir vrules.kir; echo "exit: $?"
-  exit: 0
+  $ diktor --no-prelude --emit-ir vrules.kir vrules.kel && diktor --run-ir vrules.kir 2> /dev/null; echo "exit: $?"
+  exit: 3
   $ patch_kir() { cp "$1" m.kir && printf "$3" | dd of=m.kir bs=1 seek="$2" conv=notrunc 2> /dev/null && diktor --run-ir m.kir; echo "exit: $?"; }
 
 組み込みの値は、付録 A.4 のシンボルを付録 A.4 の順に並べたものに限る。
@@ -278,7 +278,7 @@ dictapp が適用する値がグローバルなら、渡す辞書の数は、そ
 1 つ目は extern のグローバルが受け取る辞書の数を 1 から 2 に書き換え、2 つ目は適用する値を種類 fn のグローバルに書き換える。
 
   $ patch_kir vrules.kir 1083 '\002'
-  diktor: KIR の検証に失敗しました: 関数 main/r: main/__int32_neg に渡す辞書の数 1 が、受け取る数 2 と違います
+  diktor: KIR の検証に失敗しました: 関数 main/r: main/__int32_nex に渡す辞書の数 1 が、受け取る数 2 と違います
   exit: 65
   $ patch_kir vrules.kir 1336 '\016'
   diktor: KIR の検証に失敗しました: 関数 main/r: 辞書を受け取らないグローバル main/f に辞書を渡します
