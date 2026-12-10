@@ -40,7 +40,7 @@
 桁はコードポイント数で数える。マルチバイト文字を含む行と ASCII だけの行で、
 同じ位置のエラーが同じ桁になる:
 
-  $ printf 'let bad = { "\xe3\x81\x82\xe3\x81\x84\xe3\x81\x86"; nosuch }\n' > mb1.kel
+  $ printf 'let bad = { "\343\201\202\343\201\204\343\201\206"; nosuch }\n' > mb1.kel
   $ diktor --type-check mb1.kel
   ! mb1.kel:1:20: 型エラー: 未束縛の変数: nosuch
   [1]
@@ -53,12 +53,12 @@
 字句エラーの桁も同じ定義である。UTF-8 のデコーダを替えると、この性質は気付かないうちに
 崩れることがあるので、型エラーと字句エラーの両方をここで固定する:
 
-  $ printf 'let bad = { "\xe3\x81\x82\xe3\x81\x84\xe3\x81\x86"; \xc2\xa4 }\n' > mb3.kel
+  $ printf 'let bad = { "\343\201\202\343\201\204\343\201\206"; \302\244 }\n' > mb3.kel
   $ diktor --type-check mb3.kel
   mb3.kel:1:20: 字句エラー: 予期しない文字です: ¤
   [2]
 
-  $ printf 'let bad = { "abc"; \xc2\xa4 }\n' > mb4.kel
+  $ printf 'let bad = { "abc"; \302\244 }\n' > mb4.kel
   $ diktor --type-check mb4.kel
   mb4.kel:1:20: 字句エラー: 予期しない文字です: ¤
   [2]

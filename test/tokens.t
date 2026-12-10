@@ -445,7 +445,7 @@ NBSP、ソフトハイフン、U+200B〜U+200F、U+2028〜U+202E、U+2060〜U+20
 文字そのものではなく U+XXXX の形で表示し、それ以外は文字のまま表示する。見えない文字を
 そのまま出すと、期待出力として固定できないからである。文字の集合は第2章 §2.7 と同じ:
 
-  $ printf '\xef\xbb\xbflet x = 1\n' > bom.kel
+  $ printf '\357\273\277let x = 1\n' > bom.kel
   $ diktor --dump-tokens bom.kel
   bom.kel:1:1: 字句エラー: 予期しない文字です: U+FEFF
   [2]
@@ -455,12 +455,12 @@ NBSP、ソフトハイフン、U+200B〜U+200F、U+2028〜U+202E、U+2060〜U+20
 限っている(sample.kel:40-42)。文字列の中の BOM は値の一部になり、
 コメントの中の BOM は読み飛ばされる:
 
-  $ printf 'let x = 1\n\xef\xbb\xbflet y = 2\n' > bom2.kel
+  $ printf 'let x = 1\n\357\273\277let y = 2\n' > bom2.kel
   $ diktor --dump-tokens bom2.kel
   bom2.kel:2:1: 字句エラー: 予期しない文字です: U+FEFF
   [2]
 
-  $ printf 'let x = "a\xef\xbb\xbfb"\n' > bomstr.kel
+  $ printf 'let x = "a\357\273\277b"\n' > bomstr.kel
   $ diktor --dump-tokens bomstr.kel
      1  let
      1  x
@@ -468,7 +468,7 @@ NBSP、ソフトハイフン、U+200B〜U+200F、U+2028〜U+202E、U+2060〜U+20
      1  "a\239\187\191b"
      2  <EOF>
 
-  $ printf 'let x = 1 // a\xef\xbb\xbfb\n' > bomcom.kel
+  $ printf 'let x = 1 // a\357\273\277b\n' > bomcom.kel
   $ diktor --dump-tokens bomcom.kel
      1  let
      1  x
@@ -480,35 +480,35 @@ U+XXXX の形で表示する各区間の代表(C0 の垂直タブ、DEL、C1 の
 ソフトハイフン、ゼロ幅スペース、右から左への上書き、ワードジョイナ)。
 文字のまま表示する側の代表は test/errloc.t の ¤(U+00A4):
 
-  $ printf 'let x = 1 \x0b 2\n' > c0.kel
+  $ printf 'let x = 1 \013 2\n' > c0.kel
   $ diktor --dump-tokens c0.kel
   c0.kel:1:11: 字句エラー: 予期しない文字です: U+000B
   [2]
-  $ printf 'let x = 1 \x7f 2\n' > del.kel
+  $ printf 'let x = 1 \177 2\n' > del.kel
   $ diktor --dump-tokens del.kel
   del.kel:1:11: 字句エラー: 予期しない文字です: U+007F
   [2]
-  $ printf 'let x = 1 \xc2\x85 2\n' > nel.kel
+  $ printf 'let x = 1 \302\205 2\n' > nel.kel
   $ diktor --dump-tokens nel.kel
   nel.kel:1:11: 字句エラー: 予期しない文字です: U+0085
   [2]
-  $ printf 'let x = 1 \xc2\xa0 2\n' > nbsp.kel
+  $ printf 'let x = 1 \302\240 2\n' > nbsp.kel
   $ diktor --dump-tokens nbsp.kel
   nbsp.kel:1:11: 字句エラー: 予期しない文字です: U+00A0
   [2]
-  $ printf 'let x = 1 \xc2\xad 2\n' > shy.kel
+  $ printf 'let x = 1 \302\255 2\n' > shy.kel
   $ diktor --dump-tokens shy.kel
   shy.kel:1:11: 字句エラー: 予期しない文字です: U+00AD
   [2]
-  $ printf 'let x = 1 \xe2\x80\x8b 2\n' > zwsp.kel
+  $ printf 'let x = 1 \342\200\213 2\n' > zwsp.kel
   $ diktor --dump-tokens zwsp.kel
   zwsp.kel:1:11: 字句エラー: 予期しない文字です: U+200B
   [2]
-  $ printf 'let x = 1 \xe2\x80\xae 2\n' > rlo.kel
+  $ printf 'let x = 1 \342\200\256 2\n' > rlo.kel
   $ diktor --dump-tokens rlo.kel
   rlo.kel:1:11: 字句エラー: 予期しない文字です: U+202E
   [2]
-  $ printf 'let x = 1 \xe2\x81\xa0 2\n' > wj.kel
+  $ printf 'let x = 1 \342\201\240 2\n' > wj.kel
   $ diktor --dump-tokens wj.kel
   wj.kel:1:11: 字句エラー: 予期しない文字です: U+2060
   [2]

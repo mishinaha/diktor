@@ -340,7 +340,7 @@ let rec の右辺が関数でなければ、型検査で拒否する:
   diktor: ファイルを開けません: /no/such/file.kel: No such file or directory
   [64]
 
-  $ printf 'let x = 1\n// \xff\xfe\n' > badutf8.kel
+  $ printf 'let x = 1\n// \377\376\n' > badutf8.kel
   $ diktor badutf8.kel
   badutf8.kel:2:4: 字句エラー: 不正な UTF-8 バイト列です
   [2]
