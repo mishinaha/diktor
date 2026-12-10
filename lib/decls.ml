@@ -231,9 +231,10 @@ let c_known_signature name = List.assoc_opt name c_known_signatures
    照合しないと、`__int32_add` が String を取ると偽った宣言が型検査に通り、
    呼び出したときに実装が String の値を Int32 として読む。
 
-   照合は、プレリュードの宣言にも、`--no-prelude` を付けたユーザのファイルの宣言にも行う。
-   §6.2 のプレリュードの保護は、同梱のプレリュードが宣言した名前の再宣言を拒否するだけで、
-   プレリュードを外すか差し替えたときの宣言の型は調べないからである。
+   照合は、プレリュードの宣言にも、
+   プレリュードが宣言しなかった名前を束縛するユーザのファイルの宣言にも行う。
+   §6.2 のプレリュードの保護は、プレリュードが宣言した名前の再宣言を拒否するだけで、
+   プレリュード自身の宣言の型と、プレリュードが宣言しなかった名前の宣言の型は調べないからである。
 
    シグネチャは、引数の型の名前の並びと、返り値の型の名前の組である。
    型はどれも引数のない型構成子(Int32 / Int64 / Float64 / String / Boolean)である。
@@ -301,7 +302,7 @@ let prim_known_signatures : (string * (string list * string option)) list =
 
 let prim_known_signature name = List.assoc_opt name prim_known_signatures
 
-(* 診断に書く、シグネチャの綴りである。型の表示(第9章)と同じ形にする *)
+(* 診断に書く、シグネチャの表記である。型の表示(第9章)と同じ形にする *)
 let show_prim_known_signature (args, ret) =
   let params = "(" ^ String.concat ", " args ^ ") => " in
   match ret with Some r -> params ^ r | None -> "[A] " ^ params ^ "A"
@@ -722,7 +723,7 @@ let add_alias info =
    プレリュードの処理中でも同じである。
    プレリュードにだけ再宣言を許すと、
    `--prelude` で差し替えたプレリュードが `newtype Float64 = …` と宣言できる。
-   すると、型を名前で照合する検査(§6.2b)が、別の型を指す同じ名前で通ってしまう。
+   すると、型を名前で照合する検査(§6.2b、§6.2c)が、別の型を指す同じ名前で通ってしまう。
 
    `Never` は `reserved_type_names` に入れない。
    `Never` は §6.12 でコンストラクタが 0 個のデータ宣言として `datas` に登録されるので、
