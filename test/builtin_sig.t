@@ -207,3 +207,139 @@ Float64 を別の型にして、extern "C" の既知名 sin の照合を通そ�
   $ diktor --prelude bspre6.kel bsuse.kel
   ! bspre6.kel:1:1: 型エラー: 組み込み型 Float64 は newtype で再宣言できません
   [1]
+
+処理系は、プレリュードの effect Console の操作 write を、標準出力への書き出しとして実装する。
+実装は引数を文字列として読み、Unit を返す。そこで、プレリュードが宣言する write の型を (String) => {} と照合する。
+診断は、write の型の位置を指す。
+
+返り値の型が違う宣言。受理すると、perform write の結果を Float64 として使うプログラムが型検査を通る:
+
+  $ cat > bscon1.kel <<'KEL'
+  > pub effect Console = { write: (String) => Float64 }
+  > KEL
+  $ cat > bsuse3.kel <<'KEL'
+  > let x: Float64 = perform write("a")
+  > let y = x + 1.0
+  > KEL
+  $ diktor --prelude bscon1.kel --type-check bsuse3.kel
+  ! bscon1.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+  $ diktor --prelude bscon1.kel bsuse3.kel
+  ! bscon1.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+
+引数の型が違う宣言:
+
+  $ cat > bscon2.kel <<'KEL'
+  > pub effect Console = { write: (Int32) => {} }
+  > KEL
+  $ diktor --prelude bscon2.kel --type-check bsuse.kel
+  ! bscon2.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+
+引数の個数が違う宣言:
+
+  $ cat > bscon3.kel <<'KEL'
+  > pub effect Console = { write: (String, String) => {} }
+  > KEL
+  $ diktor --prelude bscon3.kel --type-check bsuse.kel
+  ! bscon3.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+
+返り値を Never にした宣言:
+
+  $ cat > bscon4.kel <<'KEL'
+  > pub effect Console = { write: (String) => Never }
+  > KEL
+  $ diktor --prelude bscon4.kel --type-check bsuse.kel
+  ! bscon4.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+
+型は、エイリアスを展開してから比べる。Unit を Int32 のエイリアスにしたプレリュードは拒否し、診断は {} を求める:
+
+  $ cat > bscon5.kel <<'KEL'
+  > type Unit = Int32
+  > pub effect Console = { write: (String) => Unit }
+  > KEL
+  $ diktor --prelude bscon5.kel --type-check bsuse.kel
+  ! bscon5.kel:2:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
+  [1]
+
+(String) => {} と一致する宣言は受理する。エイリアスで書いてもよく、操作の行を書いてもよい。
+write のほかの操作を足した Console と、write のない Console も受理する。操作の集合は照合しない:
+
+  $ cat > bscon6.kel <<'KEL'
+  > type Unit = {}
+  > type Text = String
+  > pub effect Console = { write: (Text) => Unit @ {}, flush: () => Unit }
+  > KEL
+  $ cat > bscon7.kel <<'KEL'
+  > pub effect Console = { flush: () => {} }
+  > KEL
+  $ cat > bsuse4.kel <<'KEL'
+  > let u: {} = perform write("ok\n")
+  > KEL
+  $ diktor --prelude bscon6.kel bsuse4.kel
+  ok
+  $ diktor --prelude bscon6.kel --type-check bsuse.kel
+  x : Int32
+  $ diktor --prelude bscon7.kel --type-check bsuse.kel
+  x : Int32
+
+操作名の重複と、矢印型でない操作は、これまでの診断が先に出る:
+
+  $ cat > bscon8.kel <<'KEL'
+  > pub effect Console = { write: (Int32) => {}, write: (String) => {} }
+  > KEL
+  $ cat > bscon9.kel <<'KEL'
+  > pub effect Console = { write: (Int32) => {}, other: Int32 }
+  > KEL
+  $ diktor --prelude bscon8.kel --type-check bsuse.kel
+  ! bscon8.kel:1:53: 型エラー: 操作 write が二重に宣言されています
+  [1]
+  $ diktor --prelude bscon9.kel --type-check bsuse.kel
+  ! bscon9.kel:1:53: 型エラー: 操作 other の型は矢印型でなければなりません
+  [1]
+
+--no-prelude でユーザが宣言した Console は、ランタイムの Console ではないので照合しない:
+
+  $ cat > bscon10.kel <<'KEL'
+  > effect Console = { write: (Int32) => {} }
+  > KEL
+  $ diktor --no-prelude --type-check bscon10.kel
+
+対話的な実行は、プレリュードの effect Print の操作 print を、標準出力への書き出しとして実装する。
+print の型も (String) => {} と照合する。対話的でない実行でも照合する。
+
+引数の型が違う宣言と、返り値の型が違う宣言:
+
+  $ cat > bsprint1.kel <<'KEL'
+  > pub effect Print = { print: (Int32) => {} }
+  > KEL
+  $ cat > bsprint2.kel <<'KEL'
+  > pub effect Print = { print: (String) => Int32 }
+  > KEL
+  $ printf 'let y = 1\n' | diktor --repl --prelude bsprint1.kel; echo "exit: $?"
+  ! bsprint1.kel:1:29: 型エラー: プレリュードの effect Print の操作 print の型は (String) => {} でなければなりません
+  exit: 1
+  $ printf 'let y = 1\n' | diktor --repl --prelude bsprint2.kel; echo "exit: $?"
+  ! bsprint2.kel:1:29: 型エラー: プレリュードの effect Print の操作 print の型は (String) => {} でなければなりません
+  exit: 1
+  $ diktor --prelude bsprint1.kel --type-check bsuse.kel
+  ! bsprint1.kel:1:29: 型エラー: プレリュードの effect Print の操作 print の型は (String) => {} でなければなりません
+  [1]
+
+操作名の重複は、これまでの診断が先に出る。一致する宣言は受理する:
+
+  $ cat > bsprint3.kel <<'KEL'
+  > pub effect Print = { print: (Int32) => {}, print: (String) => {} }
+  > KEL
+  $ cat > bsprint4.kel <<'KEL'
+  > pub effect Print = { print: (String) => {} }
+  > KEL
+  $ printf 'let y = 1\n' | diktor --repl --prelude bsprint3.kel; echo "exit: $?"
+  ! bsprint3.kel:1:51: 型エラー: 操作 print が二重に宣言されています
+  exit: 1
+  $ printf 'let y = 1\n' | diktor --repl --prelude bsprint4.kel; echo "exit: $?"
+  y : Int32 = 1
+  exit: 0
