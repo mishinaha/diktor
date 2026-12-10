@@ -86,10 +86,10 @@ perform は禁止しない。sample.kel:662 がトップレベルに perform wri
 
 トップレベルの行に入るのは、一覧 toplevel_effects(Console と Blocking)のうち、プレリュードか
 処理系の組み込みの登録が宣言したものだけである。Blocking は処理系が組み込みとして登録するので、--no-prelude でも
-行に残る(test/blocking_top.t の bnp)。Console はプレリュードが宣言するので、--no-prelude や、
-Console を宣言しないプレリュードに差し替えた環境では行に入らない。名前だけで行に入れると、ユーザが宣言した
-effect Console について、型はユーザのシグネチャ、実行はランタイムの実装になり、型検査に
-通ったプログラムが実行時にエラーになる。そこで、この perform は型エラーにする:
+行に残る(test/blocking_top.t の bnp)。Console はプレリュードが宣言するので、--no-prelude や、Console を
+宣言しないプレリュードに差し替えた環境では行に入らない。ユーザが宣言した effect Console の操作の型は、プレリュードの
+write の型と違って、実装と照合しない(test/builtin_sig.t)。名前だけで行に入れると、型はユーザのシグネチャ、
+実行はランタイムの実装になり、型検査に通ったプログラムが実行時にエラーになる。そこで、この perform は型エラーにする:
 
   $ cat > np3.kel <<'KEL'
   > effect Console = { write: (Int32) => Int32 }

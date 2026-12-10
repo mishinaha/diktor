@@ -262,7 +262,7 @@ extern の再宣言を拒否する:
   [1]
 
 プレリュードはプリミティブの実装表のすべての名前を extern で宣言しているので、実装表のどの名前も
-再宣言できない。宣言のない名前があると、ユーザが偽の型を付けて実装を呼び出せる:
+再宣言できない。再宣言の拒否は、型をシグネチャの表と照合する検査(test/builtin_sig.t)より先に働く:
 
   $ printf 'extern "prim" let __string_le(x: Int32, y: Int32): Int32\n' > exr2.kel
   $ diktor --type-check exr2.kel
