@@ -593,7 +593,7 @@ binding_name は PVar しか調べないので、それだけで名前を集め�
   [1]
 
 newtype の型名とコンストラクタは可視性を共有する(§13)。pub なら両方を公開する。
-型名だけを公開して表現を隠す方法は、まだない:
+型名だけを公開する構文はない。pub のエイリアスを使う例は visibility_alias.t にある:
 
   $ cat > vispub.kel <<'KEL'
   > module M {
