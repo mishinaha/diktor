@@ -215,6 +215,90 @@ let c_known_signatures : (string * (oid list * oid * string)) list =
 
 let c_known_signature name = List.assoc_opt name c_known_signatures
 
+(* ## 6.2c プリミティブの既知名のシグネチャ
+
+   `extern "prim"` の実装は、第13章の表が実装名で引く。
+   実装は、引数が宣言の型の値であることを前提にして、値の中身を取り出す。
+   そこで第11章は、表にある実装名を束縛する `extern "prim"` の宣言の型を、
+   本章のシグネチャ `prim_known_signatures` と照合する。
+   照合しないと、`__int32_add` が String を取ると偽った宣言が型検査に通り、
+   呼び出したときに実装が String の値を Int32 として読む。
+
+   照合は、プレリュードの宣言にも、`--no-prelude` を付けたユーザのファイルの宣言にも行う。
+   §6.2 のプレリュードの保護は、同梱のプレリュードが宣言した名前の再宣言を拒否するだけで、
+   プレリュードを外すか差し替えたときの宣言の型は調べないからである。
+
+   シグネチャは、引数の型の名前の並びと、返り値の型の名前の組である。
+   型はどれも引数のない型構成子(Int32 / Int64 / Float64 / String / Boolean)である。
+   `__panic` だけは返り値が `None` で、これは宣言の型パラメータのうち制約のないものを表す。
+   `__panic` は返らないので、呼び出し元が求めるどの型の式としても書ける。
+
+   調べるのは引数の型と返り値の型だけで、エフェクト行、引数の名前、型パラメータの個数は調べない。
+   §6.2b の C の既知名と同じである。
+   表にない実装名は照合せずに受理する。その束縛を呼ぶと `未実装のプリミティブ` の実行時エラーになる。
+
+   この表の名前の集合は、第13章の実装表の名前の集合と同じに保つ。
+   同梱のプレリュードは、この表のすべての名前を、この表のとおりの型で宣言する。 *)
+
+let prim_known_signatures : (string * (string list * string option)) list =
+  [
+    ("__int32_add", ([ "Int32"; "Int32" ], Some "Int32"));
+    ("__int32_sub", ([ "Int32"; "Int32" ], Some "Int32"));
+    ("__int32_mul", ([ "Int32"; "Int32" ], Some "Int32"));
+    ("__int32_div", ([ "Int32"; "Int32" ], Some "Int32"));
+    ("__int32_rem", ([ "Int32"; "Int32" ], Some "Int32"));
+    ("__int32_neg", ([ "Int32" ], Some "Int32"));
+    ("__int32_eq", ([ "Int32"; "Int32" ], Some "Boolean"));
+    ("__int32_lt", ([ "Int32"; "Int32" ], Some "Boolean"));
+    ("__int32_le", ([ "Int32"; "Int32" ], Some "Boolean"));
+    ("__int32_gt", ([ "Int32"; "Int32" ], Some "Boolean"));
+    ("__int32_ge", ([ "Int32"; "Int32" ], Some "Boolean"));
+    ("__int64_add", ([ "Int64"; "Int64" ], Some "Int64"));
+    ("__int64_sub", ([ "Int64"; "Int64" ], Some "Int64"));
+    ("__int64_mul", ([ "Int64"; "Int64" ], Some "Int64"));
+    ("__int64_div", ([ "Int64"; "Int64" ], Some "Int64"));
+    ("__int64_rem", ([ "Int64"; "Int64" ], Some "Int64"));
+    ("__int64_neg", ([ "Int64" ], Some "Int64"));
+    ("__int64_eq", ([ "Int64"; "Int64" ], Some "Boolean"));
+    ("__int64_lt", ([ "Int64"; "Int64" ], Some "Boolean"));
+    ("__float64_add", ([ "Float64"; "Float64" ], Some "Float64"));
+    ("__float64_sub", ([ "Float64"; "Float64" ], Some "Float64"));
+    ("__float64_mul", ([ "Float64"; "Float64" ], Some "Float64"));
+    ("__float64_div", ([ "Float64"; "Float64" ], Some "Float64"));
+    ("__float64_neg", ([ "Float64" ], Some "Float64"));
+    ("__float64_eq", ([ "Float64"; "Float64" ], Some "Boolean"));
+    ("__float64_lt", ([ "Float64"; "Float64" ], Some "Boolean"));
+    ("__string_concat", ([ "String"; "String" ], Some "String"));
+    ("__string_eq", ([ "String"; "String" ], Some "Boolean"));
+    ("__string_lt", ([ "String"; "String" ], Some "Boolean"));
+    ("__string_length", ([ "String" ], Some "Int32"));
+    ("__string_sub", ([ "String"; "Int32"; "Int32" ], Some "String"));
+    ("__i32_to_i64", ([ "Int32" ], Some "Int64"));
+    ("__i32_to_f64", ([ "Int32" ], Some "Float64"));
+    ("__i64_to_i32", ([ "Int64" ], Some "Int32"));
+    ("__i64_to_f64", ([ "Int64" ], Some "Float64"));
+    ("__f64_to_i32", ([ "Float64" ], Some "Int32"));
+    ("__f64_to_i64", ([ "Float64" ], Some "Int64"));
+    ("__panic", ([ "String" ], None));
+    ("__int64_le", ([ "Int64"; "Int64" ], Some "Boolean"));
+    ("__int64_gt", ([ "Int64"; "Int64" ], Some "Boolean"));
+    ("__int64_ge", ([ "Int64"; "Int64" ], Some "Boolean"));
+    ("__float64_le", ([ "Float64"; "Float64" ], Some "Boolean"));
+    ("__float64_gt", ([ "Float64"; "Float64" ], Some "Boolean"));
+    ("__float64_ge", ([ "Float64"; "Float64" ], Some "Boolean"));
+    ("__string_le", ([ "String"; "String" ], Some "Boolean"));
+    ("__string_gt", ([ "String"; "String" ], Some "Boolean"));
+    ("__string_ge", ([ "String"; "String" ], Some "Boolean"));
+    ("__show_int32", ([ "Int32" ], Some "String"))
+  ]
+
+let prim_known_signature name = List.assoc_opt name prim_known_signatures
+
+(* 診断に書く、シグネチャの綴りである。型の表示(第9章)と同じ形にする *)
+let show_prim_known_signature (args, ret) =
+  let params = "(" ^ String.concat ", " args ^ ") => " in
+  match ret with Some r -> params ^ r | None -> "[A] " ^ params ^ "A"
+
 (* ## 6.3 型構成子のカインド表
 
    第8章(unify.ml)の `kind_of` は、型構成子に出会うとこの表を引き、
@@ -627,8 +711,11 @@ let add_alias info =
    組み込みの `Eq[Boolean]` は元の真偽値を前提にしたまま残る。
 
    そこで `reserved_type_names` に組み込みスカラーの名前を載せる。
-   ここに載っている名前は、プレリュードの処理中でない限り、
-   `newtype` でも型エイリアスでも effect でも再宣言できない。
+   ここに載っている名前は、`newtype` でも型エイリアスでも effect でも再宣言できない。
+   プレリュードの処理中でも同じである。
+   プレリュードにだけ再宣言を許すと、
+   `--prelude` で差し替えたプレリュードが `newtype Float64 = …` と宣言できる。
+   すると、型を名前で照合する検査(§6.2b)が、別の型を指す同じ名前で通ってしまう。
 
    `Never` は `reserved_type_names` に入れない。
    `Never` は §6.12 でコンストラクタが 0 個のデータ宣言として `datas` に登録されるので、

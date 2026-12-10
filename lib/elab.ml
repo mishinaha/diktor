@@ -6493,6 +6493,31 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
                  in
                  if not ok then
                    type_error ("extern \"C\" の既知名 " ^ ex.T.ex_prim ^ " の型は " ^ rendered ^ " でなければなりません"));
+          (* プリミティブの既知名も、引数と返り値の型をシグネチャの表と照合する(第6章 §6.2c)。
+             実装は引数の値の中身を宣言の型のとおりに読むので、型の合わない宣言を受理できない。
+             返り値が None のシグネチャ(__panic)は、返り値がこの宣言の制約のない型パラメータであることを求める *)
+          (if ex.T.ex_abi = "prim" then
+             match Decls.prim_known_signature ex.T.ex_prim with
+             | None -> ()
+             | Some ((arg_names, ret_name) as sg) ->
+                 let same_con n t = match repr t with TCon (c', []) -> c' = intern n | _ -> false in
+                 let free_tparam t =
+                   match repr t with
+                   | TVar r ->
+                       List.exists2
+                         (fun (tp : type_param) (_, _, r') -> r' == r && tp.tp_classes = [])
+                         ex.T.ex_tparams rigids
+                   | _ -> false
+                 in
+                 let ok =
+                   List.length param_tys = List.length arg_names
+                   && List.for_all2 (fun t n -> same_con n t) param_tys arg_names
+                   && match ret_name with Some n -> same_con n ret_ty | None -> free_tparam ret_ty
+                 in
+                 if not ok then
+                   type_error
+                     ("extern \"prim\" の既知名 " ^ ex.T.ex_prim ^ " の型は " ^ Decls.show_prim_known_signature sg
+                    ^ " でなければなりません"));
           let ty = TArrow (TRecord (closed_item_row param_tys), ret_ty, fn_eff) in
           Unify.generalize 0 ty;
           release_rigids rigids;
