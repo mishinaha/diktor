@@ -141,9 +141,7 @@ module の中の宣言も照合する。照合のキーは、修飾しない実�
   $ cat > bspre1.kel <<'KEL'
   > extern "prim" let __show_int32(x: String): String
   > KEL
-  $ cat > bsuse.kel <<'KEL'
-  > let x = 1
-  > KEL
+  $ printf '%s\n' 'let x = 1' > bsuse.kel
   $ diktor --prelude bspre1.kel --type-check bsuse.kel
   ! bspre1.kel:1:1: 型エラー: extern "prim" の既知名 __show_int32 の型は (Int32) => String でなければなりません
   [1]
@@ -151,15 +149,33 @@ module の中の宣言も照合する。照合のキーは、修飾しない実�
   ! bspre1.kel:1:1: 型エラー: extern "prim" の既知名 __show_int32 の型は (Int32) => String でなければなりません
   [1]
 
+上で --no-prelude のユーザのファイルとして拒否した宣言は、プレリュードに書いても同じ診断で拒否する。
+利用する側のファイル bsuse.kel などは printf で作る。プレリュードなしでは意味を持たないので、単独のプログラムとしては扱わない:
+
+  $ for n in 2 3 4 5 6 7 8 9 10; do diktor --prelude bs$n.kel --type-check bsuse.kel; done
+  ! bs2.kel:1:1: 型エラー: extern "prim" の既知名 __int32_neg の型は (Int32) => Int32 でなければなりません
+  ! bs3.kel:1:1: 型エラー: extern "prim" の既知名 __int32_neg の型は (Int32) => Int32 でなければなりません
+  ! bs4.kel:1:1: 型エラー: extern "prim" の既知名 __int32_neg の型は (Int32) => Int32 でなければなりません
+  ! bs5.kel:1:1: 型エラー: extern "prim" の既知名 __string_length の型は (String) => Int32 でなければなりません
+  ! bs6.kel:1:1: 型エラー: extern "prim" の既知名 __panic の型は [A] (String) => A でなければなりません
+  ! bs7.kel:1:1: 型エラー: extern "prim" の既知名 __panic の型は [A] (String) => A でなければなりません
+  ! bs8.kel:1:1: 型エラー: extern "prim" の既知名 __panic の型は [A] (String) => A でなければなりません
+  ! bs9.kel:2:1: 型エラー: extern "prim" の既知名 __int32_add の型は (Int32, Int32) => Int32 でなければなりません
+  ! bs10.kel:2:3: 型エラー: extern "prim" の既知名 __int32_add の型は (Int32, Int32) => Int32 でなければなりません
+  [1]
+
+上で受理した宣言は、プレリュードに書いても受理する:
+
+  $ diktor --prelude bs11.kel --type-check bsuse.kel
+  x : Int32
+
 表と一致する宣言だけを持つプレリュードは受理する:
 
   $ cat > bspre2.kel <<'KEL'
   > extern "prim" let __int32_add(x: Int32, y: Int32): Int32
   > pub let inc(x: Int32): Int32 = __int32_add(x, 1)
   > KEL
-  $ cat > bsuse2.kel <<'KEL'
-  > let y: Int32 = inc(41)
-  > KEL
+  $ printf '%s\n' 'let y: Int32 = inc(41)' > bsuse2.kel
   $ diktor --prelude bspre2.kel --type-check bsuse2.kel
   y : Int32
   $ diktor --prelude bspre2.kel bsuse2.kel; echo "exit: $?"
@@ -217,10 +233,7 @@ Float64 を別の型にして、extern "C" の既知名 sin の照合を通そ�
   $ cat > bscon1.kel <<'KEL'
   > pub effect Console = { write: (String) => Float64 }
   > KEL
-  $ cat > bsuse3.kel <<'KEL'
-  > let x: Float64 = perform write("a")
-  > let y = x + 1.0
-  > KEL
+  $ printf '%s\n' 'let x: Float64 = perform write("a")' 'let y = x + 1.0' > bsuse3.kel
   $ diktor --prelude bscon1.kel --type-check bsuse3.kel
   ! bscon1.kel:1:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
   [1]
@@ -276,9 +289,7 @@ write のほかの操作を足した Console と、write のない Console も�
   $ cat > bscon7.kel <<'KEL'
   > pub effect Console = { flush: () => {} }
   > KEL
-  $ cat > bsuse4.kel <<'KEL'
-  > let u: {} = perform write("ok\n")
-  > KEL
+  $ printf '%s\n' 'let u: {} = perform write("ok\n")' > bsuse4.kel
   $ diktor --prelude bscon6.kel bsuse4.kel
   ok
   $ diktor --prelude bscon6.kel --type-check bsuse.kel
@@ -286,7 +297,7 @@ write のほかの操作を足した Console と、write のない Console も�
   $ diktor --prelude bscon7.kel --type-check bsuse.kel
   x : Int32
 
-操作名の重複と、矢印型でない操作は、これまでの診断が先に出る:
+操作名の重複と、矢印型でない操作は、その診断が型の照合の診断より先に出る:
 
   $ cat > bscon8.kel <<'KEL'
   > pub effect Console = { write: (Int32) => {}, write: (String) => {} }
@@ -329,7 +340,7 @@ print の型も (String) => {} と照合する。対話的でない実行でも�
   ! bsprint1.kel:1:29: 型エラー: プレリュードの effect Print の操作 print の型は (String) => {} でなければなりません
   [1]
 
-操作名の重複は、これまでの診断が先に出る。一致する宣言は受理する:
+操作名の重複は、その診断が先に出る。一致する宣言は受理する:
 
   $ cat > bsprint3.kel <<'KEL'
   > pub effect Print = { print: (Int32) => {}, print: (String) => {} }
