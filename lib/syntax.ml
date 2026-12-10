@@ -422,6 +422,15 @@ module Type = struct
    呼び出し元がカインドの不一致を自分のエラーメッセージで報告するためである。
    たとえば第8章の `bind` は、どちらのカインドが期待されたもので、どちらが実際のものかを知っている。
 
+   `KVar` をリンクする前に、`same_kind` は相手のカインドの中に同じ `KVar` が現れないことを確かめる。
+   この検査を occurs check と呼ぶ。
+   現れるときにリンクすると、カインドが自分自身を含む循環になる。
+   たとえば `newtype N[X] = MkN(X[X])` では、
+   `X` のカインド `?k` を `[?k] Type` にリンクすることになる。
+   循環したカインドは有限の形に書けず、カインドをたどる再帰も終わらない。
+   そこで、このときだけは偽を返さずに型エラーを投げる。
+   偽を返すと、呼び出し元の不一致のメッセージに未解決のカインド `?k7` が現れてしまう。
+
    ### 構造の一致を使わない理由と、既定化の時期
 
    第8章の `rewrite_row` は、変数が行変数かどうかを、
@@ -487,13 +496,22 @@ module Type = struct
   (* arity 個の Type を取る型構成子のカインド。k_arrow 1 = KArrow (KStar, KStar) *)
   let rec k_arrow arity = if arity = 0 then KStar else KArrow (KStar, k_arrow (arity - 1))
 
-  (* 単一化して、一致したかどうかを返す。未解決の KVar は、もう片方のカインドにリンクする *)
+  (* カインド k の中に未解決の KVar r が現れるかどうかを返す *)
+  let rec kind_occurs r k =
+    match kind_repr k with
+    | KVar r' -> r' == r
+    | KArrow (a, b) -> kind_occurs r a || kind_occurs r b
+    | KStar | KRow -> false
+
+  (* 単一化して、一致したかどうかを返す。未解決の KVar は、もう片方のカインドにリンクする。
+     リンクの前に、相手のカインドの中にその KVar が現れないことを確かめる *)
   let rec same_kind a b =
     match (kind_repr a, kind_repr b) with
     | KStar, KStar | KRow, KRow -> true
     | KArrow (a1, a2), KArrow (b1, b2) -> same_kind a1 b1 && same_kind a2 b2
     | KVar r1, KVar r2 when r1 == r2 -> true
     | KVar r, k | k, KVar r ->
+        if kind_occurs r k then type_error "カインドの occurs check に失敗しました(無限カインドが発生します)";
         set_klink r (Some k);
         true
     | _ -> false
