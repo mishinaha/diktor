@@ -6707,17 +6707,6 @@ let type_check_decls ?(prelude = []) decls =
   let _env = check_unit ~unit:Decls.root_unit env ~emit decls in
   List.rev !out
 
-(* 宣言の並びから、トップレベル(module の外)の値の名前を集める。パターン束縛の束縛子も含む *)
-let toplevel_value_names (decls : T.decl list) =
-  List.concat_map
-    (fun ((_, d) : T.decl) ->
-      match d with
-      | T.DLet (_, b) -> pat_var_names b.T.lb_name
-      | T.DLetRec bs -> List.concat_map (fun ((_, b) : T.let_binding) -> pat_var_names b.T.lb_name) bs
-      | T.DExtern ex -> [ ex.T.ex_name ]
-      | _ -> [])
-    decls
-
 (* ## 11.42 module の平坦化
 
    Diktor は module を、名前空間としてではなく、**名前を変える規則**として実装する。
@@ -6795,8 +6784,7 @@ let toplevel_value_names (decls : T.decl list) =
    該当するのは、`pinned`(§6.11b)と、
    `show` / `add` などのクラスメソッドの非修飾名である。
    これらはユーザのトップレベルの名前と同じ名前空間にある。
-   隠せないようにするには、値の名前はグローバルな環境を先に引く、
-   という枠組み(第6章 §6.4)から見直す必要がある。
+   隠せないようにするには、トップレベルの値の名前を引く順序(第6章 §6.4)から見直す必要がある。
    たとえば `let pinned[A](f: A): Int32 = 0` と書くと、
    `Blocking` を行から取り除く組み込みの `pinned` の型が見えなくなる。
 
