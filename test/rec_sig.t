@@ -31,7 +31,8 @@
   1strue
   exit: 0
 
-ブロックの中の再帰群、module の中の再帰群、インスタンスのメソッドの再帰群、pub の束縛でも同じである:
+ブロックの中の再帰群と module の中の再帰群でも同じである。インスタンスのメソッドの再帰群は、
+メソッドが自分の型パラメータを持てないので、結果の変わらない形だけを置く:
 
   $ cat > rs4.kel <<'KEL'
   > let blk(): String @ {} = {
@@ -55,7 +56,8 @@
   1s 2s 23y
   exit: 0
 
-値束縛も、型を注釈して先頭の矢印の @ を書けば、完全なシグネチャを持つ:
+値束縛も、型を注釈して先頭の矢印の @ を書けば、完全なシグネチャを持つ。
+値束縛は型パラメータを宣言できないので、結果の変わらない形を置く:
 
   $ cat > rs5.kel <<'KEL'
   > let rec f: (Int32) => String @ {} = fn(n) => g(n) + g(n + 1)
@@ -66,7 +68,7 @@
   12
   exit: 0
 
-完全なシグネチャを持たない束縛は、これまでどおり、前の束縛からは単相に参照する。
+完全なシグネチャを持たない束縛は、前の束縛からは単相に参照する。
 g の最も外側の @ を省くと、f からの 2 つの呼び出しが g の型パラメータを別々の型に決められず、型エラーになる:
 
   $ cat > rs6.kel <<'KEL'
@@ -77,6 +79,33 @@ g の最も外側の @ を省くと、f からの 2 つの呼び出しが g の�
   $ diktor rs6.kel; echo "exit: $?"
   ! rs6.kel:1:45: 型エラー: 型が一致しません: String と Int32
   exit: 1
+
+同じ 2 つの束縛を逆の順に書くと、後ろの f からの参照は g の型パラメータを具体化するので、型検査に通る:
+
+  $ cat > rs6b.kel <<'KEL'
+  > let rec g[T: Show](x: T): String = show(x)
+  > and f(n: Int32): String @ {} = g(n) + g("s")
+  > echoln(f(1))
+  > KEL
+  $ diktor rs6b.kel; echo "exit: $?"
+  1s
+  exit: 0
+
+pub の束縛は、最も外側の @ を省いても完全なシグネチャを持つ(pub let rec の群は、すべての束縛が pub になる)。
+pub だけで完全になる g への前からの参照と、
+pub の束縛の多相再帰:
+
+  $ cat > rs6c.kel <<'KEL'
+  > module M {
+  >   pub let rec f(n: Int32): String = g(n) + g("s")
+  >   and g[T: Show](x: T): String = show(x)
+  >   pub let rec depth[A](x: A, n: Int32): Int32 = if n == 0 then 0 else 1 + depth(Some(x), n - 1)
+  > }
+  > echoln(M.f(1) + show(M.depth(1, 2)))
+  > KEL
+  $ diktor rs6c.kel; echo "exit: $?"
+  1s2
+  exit: 0
 
 完全な束縛と完全でない束縛が混じる群。完全でない h は単相で、完全な g は多相である:
 
@@ -125,7 +154,24 @@ g の最も外側の @ を省くと、f からの 2 つの呼び出しが g の�
   ! rs10.kel:4:49: 型エラー: 曖昧な制約: Eq を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   exit: 1
 
-注釈が本体と合わない束縛は、これまでどおり、その束縛の検査で型エラーになる:
+決まらない型変数が 2 つあるときは、位置が前にある参照のものを報告する。同じ参照が 2 つの変数に制約を付けたときは、
+メッセージの小さいほうを報告する:
+
+  $ cat > rs10b.kel <<'KEL'
+  > let g[A: Show, B: Show](x: List[A], y: List[B]): Int32 @ {} = 0
+  > let f(): Int32 @ {} = (fn(a, b) => { show(b); show(a); g(a, b) })(Nil, Nil)
+  > KEL
+  $ diktor rs10b.kel; echo "exit: $?"
+  ! rs10b.kel:2:38: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  exit: 1
+  $ cat > rs10c.kel <<'KEL'
+  > let rec f[A: Show, B: Eq](xs: List[A], ys: List[B], n: Int32): Int32 @ {} = if n == 0 then 0 else f(Nil, Nil, n - 1)
+  > KEL
+  $ diktor rs10c.kel; echo "exit: $?"
+  ! rs10c.kel:1:99: 型エラー: 曖昧な制約: Eq を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  exit: 1
+
+注釈が本体と合わない束縛は、その束縛の検査で型エラーになる:
 
   $ cat > rs11.kel <<'KEL'
   > let rec f(n: Int32): String @ {} = g(n)
@@ -150,20 +196,20 @@ g の最も外側の @ を省くと、f からの 2 つの呼び出しが g の�
 完全でない束縛が自分からしか参照されない群は、束縛の順序を変えても結果が変わらない:
 
   $ cat > rs13a.kel <<'KEL'
-  > let rec f(n: Int32): Int32 @ {} = g(n) + k(n)
+  > let rec f(n: Int32): Int32 @ {} = g(n) + g("s")
   > and g[T](x: T): Int32 @ {} = 1
   > and k(n) = if n == 0 then 0 else k(n - 1)
-  > echoln(show(f(3)))
+  > echoln(show(f(3) + k(2)))
   > KEL
   $ cat > rs13b.kel <<'KEL'
   > let rec k(n) = if n == 0 then 0 else k(n - 1)
   > and g[T](x: T): Int32 @ {} = 1
-  > and f(n: Int32): Int32 @ {} = g(n) + k(n)
-  > echoln(show(f(3)))
+  > and f(n: Int32): Int32 @ {} = g(n) + g("s")
+  > echoln(show(f(3) + k(2)))
   > KEL
   $ diktor rs13a.kel; diktor rs13b.kel; echo "exit: $?"
-  1
-  1
+  2
+  2
   exit: 0
 
 対話的な実行と、KIR を経由する実行でも同じである:
