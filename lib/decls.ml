@@ -621,6 +621,31 @@ let check_ctor_visible ctor owner =
        ^ Type.display_of owner ^ " に pub を付けてください)")
   | _ -> ()
 
+(* コンストラクタに付けた修飾子を検査する。
+   `Q.C` と書けるのは、`Q` が、コンストラクタ `C` を持つ newtype を宣言した module の名前のときだけである。
+   所有する型が module の宣言であることと、その module の内部名は、可視性の表から分かる。
+   トップレベルの型と標準環境の型は可視性の表に項目を持たないので、それらのコンストラクタは修飾できない。
+   修飾子は、`qualify` と同じく、現在の単位の修飾子の表で内部名に置き換えてから比較する。
+   型の名前、クラスの名前、エフェクトの名前は module の内部名と一致しないので、拒否される。
+   module は入れ子にできないので、成分が 3 つ以上の名前はつねに拒否する。
+   この検査は可視性の検査の後に呼ぶ。
+   非公開のコンストラクタに誤った修飾子を付けた式は、可視性の診断になる *)
+let check_ctor_qualifier comps owner =
+  match List.rev comps with
+  | [] | [ _ ] -> ()
+  | cname :: rev_quals ->
+      let ok =
+        match rev_quals with
+        | [ q ] -> (
+            match Hashtbl.find_opt con_visibility owner with
+            | Some v -> Option.value ~default:q (Hashtbl.find_opt unit_qualifiers (!current_unit, q)) = v.vis_module
+            | None -> false)
+        | _ -> false
+      in
+      if not ok then
+        let q = String.concat "." (List.rev rev_quals) in
+        type_error ("未知のコンストラクタ: " ^ q ^ "." ^ cname ^ "(コンストラクタ " ^ cname ^ " は " ^ q ^ " の宣言ではありません)")
+
 (* ## 6.5 型エイリアス
 
    エイリアスは透過的で、型検査では本体に展開した型として扱う。

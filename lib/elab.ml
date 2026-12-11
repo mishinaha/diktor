@@ -1880,6 +1880,7 @@ let rec elab_pat env level seen expected ((_, p) as node : T.pat) : env =
         | None -> type_error ("未知のコンストラクタ: " ^ show_long_id li)
         | Some dname ->
             Decls.check_ctor_visible ctor dname;
+            Decls.check_ctor_qualifier comps dname;
             let dd = Hashtbl.find Decls.datas dname in
             if dd.Decls.dd_opaque then type_error ("newtype " ^ display_of dname ^ " の表現は ??? で隠されています")
             else
@@ -2154,7 +2155,7 @@ and elab_exp' env level eff node e =
               match li with
               | LongId comps when comps <> [] && String.length (List.nth comps (List.length comps - 1)) > 0 ->
                   let last = List.nth comps (List.length comps - 1) in
-                  if last.[0] >= 'A' && last.[0] <= 'Z' then elab_construct env level node last []
+                  if last.[0] >= 'A' && last.[0] <= 'Z' then elab_construct env level node li []
                   else unbound_value (show_long_id li) scoped
               | _ -> unbound_value (show_long_id li) scoped)))
   | T.Hole -> new_var level
@@ -2423,10 +2424,7 @@ and elab_exp' env level eff node e =
       Exhaust.queue (List.map (fun ((_, c) : T.clause) -> (c.T.cl_pat, c.T.cl_guard <> None)) clauses) tscrut;
       tres
   | T.Construct (li, args) ->
-      let (LongId comps) = li in
-      elab_construct env level node
-        (List.nth comps (List.length comps - 1))
-        ~eff
+      elab_construct env level node li ~eff
         (List.map (fun (a : T.ctor_arg) -> (a.T.ca_label, a.T.ca_exp)) args)
 (* ## 11.15 perform と行の単一化
 
@@ -2671,13 +2669,17 @@ and elab_exp' env level eff node e =
    そうした式を行の違うフィールドに入れるには、無名関数で包むか、いったん名前に束縛する
    (LangSpec §13.2 の制限の 1 つ目)。 *)
 
-and elab_construct env level node cname ?eff args =
+and elab_construct env level node li ?eff args =
+  let (LongId comps) = li in
+  let cname = List.nth comps (List.length comps - 1) in
   let ctor = Decls.resolve_ctor (intern cname) in
   match Hashtbl.find_opt Decls.ctor_owner ctor with
-  | None -> type_error ("未知のコンストラクタ: " ^ cname)
+  | None -> type_error ("未知のコンストラクタ: " ^ show_long_id li)
   | Some dname ->
-      (* コンストラクタの可視性は、所属する newtype の pub に従う *)
+      (* コンストラクタの可視性は、所属する newtype の pub に従う。
+         修飾子は、可視性の後に検査する(§6.4) *)
       Decls.check_ctor_visible ctor dname;
+      Decls.check_ctor_qualifier comps dname;
       let dd = Hashtbl.find Decls.datas dname in
       (* dd_opaque の型は組み込みの不透明型だけで、コンストラクタを持たないので、
          ここには来ない。下の分岐は、念のために置いた検査である *)
