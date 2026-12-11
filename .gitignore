@@ -3,3 +3,5 @@
 .merlin
 /diktor.install
 /.idea
+*.orig
+*.rej
