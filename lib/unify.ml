@@ -1128,11 +1128,29 @@ let check_ambiguity ~all ~level tys =
             && i.vcls <> []
             && (not (List.exists is_predicate i.vcls))
             && not (Hashtbl.mem reach i.vid)
-          then
-            type_error
-              ("曖昧な制約: "
+          then (
+            let msg =
+              "曖昧な制約: "
               ^ String.concat " + " (List.sort compare (List.map display_of i.vcls))
-              ^ " を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)")
+              ^ " を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)"
+            in
+            (* 診断の位置は、この型変数に制約を付けた参照にする。
+               現在の宣言で作った未解決の穴のうち、クラスがこの変数の制約に含まれ、
+               型がこの変数を含むものを集め、最も古いものの位置で報告する。
+               クラスの条件がないと、この変数を型に含むだけの、原因でない参照の穴を選びうる。
+               見つからなければ、位置なしの Type_error のまま投げ、外側の at_node に任せる *)
+            let mentions t =
+              let vs = Hashtbl.create 8 in
+              collect_vars t vs;
+              Hashtbl.mem vs i.vid
+            in
+            let origins =
+              List.filter_map
+                (fun (_, (h : Tree.hole)) ->
+                  if h.h_id > !decl_hole_floor && h.h_sol = None && List.mem h.h_cls i.vcls && mentions h.h_ty then Some h.h_loc else None)
+                !holes
+            in
+            (match List.rev origins with loc :: _ -> raise (Type_error_at (loc, msg)) | [] -> type_error msg))
       | _ -> ())
     !class_vars;
   class_vars := List.rev !kept

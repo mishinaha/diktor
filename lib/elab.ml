@@ -2055,6 +2055,11 @@ let rec has_constrained_unbound t =
   | TRowEmpty -> false
   | TRowExtend (_, f, rest) -> has_constrained_unbound f || has_constrained_unbound rest
 
+(* 完全なシグネチャを組み立てる関数(§11.37)への前方参照。
+   再帰群の検査(§11.29)が、完全なシグネチャを持つ束縛を群の名前に束縛するときに使う。
+   §11.37 の定義の直後に、実体を書き込む *)
+let signature_of_binding_fwd : (env -> T.let_binding' -> ty option) ref = ref (fun _ _ -> None)
+
 let rec elab_exp env level eff ((_, e) as node : T.exp) : ty =
   let t = at_node node (fun () -> elab_exp' env level eff node e) in
   (* 名前で参照した関数の最も外側の行が閉じていれば、参照の位置で行の末尾を開く
@@ -4030,8 +4035,10 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    型検査の手順は 4 つある。
    名前を単相の型 `pre` で先に束縛し、本体を推論し、`pre` と単一化し、最後に一般化する。
    `pre` は、注釈で決まる部分を先に置いた型か、新しい型変数である(下の「シグネチャを先に置く」)。
-   この順序なので、再帰呼び出しは単相で、多相再帰はできない。
-   多相再帰には型注釈が必要であり、そこまで扱うと推論が決定不能に近づく。
+   この順序なので、`pre` を通る再帰呼び出しは単相である。
+   完全なシグネチャ(§11.36)を持つ束縛だけは、`pre` ではなく、
+   シグネチャを一般化した型で群の名前に束縛する(下の「完全なシグネチャを持つ束縛」)。
+   多相再帰には型注釈が必要であり、注釈のない束縛まで扱うと推論が決定不能に近づく。
 
    右辺は関数でなければならない。
    これは型の都合ではなく、評価器の都合である。
@@ -4083,7 +4090,20 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    型パラメータのスコーレム定数も、再帰群のどの本体よりも前に、束縛ごとに `make_rigids` で作る。
    先に置く注釈が型パラメータを含むことがあるからである。
 
-   シグネチャを先に置いても、再帰群の中の参照は単相のままである。
+   ### 完全なシグネチャを持つ束縛
+
+   完全なシグネチャを持つ束縛は、本体を調べなくても型が決まる。
+   そこで、群の名前には、`pre` ではなく `signature_of_binding`(§11.37)の返す一般化した型を束縛する。
+   群の中の参照は、群の外の参照と同じく、その型を参照のたびに具体化する。
+   そのため、束縛を書いた順序によらず後ろの束縛を多相に呼べ、自分を別の型で呼ぶこともできる
+   (`test/rec_sig.t`)。
+   本体の検査は、これまでどおり `pre` に対して行う。
+   注釈が本体と合わなければ、その束縛の検査で型エラーになる。
+   シグネチャの辞書パラメータの並びが、本体から決まった並びと一致することは、群の終わりに確かめる。
+
+   ### 完全なシグネチャを持たない束縛
+
+   完全なシグネチャを持たない束縛は、注釈の一部を先に置いても、再帰群の中の参照は単相のままである。
    前の束縛が自分の型パラメータの型の値を、後ろの束縛の型パラメータの位置に渡すと、
    2 つの束縛のスコーレム定数が一致せず、`スコープ付きの型が一致しません` の型エラーになる。
    後ろの束縛の行変数のスコーレム定数も同じである。
@@ -4092,7 +4112,7 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    スコーレム定数と一致せず、型エラーになる。
    メッセージは、一致しない相手がスコーレム定数なら `スコープ付きの型が一致しません` を含み、
    相手が閉じた行やラベルなら `注釈で固定された行変数なので` を含む
-   (`test/annot_rows.t` の recrowfwd、recrowclosed、recrowargeff)。
+   (`test/annot_rows.t` の recrejtpflowinc、recrowargown、recrowoneprint)。
    行変数を引数の型にだけ書いた束縛にエフェクトを起こさない関数式を渡す場合のように、
    行変数を決めない呼び出しは型検査に通る(recrowargpure、recrowlam)。
    これは多相再帰を認めないことの帰結である。
@@ -4257,7 +4277,13 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
         else add_local env x t)
       env bs names
   in
-  let env_rec = bind_names env names in
+  (* 完全なシグネチャ(§11.36)を持つ束縛は、群の中からも、群の外からと同じ一般化した型で参照する。
+     そのような束縛は、書いた順序によらず呼べ、自分を別の型で呼ぶこともできる。
+     完全なシグネチャを持たない束縛は、これまでどおり単相の pre で参照する *)
+  let env_rec =
+    bind_names env
+      (List.map2 (fun ((_, b) : T.let_binding) (x, pre) -> match !signature_of_binding_fwd env b with Some s -> (x, s) | None -> (x, pre)) bs names)
+  in
   (* 型パラメータのスコーレム定数のうち、再帰群のほかの束縛の pre に現れたものは再帰群の終わりに、
      それ以外は束縛ごとに解放する(§11.29) *)
   let group_rigids = ref [] in
@@ -4486,6 +4512,18 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
      相互再帰の制約は、再帰群のどれかの束縛の型から到達できればよい *)
   Unify.check_ambiguity ~all:false ~level (List.map snd names);
   List.iter (fun (_, t) -> Unify.generalize level t) names;
+  (* 完全なシグネチャを持つ束縛は、群の中からもシグネチャの型で参照されている。
+     シグネチャの辞書パラメータの並びが、本体から決まった並びと一致することを確かめる。
+     一致しなければ、群の中の参照が渡す辞書の順序が、束縛の受け取る順序と食い違う。
+     トップレベルの群、ブロックの群、インスタンスのメソッドの群のどれも、ここで検査する *)
+  List.iter2
+    (fun ((_, b) as bn : T.let_binding) (_, t) ->
+      match !signature_of_binding_fwd env b with
+      | Some sg ->
+          if List.map snd (Unify.dkeys_of t) <> List.map snd (Unify.dkeys_of sg) then
+            at_node bn (fun () -> bug "シグネチャと本体の辞書パラメータが一致しません")
+      | None -> ())
+    bs names;
   finish_group_dicts bs names tps g !member_marks;
   bind_names env names
 
@@ -5606,6 +5644,8 @@ let signature_of_binding env (b : T.let_binding') : ty option =
       Some ty
     with Type_error _ | Type_error_at _ | NotImplemented _ | NotImplemented_at _ -> None
 
+let () = signature_of_binding_fwd := signature_of_binding
+
 (* ## 11.38 インスタンス本体の検査
 
    ### 実装の行
@@ -6475,12 +6515,6 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           env'
       | T.DLetRec bs ->
           let env' = elab_rec_bindings ~top:true env 0 eff0 bs in
-          List.iter
-            (fun ((_, b) as bn : T.let_binding) ->
-              match (binding_name b, signature_of_binding env b) with
-              | Some x, Some sg -> check_signature_dicts bn (SMap.find x env'.values) sg
-              | _ -> ())
-            bs;
           Unify.check_ambiguity ~all:true ~level:0 (List.map Tree.get_ty bs);
           Unify.default_numerics ();
           List.iter (show_binding env') bs;
