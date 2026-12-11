@@ -587,6 +587,8 @@ module の中の a() は、その module が前に宣言した a を指し、型
   > let (a, b) = (fn() => 99, "x")
   > echoln(show(M.go()))
   > KEL
+  $ diktor visp.kel
+  1
   $ diktor --type-check visp.kel
   M.a : () => Int32
   M.go : () => Int32 @ {}

@@ -3,7 +3,7 @@ module の中で修飾せずに書いた値の名前の探索のテストであ�
 局所の束縛、その module が前に宣言した値、module の外に書いたときに指すもの、その module が後ろで宣言する完全なシグネチャの値である。
 
 その module が前に宣言した値は、標準環境の同じ名前の値や型クラスのメソッドより先に指す。
-show、eq、negate は標準環境にある名前である:
+show と eq は標準環境の型クラスのメソッドの名前、neg は Neg のメソッドの名前である:
 
   $ cat > mvs1.kel <<'KEL'
   > module M {
@@ -11,9 +11,9 @@ show、eq、negate は標準環境にある名前である:
   >   pub let eq(a: Int32, b: Int32): Boolean = true
   >   pub let t(): String = show(true)
   >   pub let u(): Boolean = eq(1, 2)
-  >   pub let rec negate(n: Int32): Int32 = if n > 0 then negate(n - 1) else 7
+  >   pub let rec neg(n: Int32): Int32 = if n > 0 then neg(n - 1) else 7
   > }
-  > echoln(M.t() + show(M.u()) + show(M.negate(3)))
+  > echoln(M.t() + show(M.u()) + show(M.neg(3)))
   > KEL
   $ diktor mvs1.kel; echo "exit: $?"
   btrue7
@@ -247,6 +247,64 @@ module の中のインスタンスの本体でも、同じ順で探す:
   > KEL
   $ diktor mvs16.kel; echo "exit: $?"
   T
+  exit: 0
+
+インスタンスの本体が module の宣言より前にあれば、同じ名前の型クラスのメソッドを指す:
+
+  $ cat > mvs16b.kel <<'KEL'
+  > type class Nm[A] { val nm: (A) => String }
+  > type instance Nm[Int32] { let nm(x) = "meth" }
+  > module M {
+  >   pub newtype T = T(Int32)
+  >   type instance Nm[T] { let nm(t) = t match { case T(n) => nm(n) } }
+  >   pub let nm(x: Int32): String = "m:" + show(x)
+  > }
+  > echoln(nm(M.T(5)))
+  > KEL
+  $ diktor mvs16b.kel; echo "exit: $?"
+  meth
+  exit: 0
+
+module が同じ名前を 2 回宣言しているとき、前からの参照は後ろの最初の完全なシグネチャの宣言を指し、
+後ろからの参照は直前の宣言を指す:
+
+  $ cat > mvs16c.kel <<'KEL'
+  > module M {
+  >   pub let t(): Int32 = h()
+  >   pub let h(): Int32 = 1
+  >   pub let u(): Int32 = h()
+  >   pub let h(): Int32 = 2
+  >   pub let v(): Int32 = h()
+  > }
+  > echoln(show(M.t()) + " " + show(M.u()) + " " + show(M.v()))
+  > KEL
+  $ diktor mvs16c.kel; echo "exit: $?"
+  1 1 2
+  exit: 0
+  $ cat > mvs16d.kel <<'KEL'
+  > module M {
+  >   pub let t(): Int32 = x()
+  >   let x() = 1
+  >   pub let u(): Int32 = x()
+  >   pub let x(): Int32 = 2
+  >   pub let v(): Int32 = x()
+  > }
+  > echoln(show(M.t()) + " " + show(M.u()) + " " + show(M.v()))
+  > KEL
+  $ diktor mvs16d.kel; echo "exit: $?"
+  2 1 2
+  exit: 0
+
+後のブロックで宣言する完全なシグネチャの値も、前のブロックから参照できる:
+
+  $ cat > mvs16e.kel <<'KEL'
+  > module M { pub let t(): Int32 = late() + 1 }
+  > let mid = 0
+  > module M { pub let late(): Int32 = 41 }
+  > echoln(show(M.t()))
+  > KEL
+  $ diktor mvs16e.kel; echo "exit: $?"
+  42
   exit: 0
 
 module の中の再帰群は、これまでどおり群の束縛を指す:
