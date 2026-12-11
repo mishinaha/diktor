@@ -168,7 +168,7 @@ fail の返り値の型は一般化された型変数なので、呼び出しの
   > let f(): String @ Fail = describe(perform throw("x"))
   > EOF
   $ diktor neverclass.kel
-  ! neverclass.kel:4:5: 型エラー: 曖昧な制約: Describe を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! neverclass.kel:4:26: 型エラー: 曖昧な制約: Describe を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
   $ cat > neverclasshelper.kel <<'EOF'
   > effect Fail = { throw: (String) => Never }
@@ -178,7 +178,7 @@ fail の返り値の型は一般化された型変数なので、呼び出しの
   > let f(): String @ Fail = describe(fail("x"))
   > EOF
   $ diktor neverclasshelper.kel
-  ! neverclasshelper.kel:5:5: 型エラー: 曖昧な制約: Describe を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! neverclasshelper.kel:5:26: 型エラー: 曖昧な制約: Describe を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 neverclassann の f は返り値を Never と注釈した補助関数 fail を経由し、g は perform の結果を

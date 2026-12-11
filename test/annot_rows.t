@@ -1273,10 +1273,11 @@ pub で @ を省略した関数は @ {} と読み、宣言より前で参照し�
   ! recrejmutualtp.kel:2:26: 型エラー: ラベル Print がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)
   [1]
 
-再帰群の中で前の束縛から後ろの束縛への参照は単相である。そのため、前の束縛が、自分の型パラメータの
-型の値を、後ろの束縛の型パラメータの位置に渡す形は型エラーになる。これは多相再帰を認めない規則
-(LangSpec §6.3)から導かれる。2 つの束縛を逆の順に書けば、上の recandpoly と同じく型検査に通る(下の
-rectpflowrev):
+完全なシグネチャ(各引数と返り値の型と、最も外側の行を注釈した束縛。LangSpec §6.4)を持つ束縛は、
+再帰群の中からも、群の外からと同じ一般化した型で参照する(§6.3)。そのため、前の束縛が、自分の型パラメータの
+型の値を、後ろの束縛の型パラメータの位置に渡す形は、束縛を書いた順序によらず型検査に通る(recrejtpflow と
+rectpflowrev)。後ろの束縛が完全なシグネチャを持たないとき(recrejtpflowinc。g の最も外側の @ を省く)は、
+前の束縛からの参照が単相なので、型エラーになる:
 
   $ cat > recrejtpflow.kel <<'KEL'
   > let rec f[A](x: A): Unit @ Print = { println("f"); g(x) }
@@ -1284,7 +1285,16 @@ rectpflowrev):
   > with_stdout(fn() => f(1))
   > KEL
   $ diktor --type-check recrejtpflow.kel
-  ! recrejtpflow.kel:2:5: 型エラー: スコープ付きの型が一致しません: ς1 と ς2(再帰群の中で、前にある束縛から後ろにある束縛への参照は単相です。f の型パラメータ A が g の型に現れるようになっています。前にある束縛の本体が後ろの束縛の型パラメータを何かの型に決める形は、型検査に通りません。§6.3)
+  f : (A) => {} @ {Print}
+  g : (A) => {} @ {}
+  _ : {}
+  $ cat > recrejtpflowinc.kel <<'KEL'
+  > let rec f[A](x: A): Unit @ Print = { println("f"); g(x) }
+  > and g[A](x: A): Unit = ()
+  > with_stdout(fn() => f(1))
+  > KEL
+  $ diktor --type-check recrejtpflowinc.kel
+  ! recrejtpflowinc.kel:2:5: 型エラー: スコープ付きの型が一致しません: ς1 と ς2(再帰群の中で、前にある束縛から後ろにある束縛への参照は単相です。f の型パラメータ A が g の型に現れるようになっています。前にある束縛の本体が後ろの束縛の型パラメータを何かの型に決める形は、型検査に通りません。§6.3)
   [1]
   $ cat > rectpflowrev.kel <<'KEL'
   > let rec g[A](x: A): Unit @ {} = ()
@@ -1296,29 +1306,27 @@ rectpflowrev):
   f : (A) => {} @ {Print}
   _ : {}
 
-行変数も型パラメータなので、同じ制限を受ける。前の束縛から後ろの束縛を参照するとき、
-後ろの束縛の行変数は具体化されないので、その行変数を何かの行に決める形は型エラーになる。recrowfwd と
-recrowclosed は、最も外側の行に行変数を書いた後ろの束縛 b を、行を注釈した前の束縛 a の
-本体で呼び出す形である。呼び出しが b の行変数を a の行に決めるので、型エラーになる(a の行は、recrowfwd
-では自分の行変数 E を含み、recrowclosed では閉じている)。recrowrev は recrowfwd を
-逆の順に書いた形で、型検査に通る。recrowmutual と recrowmutualrev は、最も外側の行に行変数を
-書いた 2 つの束縛が本体で互いを呼び出す形を、2 通りの順序で書いたものである。どちらも、前の束縛からの
-呼び出しが後ろの束縛の行変数を決めるので、型エラーになる:
+行変数も型パラメータなので、同じ規則に従う。recrowfwd と recrowclosed は、最も外側の行に行変数を
+書いた後ろの束縛 b を、行を注釈した前の束縛 a の本体で呼び出す形である。b は完全なシグネチャを持つので、
+呼び出しのたびに b の行変数が具体化され、型検査に通る(a の行は、recrowfwd では自分の行変数 E を含み、
+recrowclosed では閉じている)。recrowrev は recrowfwd を逆の順に書いた形である。recrowmutual と
+recrowmutualrev は、最も外側の行に行変数を書いた 2 つの束縛が本体で互いを呼び出す形を、2 通りの順序で
+書いたものである。どれも型検査に通る:
 
   $ cat > recrowfwd.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = b(n)
   > and b[F](n: Int32): Int32 @ {Console extends F} = { echo("b"); n }
   > KEL
   $ diktor --type-check recrowfwd.kel
-  ! recrowfwd.kel:1:55: 型エラー: スコープ付きの型が一致しません: ς1 と ς2
-  [1]
+  a : (Int32) => Int32 @ {Console extends R1}
+  b : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowclosed.kel <<'KEL'
   > let rec a(n: Int32): Int32 @ Console = b(n)
   > and b[F](n: Int32): Int32 @ {Console extends F} = { echo("b"); n }
   > KEL
   $ diktor --type-check recrowclosed.kel
-  ! recrowclosed.kel:1:40: 型エラー: 行 ς1 は注釈で固定された行変数なので、空の行と一致させられません
-  [1]
+  a : (Int32) => Int32 @ {Console}
+  b : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowrev.kel <<'KEL'
   > let rec b[F](n: Int32): Int32 @ {Console extends F} = { echo("b"); n }
   > and a[E](n: Int32): Int32 @ {Console extends E} = b(n)
@@ -1331,24 +1339,25 @@ recrowclosed は、最も外側の行に行変数を書いた後ろの束縛 b �
   > and a[E](n: Int32): Int32 @ {Console extends E} = b(n)
   > KEL
   $ diktor --type-check recrowmutual.kel
-  ! recrowmutual.kel:1:87: 型エラー: スコープ付きの型が一致しません: ς1 と ς2
-  [1]
+  b : (Int32) => Int32 @ {Console extends R1}
+  a : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowmutualrev.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = b(n)
   > and b[F](n: Int32): Int32 @ {Console extends F} = n match { case 0 => 0 case m => a(m - 1) }
   > KEL
   $ diktor --type-check recrowmutualrev.kel
-  ! recrowmutualrev.kel:1:55: 型エラー: スコープ付きの型が一致しません: ς1 と ς2
-  [1]
+  a : (Int32) => Int32 @ {Console extends R1}
+  b : (Int32) => Int32 @ {Console extends R1}
 
 recrowclosedmut は、行変数を取る a を前に、閉じた行の b を後ろに書いて互いを呼び出す形で、
-型検査に通る。recrowclosedmutrev は同じ 2 つの束縛を逆の順に書いた形で、b からの呼び出しが a の
-行変数を決めるので型エラーになる。recrowone と recrowonerev は、行変数を取る a と、行を注釈
-しない b が互いを呼び出す形を、2 通りの順序で書いたもので、どちらも型検査に通る。recrowoneprint は、
-recrowone の b の本体が、a の行にない Print を起こす形で、型エラーになる。recrowonews では、
-a が本体で b を呼び出すので、a の行変数が b の推論した型に現れ、この行変数は再帰群の終わりまで
-一般化されない。b から a を参照してもこの行変数は具体化されない。with_stdout の中の呼び出しが
-この行変数に Print を追加しようとするので、型エラーになる。a が b を呼び出さない recrowonewsnocall は型検査に通る:
+recrowclosedmutrev は同じ 2 つの束縛を逆の順に書いた形である。どちらも型検査に通る。
+recrowone と recrowonerev は、行変数を取る a と、行を注釈しない b が互いを呼び出す形を、2 通りの順序で
+書いたもので、どちらも型検査に通る。b は完全なシグネチャを持たないので、a から b への参照は単相で、
+a の行変数が b の推論した型に現れる。recrowoneprint は、recrowone の b の本体が、a の行にない Print を
+起こす形で、型エラーになる。b の型に現れる a の行変数に、Print を追加できないからである。
+recrowonews は、b が with_stdout の中で a を呼び出す形である。b から a への参照は、a の完全なシグネチャを
+具体化するので、with_stdout の中の呼び出しの行は a の行変数とつながらず、型検査に通る。
+a が b を呼び出さない recrowonewsnocall も型検査に通る:
 
   $ cat > recrowclosedmut.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = n match { case 0 => 0 case m => b(m - 1) }
@@ -1362,8 +1371,8 @@ a が本体で b を呼び出すので、a の行変数が b の推論した型�
   > and a[E](n: Int32): Int32 @ {Console extends E} = n match { case 0 => 0 case m => b(m - 1) }
   > KEL
   $ diktor --type-check recrowclosedmutrev.kel
-  ! recrowclosedmutrev.kel:1:53: 型エラー: 行 ς1 は注釈で固定された行変数なので、空の行と一致させられません
-  [1]
+  b : (Int32) => Int32 @ {Console}
+  a : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowone.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = n match { case 0 => 0 case m => b(m - 1) }
   > and b(n: Int32) = { echo("b"); a(n) }
@@ -1387,15 +1396,15 @@ a が本体で b を呼び出すので、a の行変数が b の推論した型�
   > and b(n: Int32) = { println("b"); a(n) }
   > KEL
   $ diktor --type-check recrowoneprint.kel
-  ! recrowoneprint.kel:2:35: 型エラー: 行 ς1 は注釈で固定された行変数なので、ラベル Print を追加できません(注釈側に Print を(必要なら引数つきで)書き足してください)
+  ! recrowoneprint.kel:2:5: 型エラー: 行 ς1 は注釈で固定された行変数なので、ラベル Print を追加できません(注釈側に Print を(必要なら引数つきで)書き足してください)
   [1]
   $ cat > recrowonews.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = n match { case 0 => 0 case m => b(m - 1) }
   > and b(n: Int32) = with_stdout(fn() => a(n))
   > KEL
   $ diktor --type-check recrowonews.kel
-  ! recrowonews.kel:2:39: 型エラー: 行 ς1 は注釈で固定された行変数なので、ラベル Print を追加できません(注釈側に Print を(必要なら引数つきで)書き足してください)
-  [1]
+  a : (Int32) => Int32 @ {Console extends R1}
+  b : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowonewsnocall.kel <<'KEL'
   > let rec a[E](n: Int32): Int32 @ {Console extends E} = n
   > and b(n: Int32) = with_stdout(fn() => a(n))
@@ -1405,15 +1414,14 @@ a が本体で b を呼び出すので、a の行変数が b の推論した型�
   b : (Int32) => Int32 @ {Console extends R1}
 
 recrowargpure、recrowargeff、recrowargext、recrowargown では、後ろの束縛 b が、行変数 F を
-引数の関数型の行に書く。recrowargpure は、エフェクトを起こさない無名関数を渡すので F を
-決めず、型検査に通る。recrowargeff は、Console を起こす無名関数を渡して F に Console を求めるので、
-型エラーになる。recrowargext は引数の行を {Console extends F} にした形で、Console を起こす
-無名関数を渡しても F を決めないので型検査に通る。recrowargown は、a が自分の行変数 E を持つ
-関数を渡して F を E に決めるので、型エラーになる。recrowlam は、最も外側の行に F を書いた b を、型を注釈しない
-無名関数の中で呼び出し、その無名関数を呼び出さない形で、F を決めないので型検査に通る。その無名関数を
-呼び出す recrowlamcall と、行を Console と注釈した引数に渡す recrowlamkeep は、F を a の
-行や引数の行に決めるので型エラーになる。行を {Console extends R} と注釈した引数に渡す
-recrowlamkeepopen は型検査に通る:
+引数の関数型の行に書く。recrowargpure は、エフェクトを起こさない無名関数を渡す。recrowargeff は、
+Console を起こす無名関数を渡す。recrowargext は引数の行を {Console extends F} にした形である。
+この 3 つの b は完全なシグネチャを持つので、呼び出しのたびに F が具体化され、どれも型検査に通る。
+recrowargown の b は、最も外側の @ を省いているので完全なシグネチャを持たない。a からの参照は単相で、
+a が自分の行変数 E を持つ関数を渡して F を E に決めるので、型エラーになる。recrowlam は、最も外側の行に
+F を書いた b を、型を注釈しない無名関数の中で呼び出し、その無名関数を呼び出さない形である。その無名関数を
+呼び出す recrowlamcall、行を Console と注釈した引数に渡す recrowlamkeep、行を {Console extends R} と
+注釈した引数に渡す recrowlamkeepopen とともに、どれも型検査に通る:
 
   $ cat > recrowargpure.kel <<'KEL'
   > let rec a(n: Int32): Int32 @ Console = b(fn() => n)
@@ -1427,8 +1435,8 @@ recrowlamkeepopen は型検査に通る:
   > and b[F](f: () => Int32 @ F): Int32 @ Console = { echo("b"); 0 }
   > KEL
   $ diktor --type-check recrowargeff.kel
-  ! recrowargeff.kel:2:5: 型エラー: 行 ς1 は注釈で固定された行変数なので、ラベル Console を追加できません(注釈側に Console を(必要なら引数つきで)書き足してください)
-  [1]
+  a : (Int32) => Int32 @ {Console}
+  b : (() => Int32) => Int32 @ {Console}
   $ cat > recrowargext.kel <<'KEL'
   > let rec a(n: Int32): Int32 @ Console = b(fn() => { echo("x"); n })
   > and b[F](f: () => Int32 @ {Console extends F}): Int32 @ Console = { echo("b"); 0 }
@@ -1455,8 +1463,8 @@ recrowlamkeepopen は型検査に通る:
   > and b[F](n: Int32): Int32 @ {Console extends F} = { echo("b"); n }
   > KEL
   $ diktor --type-check recrowlamcall.kel
-  ! recrowlamcall.kel:1:64: 型エラー: 行 ς1 は注釈で固定された行変数なので、空の行と一致させられません
-  [1]
+  a : (Int32) => Int32 @ {Console}
+  b : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowlamkeep.kel <<'KEL'
   > let keep(f: () => Int32 @ Console): Int32 = 0
   > let rec a(n: Int32): Int32 @ Console = keep(fn() => b(n))
@@ -1464,8 +1472,8 @@ recrowlamkeepopen は型検査に通る:
   > KEL
   $ diktor --type-check recrowlamkeep.kel
   keep : (() => Int32 @ {Console}) => Int32
-  ! recrowlamkeep.kel:2:53: 型エラー: 行 ς1 は注釈で固定された行変数なので、空の行と一致させられません
-  [1]
+  a : (Int32) => Int32 @ {Console}
+  b : (Int32) => Int32 @ {Console extends R1}
   $ cat > recrowlamkeepopen.kel <<'KEL'
   > let keep[R](f: () => Int32 @ {Console extends R}): Int32 = 0
   > let rec a(n: Int32): Int32 @ Console = keep(fn() => b(n))

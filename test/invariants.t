@@ -108,8 +108,8 @@ inv が比較するのは、実行したときの標準出力と終了コード�
   $ inv reorderrec_a.kel reorderrec_b.kel
   same: exit 0
 
-§18.2 の再帰群の順序の例外。f[A] の本体が、g[A] の型パラメータを f の A に決める。
-再帰群の中でまだ検査していない g への参照は単相なので、f を先に書くと、2 つのスコーレム定数 A を単一化しようとして型エラーになる:
+再帰群の束縛の順序。f[A] の本体が、g[A] の型パラメータを f の A に決める。
+g は完全なシグネチャを持つので、群の中からも一般化した型で参照され、f を先に書いても後に書いても受理される(§6.3):
 
   $ cat > reorderrectp_a.kel <<'KEL'
   > let rec f[A](x: A): Unit @ Print = { println("f"); g(x) }
@@ -122,7 +122,7 @@ inv が比較するのは、実行したときの標準出力と終了コード�
   > with_stdout(fn() => f(1))
   > KEL
   $ inv reorderrectp_a.kel reorderrectp_b.kel
-  differ: exit 1 / 0
+  same: exit 0
 
 §18.2 の条件 4 が除く形。2 つの宣言は互いを参照しないが、一般化しない束縛 r を共有する。
 a の宣言(r(1))を先に書くと、その宣言の終わりの既定化で r の型が (Int32) => Int32 に決まり(§4.2)、b の宣言が型エラーになる:

@@ -155,7 +155,7 @@ let rec の値束縛と、再帰群の一部だけが値束縛の形:
   > type instance C[Int32] { let rec cm(x) = { show(read_("z")); if x == 0i32 then x else cm(x - 1i32) } }
   > KEL
   $ diktor ifo12.kel; echo "exit: $?"
-  ! ifo12.kel:4:1: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! ifo12.kel:4:44: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   exit: 1
 
 対話的な実行でも同じである:

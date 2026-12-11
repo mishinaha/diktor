@@ -5,7 +5,8 @@
 
 曖昧性の検査をテストする。型クラスのメソッドではない多相関数 read_(型は [A: Show] (String) => A)でも、
 結果の型が決まらない使い方は曖昧性エラーになる(クラスのメソッドで書く形は
-test/dictionary_passing.t の read と pureamb が扱う):
+test/dictionary_passing.t の read と pureamb が扱う)。
+診断は、決まらない型変数に制約を付けた参照のうち、最初のものを指す:
 
   $ cat > ml9b.kel <<'KEL'
   > let read_[A: Show](s: String): A = ???
@@ -13,7 +14,7 @@ test/dictionary_passing.t の read と pureamb が扱う):
   > KEL
   $ diktor --type-check --no-prelude ml9b.kel
   read_ : [A: Show] (String) => A
-  ! ml9b.kel:2:1: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! ml9b.kel:2:9: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 文脈から型が決まれば曖昧ではない:
@@ -28,7 +29,7 @@ test/dictionary_passing.t の read と pureamb が扱う):
   n : Int32
   wrapper2 : () => Int32
 
-内側の let に残った制約も、それを囲む束縛 wrapper を一般化する直前に検査する(check_ambiguity の all=false の経路で、診断は wrapper を指す):
+内側の let に残った制約も、それを囲む束縛 wrapper を一般化する直前に検査する(check_ambiguity の all=false の経路。診断は、制約を付けた参照を指す):
 
   $ cat > ml9d.kel <<'KEL'
   > let read_[A: Show](s: String): A = ???
@@ -36,7 +37,7 @@ test/dictionary_passing.t の read と pureamb が扱う):
   > KEL
   $ diktor --type-check --no-prelude ml9d.kel
   read_ : [A: Show] (String) => A
-  ! ml9d.kel:2:5: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! ml9d.kel:2:27: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 一般化しない束縛(値制限)の型変数に付いた制約は、ファイルの終わりまでに型が
@@ -81,14 +82,14 @@ test/dictionary_passing.t の read と pureamb が扱う):
   $ printf 'let read_[A: Show](s: String): A = ???\nlet f() = { show; "x" }\n' > ml9g.kel
   $ diktor --type-check --no-prelude ml9g.kel
   read_ : [A: Show] (String) => A
-  ! ml9g.kel:2:5: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! ml9g.kel:2:13: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 曖昧な制約のあるプログラムは、型検査で拒否されて評価されない:
 
   $ printf 'let read_[A: Show](s: String): A = ???\necholn(show(read_("1")))\n' > amb.kel
   $ diktor amb.kel
-  ! amb.kel:2:1: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! amb.kel:2:8: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 型エイリアスのパラメータには制約を書けない(LangSpec §12.1)。宣言の時点で拒否する:
@@ -99,7 +100,7 @@ test/dictionary_passing.t の read と pureamb が扱う):
   [1]
 
 インスタンスのメソッドの実装にも、曖昧性の検査を行う。結果の型に現れない Show の制約が残る実装は、
-束縛を一般化する直前の検査で曖昧性エラーになる(診断は束縛の名前を指す):
+束縛を一般化する直前の検査で曖昧性エラーになる(診断は、制約を付けた参照を指す):
 
   $ cat > inam2.kel <<'KEL'
   > type class C[A] { val cm: (A) => A @ {} }
@@ -110,7 +111,7 @@ test/dictionary_passing.t の read と pureamb が扱う):
   $ diktor --type-check --no-prelude inam2.kel
   read_ : [A: Show] (String) => A
   idf : (A) => A
-  ! inam2.kel:4:30: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! inam2.kel:4:40: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
   [1]
 
 スーパークラスは設けない(sample.kel §8)。クラスパラメータに書いた制約は宣言の時点で
