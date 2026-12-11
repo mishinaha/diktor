@@ -357,9 +357,6 @@ let dump_tokens_file file =
    汎用のメッセージにする。
    これは、`if` や `fn` のように式を始める予約語を、
    括弧で囲まずに演算子のオペランドに書いた形である。
-   `true` と `false` はこの判定の対象にしない。
-   `let true = 1` の `true` は、`(` の後ろならパターンとして置けるが、
-   識別子の位置に書いたエラーだからである。
 
    条件はもう 1 つある。
    `{then = 1}` の `{` は、第2章 §2.9 の表が `then` を識別子として扱わないので、
@@ -415,9 +412,8 @@ let misused_reserved_word lexer ~after_brace before (tok, sp, ep) =
         | _ -> false
         | exception Syntax.Syntax_error_at _ -> false
       in
-      let literal = match tok with Lexer'.Parser.BOOL _ -> true | _ -> false in
       match next with
-      | Some n when (continues n || record_label n) && (literal || not (operand ())) -> Some (w, sp)
+      | Some n when (continues n || record_label n) && not (operand ()) -> Some (w, sp)
       | _ -> None
 
 let parse_program lexer =

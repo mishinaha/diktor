@@ -779,9 +779,9 @@ and_bindings:
    `--strict` がなければ、ビルドは通るのに `let f(x) = e` の意味が違う文法ができてしまう(§3.13)。
 
    そこで文法を分ける。
-   `bind_pat`(§3.22)は、`_`、変数、**大文字で始まる**コンストラクタ、
-   レコード、タプルだけを受理する。
-   小文字で始まる呼び出しの形は受理しない。
+   `bind_pat`(§3.22)は、`pat` の形のうち、小文字で始まる呼び出しの形だけを受理しない。
+   コンストラクタの名前は**大文字で始まる**ものに限る。
+   `_`、変数、リテラル、構造的ヴァリアント、レコード、タプルは、`pat` と同じ規則で読む。
    どちらもパターンと呼ぶが、節の位置と束縛の位置では別の文法で読む。
 
    関数形の `)` の後ろの注釈は `sig_tail` にまとめてある。
@@ -1270,6 +1270,7 @@ guard_opt: { None } | IF exp { Some $2 }
    上が節のパターン `pat`、下が束縛のパターン `bind_pat` である。
    分けた理由は §3.16 で述べたとおりで、
    小文字で始まる呼び出しの形(`case print(m)` のため)を受理するのは `pat` だけである。
+   2 つの違いはこの 1 点だけで、リテラルと構造的ヴァリアントの規則は、意味動作も含めて同じものを両方に書く。
 
    `pat` の `long_id` 単独の場合は、小文字で始まる 1 要素の名前なら変数、
    それ以外なら引数 0 個のコンストラクタパターンになる。
@@ -1315,6 +1316,12 @@ pat:
 (* let 束縛のパターン。小文字で始まる呼び出しの形は受理しない(§3.16) *)
 bind_pat:
   | LOWLINE                            { mk $sloc PWildcard }
+  | NUMBER                             { mk $sloc (PNumber $1) }
+  | HYPHEN NUMBER                      { mk $sloc (PNumber { $2 with n_text = "-" ^ $2.n_text }) }
+  | TEXT                               { mk $sloc (PText $1) }
+  | BOOL                               { mk $sloc (PBool $1) }
+  | HASH_IDENT                         { mk $sloc (PVariant ($1, mk $sloc (PRecord ([], None)))) }
+  | HASH_IDENT LPAREN pat_args RPAREN  { mk $sloc (PVariant ($1, variant_pat_payload $sloc $3)) }
   | lower_id                           { mk $sloc (PVar $1) }
   | upper_path                         { mk $sloc (PCtor (LongId $1, [])) }
   | upper_path LPAREN pat_args RPAREN  { mk $sloc (PCtor (LongId $1, $3)) }
