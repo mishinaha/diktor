@@ -884,22 +884,21 @@ import した単位のキーは、import を書いたファイルのキーのデ
   $ diktor --emit-ir-text fwd.kirt fwd.kel && grep -o '(global "main/M.h")' fwd.kirt
   (global "main/M.h")
 
-インスタンス宣言は、辞書を受け取らない実装をメソッドの順にすべて評価してから、インスタンスを使える状態にする。
-評価の途中でそのインスタンスのメソッドを選ぶと、実行時エラーになる。
-KIR では、この宣言は 1 つの def_instance の初期化手順になる。
+インスタンス宣言は、KIR では 1 つの def_instance の初期化手順になる。
+メソッドは関数束縛で書くので、実装はどれもクロージャで、初期化は式を評価しない。
 
   $ cat > inst0.kel <<'EOF'
   > type class Sz[A] { val sz: (A) => Int32; val k: (A) => Int32 }
   > newtype B(Int32)
   > type instance Sz[B] {
   >   let sz(b) = 1
-  >   let k = { let n = sz(B(1)); fn(b) => n }
+  >   let k(b) = sz(b) + 1
   > }
   > echoln(show(k(B(2))))
   > EOF
   $ diktor inst0.kel; echo "exit: $?"
-  実行時エラー: Sz[B] のインスタンスは宣言より前の位置では使えません(実行はまだ実体を持ちません。インスタンス宣言を使用より前に置いてください)
-  exit: 3
+  2
+  exit: 0
   $ diktor --emit-ir-text inst0.kirt inst0.kel && grep '^(init "main"' inst0.kirt
   (init "main" (def_instance "main/instance:Sz[B]") (run_exp "main/$init1"))
 

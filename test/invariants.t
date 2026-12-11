@@ -200,22 +200,6 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ inv reorderinst_a.kel reorderinst_b.kel
   differ: exit 3 / 0
 
-§18.2 の条件 3 が除く形。値束縛で書いたメソッドを持つインスタンスは、初期化で式を評価する。
-??? の評価が実行時エラーになるので、echoln との順序によって標準出力が変わる:
-
-  $ cat > reorderinsthole_a.kel <<'KEL'
-  > newtype N = N(Int32)
-  > echoln("a")
-  > type instance Show[N] { let show: (N) => String = ??? }
-  > KEL
-  $ cat > reorderinsthole_b.kel <<'KEL'
-  > newtype N = N(Int32)
-  > type instance Show[N] { let show: (N) => String = ??? }
-  > echoln("a")
-  > KEL
-  $ inv reorderinsthole_a.kel reorderinsthole_b.kel
-  differ: exit 3 / 3
-
 §18.2 が対象にしない、ブロックの最後の文。最後の文の値がブロックの値になる(§5.4):
 
   $ cat > reorderlast_a.kel <<'KEL'

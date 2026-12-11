@@ -1489,7 +1489,7 @@ pub let rec の値束縛で、型注釈の先頭の @ を省略すると @ {} �
   [1]
 
 値束縛 k は、初期化式が構文上の値でなく、型注釈の最も外側の @ を省略している。組み込みの Show のインスタンスで、
-この k をメソッドの本体から呼び出す形と、同じ形の値束縛でメソッド show そのものを書く形も、型検査に通る。
+この k をメソッドの本体から呼び出す形も、型検査に通る。
 k の行は、初期化式の閉じた行 {} に決まる。組み込みの Show のメソッドの行も
 閉じた {} である:
 
@@ -1503,15 +1503,6 @@ k の行は、初期化式の閉じた行 {} に決まる。組み込みの Show
   $ diktor --type-check instmonorow.kel
   mk : (Int32) => (N) => String @ {}
   k : (N) => String @ {}
-  _ : {}
-  $ cat > instmonorowval.kel <<'KEL'
-  > newtype N = N(Int32)
-  > let mk(d: Int32): (N) => String @ {} = fn(x) => "n"
-  > type instance Show[N] { let show: (N) => String = mk(0) }
-  > echoln(show(N(1)))
-  > KEL
-  $ diktor --type-check instmonorowval.kel
-  mk : (Int32) => (N) => String @ {}
   _ : {}
 
 使用時に行を開く規則で開いた行の末尾が、一般化しない束縛の型の最も外側の行として、束縛の終わりまで

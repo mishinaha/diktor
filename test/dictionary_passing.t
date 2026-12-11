@@ -401,25 +401,6 @@ s より後ろで宣言していても、辞書はファイル全体から決ま
   実行時エラー: ??? に到達しました
   [3]
 
-インスタンスの本体の評価。前提付きインスタンスは辞書を受け取る関数になるので、
-使わなければ ??? に到達しない。前提のないインスタンスは、宣言を実行するときに本体を評価する:
-
-  $ cat > insthole.kel <<'KEL'
-  > newtype Box[A] = Box(A)
-  > type instance[A: Show] Show[Box[_]] { let show = ??? }
-  > echoln("after")
-  > KEL
-  $ diktor insthole.kel
-  after
-  $ cat > insthole2.kel <<'KEL'
-  > newtype Box = Box(Int32)
-  > type instance Show[Box] { let show = ??? }
-  > echoln("after")
-  > KEL
-  $ diktor insthole2.kel
-  実行時エラー: ??? に到達しました
-  [3]
-
 構文上の値の式文に制約付きの型変数が残れば、一般化するので曖昧性エラーにならない(名前だけの
 式文 show。対話的な実行での表示は test/repl.t)。制約が既定化で消える値の式文は一般化せず、
 ほかの式文と同じく評価するので、??? に到達する:

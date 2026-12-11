@@ -98,21 +98,9 @@ test/dictionary_passing.t の read と pureamb が扱う):
   ! alc.kel:1:1: 型エラー: 型エイリアス P の型パラメータ A には型クラスの制約を書けません
   [1]
 
-インスタンスの本体にも、宣言の終わりの曖昧性の検査を行う。inam のように、値でない式で書いた実装は一般化されず、
-結果の型に現れない Show の制約が残るので、宣言の終わりの検査で曖昧性エラーになる(診断は宣言の先頭を指す)。
-inam2 のように関数として書いた実装は、束縛を一般化する直前の検査で曖昧性エラーになる(診断は束縛の名前を指す):
+インスタンスのメソッドの実装にも、曖昧性の検査を行う。結果の型に現れない Show の制約が残る実装は、
+束縛を一般化する直前の検査で曖昧性エラーになる(診断は束縛の名前を指す):
 
-  $ cat > inam.kel <<'KEL'
-  > type class C[A] { val cm: (A) => A @ {} }
-  > let read_[A: Show](s: String): A = ???
-  > let idf[A](x: A): A = x
-  > type instance C[Int32] { let cm = { show(read_("z")); idf(fn(x: Int32) => x) } }
-  > KEL
-  $ diktor --type-check --no-prelude inam.kel
-  read_ : [A: Show] (String) => A
-  idf : (A) => A
-  ! inam.kel:4:1: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
-  [1]
   $ cat > inam2.kel <<'KEL'
   > type class C[A] { val cm: (A) => A @ {} }
   > let read_[A: Show](s: String): A = ???
@@ -253,34 +241,6 @@ echo を呼び出し、型注釈を書かない形は上の clsimpure である)
   > KEL
   $ diktor --type-check clsannotrow.kel
   ! clsannotrow.kel:3:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド size の注釈に @ {} 以外の行を書いています。元の報告: ラベル Print がありません(行は閉じています)
-  [1]
-
-clsannotalias は、実装の値束縛の型注釈の先頭に、行が Print である矢印のエイリアス Fn を書いた形で、
-これも後半は型注釈を指す:
-
-  $ cat > clsannotalias.kel <<'KEL'
-  > newtype Box = Box(Int32)
-  > type Fn = (Box) => Int32 @ Print
-  > type class Sizer[T] { val size: (T) => Int32 }
-  > type instance Sizer[Box] { let size: Fn = fn(b) => 1 }
-  > KEL
-  $ diktor --type-check clsannotalias.kel
-  ! clsannotalias.kel:4:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド size の注釈に @ {} 以外の行を書いています。元の報告: ラベル Print がありません(行は閉じています)
-  [1]
-
-clsvalrow は、型注釈を書かない値束縛の初期化式に、@ Print と注釈した関数 sizeP の名前だけを
-書いた形である。最も外側の @ を書かない値束縛なので、行は初期化式の値の型で決まる。後半は、
-本体にも型注釈にも触れず、初期化式の値の型について述べる:
-
-  $ cat > clsvalrow.kel <<'KEL'
-  > newtype Box = Box(Int32)
-  > let sizeP(b: Box): Int32 @ Print = 1
-  > type class Sizer[T] { val size: (T) => Int32 }
-  > type instance Sizer[Box] { let size = sizeP }
-  > KEL
-  $ diktor --type-check clsvalrow.kel
-  sizeP : (Box) => Int32 @ {Print}
-  ! clsvalrow.kel:4:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド size の初期化式の値の型の最も外側の行が空ではありません。元の報告: ラベル Print がありません(行は閉じています)
   [1]
 
 規則を明記したメッセージは、最も外側の行の単一化が失敗したときに出すので、同じ宣言でも実装によって

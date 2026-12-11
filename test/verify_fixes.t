@@ -197,7 +197,7 @@ h の行が {Console} に決まるだけで、型検査に通る。g と h は�
   ! patrigid2.kel:1:10: 型エラー: (Int32) => Int32 @ {} は Integral のインスタンスではありません
   [1]
 
-前提付きインスタンスの、本体が値でないメソッドも、注釈にインスタンス宣言の型パラメータ
+前提付きインスタンスのメソッドの注釈には、インスタンス宣言の型パラメータ
 A を使える:
 
   $ cat > instnv.kel <<'EOF'
@@ -205,7 +205,7 @@ A を使える:
   > type class Sz[T] { val sz: (T) => Int32 }
   > newtype Box[A] = Box(A)
   > type instance[A] Sz[Box[_]] {
-  >   let sz: (Box[A]) => Int32 @ {} = idf(fn(b) => 1)
+  >   let sz(b: Box[A]): Int32 @ {} = idf(1)
   > }
   > echoln(show(sz(Box("x"))))
   > EOF

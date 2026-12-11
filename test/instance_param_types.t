@@ -1,35 +1,20 @@
 インスタンスのメソッドの仮引数のうち、型注釈のない変数と _ の型は、クラス宣言のシグネチャで対応する位置にある引数の型に決まる(LangSpec §12.2)。
-let の値束縛に書いた無名関数の仮引数も、すべての仮引数が型注釈のない変数か _ であれば、同じように決まる。
 処理系は本体を推論する前にその型を仮引数に与えるので、本体の数値リテラルの型と網羅性の検査の結果は、その型によって決まる。
-let rec の値束縛(let rec x = fn(...) => ...)の仮引数には、シグネチャの型を与えない。
-返り値の型と最も外側の行も与えず、推論の後の包摂の検査でシグネチャと比べる。
+返り値の型と最も外側の行は与えず、推論の後の包摂の検査でシグネチャと比べる。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
 シグネチャの引数の型が Never なので、仮引数 n の型は Never に決まり、n match {} は網羅的である。
-関数束縛(D1)、let の値束縛の無名関数(D2)、let rec の関数束縛(D3)の 3 つの形で書く。
-どれも、--strict-exhaustive を付けても警告が出ない:
+関数束縛(D1)と let rec の関数束縛(D3)の 2 つの形で書く。
+どちらも、--strict-exhaustive を付けても警告が出ない:
 
   $ cat > insnever.kel <<'KEL'
   > type class D1[A] { val d1: (A) => String }
-  > type class D2[A] { val d2: (A) => String }
   > type class D3[A] { val d3: (A) => String }
   > type instance D1[Never] { let d1(n) = n match {} }
-  > type instance D2[Never] { let d2 = fn(n) => n match {} }
   > type instance D3[Never] { let rec d3(n) = n match {} }
   > KEL
   $ diktor --strict-exhaustive --type-check insnever.kel
-
-let rec の値束縛で書いた d3 の仮引数 n にはシグネチャの型を与えないので、n match {} は網羅漏れの警告になる。
---strict-exhaustive を付けると終了コード 1 で終了する:
-
-  $ cat > insrecval.kel <<'KEL'
-  > type class D3[A] { val d3: (A) => String }
-  > type instance D3[Never] { let rec d3 = fn(n) => n match {} }
-  > KEL
-  $ diktor --strict-exhaustive --type-check insrecval.kel
-  ⚠ match が非網羅的です。照合対象の型は、網羅性を調べた時点で Never のようなコンストラクタを持たない型と分かっていません(節のない match {} が網羅的なのは、照合対象がそのような型のときだけです)
-  [1]
 
 insnever と同じく、Describe[Never] の describe の仮引数 n の型は Never に決まる。
 これを確かめるために、case _ を 2 つ並べた match を Describe[Never] と Describe[String] に書いて、結果を比較する。
