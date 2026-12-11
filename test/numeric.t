@@ -508,3 +508,110 @@ String は UTF-8 のバイト列である(sample.kel の §2)。長さも部分�
   $ diktor --type-check nanlit.kel
   ! nanlit.kel:1:18: 型エラー: 未束縛の変数: nan
   [1]
+
+式に書いた整数リテラルも、型が決まった後に、その型の数値として読む(§4.2)。
+読めないリテラルは、その式を評価するかどうかによらず、型エラーになる。
+既定化で Int32 に決まるリテラル:
+
+  $ printf 'echoln("before")\nlet x = 2147483648\n' > erange1.kel
+  $ diktor erange1.kel
+  ! erange1.kel:2:9: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+
+注釈で型が決まるリテラル、接尾辞の付いたリテラル、Int64 の範囲を超えるリテラル:
+
+  $ printf 'let x: Int32 = 4294967295\n' > erange2.kel
+  $ diktor erange2.kel
+  ! erange2.kel:1:16: 型エラー: 数値リテラル 4294967295 は Int32 の範囲を超えます
+  [1]
+  $ printf 'let x = 3000000000i32\n' > erange3.kel
+  $ diktor erange3.kel
+  ! erange3.kel:1:9: 型エラー: 数値リテラル 3000000000i32 は Int32 の範囲を超えます
+  [1]
+  $ printf 'let x: Int64 = 9223372036854775808\n' > erange4.kel
+  $ diktor erange4.kel
+  ! erange4.kel:1:16: 型エラー: 数値リテラル 9223372036854775808 は Int64 の範囲を超えます
+  [1]
+
+16 進のリテラルは、ビット列として読む。8 桁までは Int32 に収まり、9 桁からは超える:
+
+  $ printf 'echoln(show(0xFFFFFFFF))\nlet y = 0x100000000\n' > erange5.kel
+  $ diktor erange5.kel
+  ! erange5.kel:2:9: 型エラー: 数値リテラル 0x100000000 は Int32 の範囲を超えます
+  [1]
+
+呼ばれない関数の本体、選ばれない if の枝、インスタンスのメソッドの本体に書いても、型エラーになる:
+
+  $ printf 'let f() = 2147483648\necholn("x")\n' > erange6.kel
+  $ diktor erange6.kel
+  ! erange6.kel:1:11: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+  $ printf 'let x = if true then 1 else 2147483648\n' > erange7.kel
+  $ diktor erange7.kel
+  ! erange7.kel:1:29: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+  $ cat > erange8.kel <<'KEL'
+  > type class Big[A] { val big: (A) => Int32 }
+  > type instance Big[Boolean] { let big(b) = 2147483648 }
+  > KEL
+  $ diktor erange8.kel
+  ! erange8.kel:2:43: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+
+括弧で囲んだリテラルの前の - は Neg.neg の呼び出しなので、-(2147483648) のリテラルは範囲を超える。
+括弧のない -2147483648 は 1 つのリテラルで、Int32 に収まる:
+
+  $ printf 'echoln(show(-2147483648))\necholn(show(-(2147483648)))\n' > erange9.kel
+  $ diktor erange9.kel
+  ! erange9.kel:2:15: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+
+検査は既定化の後に行う。同じ宣言の中で Int64 に決まるリテラルは受理する:
+
+  $ cat > erange10.kel <<'KEL'
+  > let a: Int64 = 2147483648
+  > let b = 2147483648 + 1i64
+  > let idf[A](x: A): A = x
+  > let c: Int64 = idf(4294967295)
+  > echoln(show(a + b + c))
+  > KEL
+  $ diktor erange10.kel
+  8589934592
+
+1 つの宣言に、範囲を超える式のリテラルとパターンのリテラルの両方があるときは、先に推論したほうを報告する。
+match では、照合する式のリテラルが先で、節のパターンが後である:
+
+  $ printf 'let x = 2147483648 match { case 4294967295 => 1 case _ => 2 }\n' > erange11.kel
+  $ diktor erange11.kel
+  ! erange11.kel:1:9: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+
+let のパターンに書いたリテラルも、同じ検査を受ける。let では、右辺の式が先である:
+
+  $ printf 'let 4294967295 = 1\n' > erange12.kel
+  $ diktor erange12.kel
+  ! erange12.kel:1:5: 型エラー: 数値リテラルのパターン 4294967295 は Int32 の範囲を超えるので、どの値にも一致しません
+  [1]
+  $ printf 'let 4294967295 = 2147483648\n' > erange13.kel
+  $ diktor erange13.kel
+  ! erange13.kel:1:18: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+
+型検査だけを行うときと、対話的な実行でも同じである。:type も同じ診断を出力する:
+
+  $ diktor --type-check erange6.kel
+  f : () => Int32
+  ! erange6.kel:1:11: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
+  $ diktor --repl <<'KEL'
+  > let f() = 2147483648
+  > 2147483648
+  > :type 2147483648
+  > let g(): Int64 = 2147483648
+  > g()
+  > KEL
+  ! <stdin>:1:11: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  ! <stdin>:2:1: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  ! <stdin>:3:7: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  g : () => Int64 = <fn>
+  _ : Int64 = 2147483648
