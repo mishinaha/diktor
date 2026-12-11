@@ -3882,20 +3882,8 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
               | T.EArrow (_, _, None), TArrow (a, r, _) when b.T.lb_pub -> TArrow (a, r, TRowEmpty)
               | _ -> ty)
         in
-        (* 値束縛の初期化式は外側の eff で推論する。
-           インスタンスのメソッドを注釈のない値束縛で書き、
-           その初期化式が注釈のない仮引数だけを持つ無名関数なら、
-           宣言の引数の型を検査モードで渡す(§11.38) *)
-        let body_ty =
-          match (expected_params, b.T.lb_ret, snd b.T.lb_body) with
-          | Some ets, None, T.Lambda { l_params; _ }
-            when List.length ets = List.length l_params
-                 && List.for_all (fun (p : T.pat) -> match snd p with T.PVar _ | T.PWildcard -> true | _ -> false) l_params ->
-              let t = TArrow (TRecord (closed_item_row ets), new_var lvl, new_row_var lvl) in
-              elab_check env_ty lvl eff b.T.lb_body t;
-              t
-          | _ -> elab_exp env_ty lvl eff b.T.lb_body
-        in
+        (* 値束縛の初期化式は外側の eff で推論する *)
+        let body_ty = elab_exp env_ty lvl eff b.T.lb_body in
         let body_ty = subsume_closed lvl body_ty vty in
         (* pub で @ を省略した値束縛では、先頭の矢印の行の単一化が失敗する原因は、
            初期化式が返す関数が純粋でないことである。
@@ -5393,9 +5381,18 @@ let register_instance (i : T.instance_decl') =
   let methods =
     List.concat_map
       (fun ((_, d) : T.decl) ->
+        (* メソッドは関数束縛で書く。
+           値束縛で書いたメソッドは、初期化式が無名関数であっても拒否する。
+           位置はメソッドの名前にする *)
         let name_of_b ((_, b) as bnode : T.let_binding) =
           match binding_name b with
-          | Some x -> (intern x, bnode)
+          | Some x ->
+              if b.T.lb_params = None then
+                raise
+                  (Type_error_at
+                     ( Tree.loc_of b.T.lb_name,
+                       "インスタンスのメソッド " ^ x ^ " は関数束縛で書かなければなりません(let " ^ x ^ "(x) = ... の形)" ));
+              (intern x, bnode)
           | None -> type_error "インスタンス本体の let は名前束縛でなければなりません"
         in
         match d with
@@ -5629,39 +5626,16 @@ let signature_of_binding env (b : T.let_binding') : ty option =
    インスタンスの実装が純粋でなければならないと定める(sample.kel:437-438)。
    宣言の行がスコーレム定数でも純粋な実装を受理するこの扱いは、同じ規則を包摂の側で補っている。
 
-   引数と返り値を単一化した後の実装の行が、まだ何にも決まっていない行変数のこともある。
-   値でない初期化式の値束縛は一般化しないので、
-   初期化式が返す無名関数の行は、外側のレベルの行変数のまま包摂に渡される。
+   引数と返り値を単一化した後の実装の行が、まだ何にも決まっていない行変数であれば、
+   その行変数は空の行に決めてから、空の行の扱いに進む。
    この行変数を宣言のスコーレム定数と単一化すると、
-   スコーレム定数がスコープの外に漏れるというエラーになる。
-   そこで、この行変数は空の行に決めてから、空の行の扱いに進む。
+   スコーレム定数がスコープの外に漏れるというエラーになるからである。
    空の行は行の最小元なので、こう決めた実装は、宣言の行がどの行であってもその行の文脈で呼べる。
 
-   インスタンスの本体の束縛は、新しい行変数をその位置の行として推論し、
-   包摂の後で、その行を、初期化式に許される行と比べる。
-   初期化式の行を推論の前に閉じた行に決めると、エフェクト多相な関数を初期化式で呼んだとき、
-   その関数の行変数が初期化式の行に決まり、初期化式が返す関数の行にもその行が入る。
-   すると、
-   何もエフェクトを起こさない実装が、純粋性の検査でエラーになることがある。
-   推論の後で比べれば、返す関数と共有している行変数は、
-   包摂が実装の行を空の行に決めるときに空の行になる。
-   比べるラベルがないので、この形はエラーにならない。
-   宣言の実行で 1 回だけ評価する初期化式に許される行は、トップレベルの行である。
-   この評価は、トップレベルの初期化に含まれるからである(LangSpec §13.7、§15.4)。
-   前提付きインスタンスの初期化式と、制約を持つメソッドの初期化式は、
-   メソッドを使うたびに評価するので、
-   許される行は空の行である(LangSpec §6.4)。
-   制約を持つメソッドでは、値でない初期化式は一般化しないので、
-   その型のうちメソッドの型パラメータの位置は、外側のレベルの型変数か、
-   宣言の側のスコーレム定数とは別の型になる。
-   どちらもそのスコーレム定数とは単一化できないので、この初期化式は、
-   行を比べる前の包摂でエラーになる。
-   制約を持つメソッドで行を比べる段階まで進むのは値の初期化式だけで、
-   値の評価はエフェクトを起こさない。
-   そのため、この場合に許される行を空の行にしても、
-   受理するかどうかは変わらない。
-   許される行にないエフェクトは、そのエフェクトの名前を挙げる型エラーにする。
-   エラーの位置は、そのエフェクトを起こした式ではなく、メソッドの束縛を指す。
+   インスタンスの本体に書けるメソッドは、関数束縛だけである。
+   値束縛で書いたメソッドは、本体を登録する走査(§11.35)が型エラーにする。
+   関数束縛の評価はクロージャを作るだけで、エフェクトを起こさない。
+   本体の束縛の推論には、その位置の行として新しい行変数を渡し、推論の後で空の行に決める。
 
    実装が純粋でなければ、包摂は失敗する。
    最も外側の行の単一化で失敗したときは、診断に純粋性の規則を明記する。
@@ -5761,11 +5735,6 @@ let signature_of_binding env (b : T.let_binding') : ty option =
    渡すのは、宣言の引数の行が `_item` だけの閉じた行で、仮引数の個数がそれと同じときである。
    関数束縛と `let rec` の関数束縛では、型注釈のない変数と `_` の仮引数にその型を使い、
    それ以外の仮引数(注釈のある仮引数など)には新しい型変数を使う。
-   `let` の注釈のない値束縛では、初期化式が無名関数で、
-   その仮引数がすべて型注釈のない変数か `_` のとき、
-   引数の型を持つ矢印を期待型にして `elab_check` で検査する。
-   `let rec` の値束縛では、`elab_rec_bindings` の値束縛の分岐が `expected_params` を使わないので、
-   無名関数の仮引数の型は本体から推論する。
    渡す型では、メソッド自身の型パラメータと行変数を制約のない新しい変数に置き換え、
    束縛子のスコーレム定数(前提付きインスタンスの束縛子から作ったもの)はそのまま残す。
    新しい変数に置き換えた位置の型は本体から推論し、後の包摂で宣言と比べる。
@@ -5779,7 +5748,7 @@ let signature_of_binding env (b : T.let_binding') : ty option =
    最も外側の行を渡さないのは、純粋性の規則を明記する包摂の言い換えと、
    包摂の後に行う初期化式の行の検査を、推論の後で行うためである。 *)
 
-let check_instance_bodies env eff0 inode (i : T.instance_decl') =
+let check_instance_bodies env inode (i : T.instance_decl') =
   let cls, con, _holes = instance_head i in
   let ci = match Decls.find_class cls with Some ci -> ci | None -> bug "instance: class 未登録" in
   let imark = Unify.hole_mark () in
@@ -5870,7 +5839,6 @@ let check_instance_bodies env eff0 inode (i : T.instance_decl') =
            宣言の行にあるラベルの一部だけを起こす実装を、閉じた行の注釈で書けるようにするためである *)
         let ie = match repr (snd (row_fields ie)) with TRowEmpty when repr ie <> TRowEmpty -> row_append ie (new_row_var lvl) | _ -> ie in
         (* 実装の最も外側の行がまだ何にも決まっていない行変数なら、空の行に決める。
-           一般化しない値束縛の初期化式が返す無名関数の行が、この形になる。
            空の行は行の最小元なので、こう決めた実装は宣言の行の文脈で呼べる。
            宣言の行がスコーレム定数のとき、外側のレベルの行変数をそのスコーレム定数と単一化すると、
            スコーレム定数がスコープの外に漏れるというエラーになる *)
@@ -5887,16 +5855,10 @@ let check_instance_bodies env eff0 inode (i : T.instance_decl') =
           let bare = match row_fields se with [], tail -> ( match repr tail with TVar _ | TRowEmpty -> true | _ -> false) | _ -> false in
           (* 実装が最も外側の @ を自分で書いていれば、空でない行はその注釈が原因で、
              本体が何も起こしていなくてもエラーになる。
-             そのときは、本体ではなく注釈を原因として述べる。
-             最も外側の @ を書いていない値束縛の行は、初期化式の値の型で決まるので、
-             本体とも注釈とも述べない *)
+             そのときは、本体ではなく注釈を原因として述べる *)
           let culprit =
-            let b = snd bnode in
-            if outer_eff_written b then " の注釈に @ {} 以外の行を書いています。元の報告: "
-            else
-              match b.T.lb_params with
-              | Some _ -> " の本体がエフェクトを起こしています。元の報告: "
-              | None -> " の初期化式の値の型の最も外側の行が空ではありません。元の報告: "
+            if outer_eff_written (snd bnode) then " の注釈に @ {} 以外の行を書いています。元の報告: "
+            else " の本体がエフェクトを起こしています。元の報告: "
           in
           (try Unify.unify ie se
            with Type_error msg ->
@@ -5910,40 +5872,9 @@ let check_instance_bodies env eff0 inode (i : T.instance_decl') =
         wrap (fun () -> Unify.unify inf skol);
         finish_adapter ()
   in
-  (* 初期化式が起こしたエフェクトの行 rho のラベルを、初期化式に許される行と比べる。
-     包摂の後に呼ぶ。
-     包摂は、決まっていない実装の行を空の行に決める。
-     そのため、初期化式の行と、初期化式が返す関数の行が行変数を共有していても、
-     ここには空の行として渡される。
-     前提付きインスタンスの初期化式と、制約を持つメソッドの初期化式は、
-     メソッドを使うたびに評価するので、許される行は空の行である。
-     制約を持つメソッドの初期化式のうち、この検査に渡されるのは値の初期化式だけで、
-     その行にラベルはない。
-     それ以外の初期化式は宣言の実行で 1 回だけ評価するので、
-     許される行はトップレベルの行 eff0 である *)
-  let check_init_row bnode mname rho =
-    let mk = match Tree.get_dict bnode with Tree.DMethod (_, mk, _) -> mk | _ -> [] in
-    let per_use = pk <> [] || mk <> [] in
-    let allowed = if per_use then TRowEmpty else eff0 in
-    let top = List.map fst (fst (row_fields allowed)) in
-    let extra = List.filter (fun (l, _) -> not (List.mem l top)) (fst (row_fields rho)) in
-    (match extra with
-     | [] -> ()
-     | _ ->
-         let names = String.concat "、" (List.map (fun (l, _) -> display_of l) extra) in
-         if per_use then
-           type_error
-             ("エフェクト " ^ names ^ " をインスタンスメソッド " ^ mname
-            ^ " の初期化式では実行できません(メソッドを使うたびに評価する初期化式は、エフェクトを起こせません)")
-         else
-           type_error
-             ("エフェクト " ^ names ^ " をインスタンスメソッド " ^ mname
-            ^ " の初期化式では実行できません(初期化式が起こせるのはトップレベルの評価と同じエフェクトです)"));
-    (* ラベルを比べ終えた行の末尾は、空の行に決めて閉じる。
-       許される行と単一化すると、let rec の再帰群で行を共有するとき、
-       先に比べた束縛に許される行のラベルが、後の束縛の行に残る *)
-    match repr (snd (row_fields rho)) with TVar _ as tail -> Unify.unify tail TRowEmpty | _ -> ()
-  in
+  (* メソッドはどれも関数束縛なので、本体の束縛の評価はエフェクトを起こさない。
+     束縛の推論に渡す行 rho は、推論の後に空の行に決めて閉じる *)
+  let close_row rho = match repr (snd (row_fields rho)) with TVar _ as tail -> Unify.unify tail TRowEmpty | _ -> () in
   List.iter
     (fun ((_, d) : T.decl) ->
       match d with
@@ -5954,7 +5885,7 @@ let check_instance_bodies env eff0 inode (i : T.instance_decl') =
           (* 包摂のエラーの位置は、そのメソッドの束縛にする。
              インスタンス宣言の先頭にすると、複数のメソッドのどれが原因かを位置から判断できない *)
           at_node bnode (fun () -> subsume bnode mname (SMap.find mname env2.values));
-          at_node bnode (fun () -> check_init_row bnode mname rho)
+          close_row rho
       | T.DLetRec bs ->
           let rho = new_row_var 0 in
           let env2 = elab_rec_bindings ~expected_params:expected_params_of env 0 rho bs in
@@ -5963,11 +5894,7 @@ let check_instance_bodies env eff0 inode (i : T.instance_decl') =
               let mname = match binding_name b with Some x -> x | None -> bug "instance: 名前なし" in
               at_node bnode (fun () -> subsume bnode mname (SMap.find mname env2.values)))
             bs;
-          List.iter
-            (fun (((_, b) as bnode) : T.let_binding) ->
-              let mname = match binding_name b with Some x -> x | None -> bug "instance: 名前なし" in
-              at_node bnode (fun () -> check_init_row bnode mname rho))
-            bs
+          close_row rho
       | _ -> type_error "インスタンス本体には let だけが書けます")
     i.T.ins_body;
   (* 本体の穴のうち、型が束縛子のスコーレム定数であるものは、前提の辞書パラメータで解く *)
@@ -6615,7 +6542,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       | T.DEffect _ -> env (* パス 1 で登録済み *)
       | T.DClass _ -> env (* パス 1 で登録済み *)
       | T.DInstance i ->
-          check_instance_bodies env eff0 node i;
+          check_instance_bodies env node i;
           (* インスタンスの本体にも、宣言の終わりの曖昧性検査を行う。
              値制限で一般化されない本体の let では、all=false の検査が行われない。
              その検査は、一般化する束縛(gen が真)でだけ行うからである。

@@ -1255,6 +1255,6 @@ module Make (Data : Data) = struct
     ins_tparams : type_param list; (* 前提付きインスタンスの束縛子。対象の型の _ に左から順に対応する *)
     ins_class : string;
     ins_args : type_exp list; (* 1 個であることは elab が検査する。List[_] のように EHole を含められる *)
-    ins_body : decl list; (* let だけであることは elab が検査する *)
+    ins_body : decl list; (* 関数束縛の let と let rec だけであることは elab が検査する *)
   }
 end
