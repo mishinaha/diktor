@@ -76,13 +76,16 @@ body の中のハンドラが自分の節の値で抜けた場合も、値を返
 
   $ cat > fin6.kel <<'KEL'
   > effect Ask = { ask: () => Int32 }
-  > let inner(): Int32 @ {Ask, Console} = finally_(fn() => echoln("cleanup"), fn() => { echoln("body"); perform ask() + 1 })
-  > let r = inner() handle { case ask() => resume(10) }
+  > let inner(): Int32 @ {Ask, Console} = finally_(fn() => echoln("cleanup"), fn() => { echoln("body1"); let x = perform ask(); echoln("body2"); x + 1 })
+  > let r = inner() handle { case ask() => { echoln("h1"); let v = resume(10); echoln("h2"); v } }
   > echoln(show(r))
   > KEL
   $ diktor fin6.kel; echo "exit: $?"
-  body
+  body1
+  h1
+  body2
   cleanup
+  h2
   11
   exit: 0
 
@@ -136,13 +139,13 @@ body が値を返した後の cleanup のエラーは、外へ伝わる:
 終了コードは、もとの実行時エラーのものである:
 
   $ cat > fin10.kel <<'KEL'
-  > let r: Int32 = finally_(fn() => { echoln("cleanup"); 1 % 0; () }, fn() => { echoln("body"); 1 / 0 })
+  > let r: Int32 = finally_(fn() => { echoln("cleanup"); __panic("C") }, fn() => { echoln("body"); 1 / 0 })
   > echoln("not reached")
   > KEL
   $ diktor fin10.kel; echo "exit: $?"
   body
   cleanup
-  cancel 節で例外が抑制されました: ゼロ除算です
+  cancel 節で例外が抑制されました: panic: C
   実行時エラー: ゼロ除算です
   exit: 3
 
@@ -194,8 +197,8 @@ Finally は、finally_ を呼んだ式の行に残らない。finally_ の型と
   ! fin15.kel:1:1: 型エラー: Finally は既に effect として宣言されています(型エイリアス では再宣言できません)
   exit: 1
 
-同じ操作名 finally_mark を持つエフェクトは宣言できる。修飾しない節と、行を注釈しない perform は曖昧になり、
-修飾すれば書ける:
+同じ操作名 finally_mark を持つエフェクトは宣言できる。行を注釈しない関数の中の修飾しない perform は曖昧になる(fin16)。
+行を @ Mine と注釈すれば修飾しない perform は書けるが、修飾しない節は曖昧になる(fin16b)。修飾すればどちらも書ける(fin17):
 
   $ cat > fin16.kel <<'KEL'
   > effect Mine = { finally_mark: () => Unit }
@@ -203,6 +206,15 @@ Finally は、finally_ を呼んだ式の行に残らない。finally_ の型と
   > KEL
   $ diktor --type-check fin16.kel; echo "exit: $?"
   ! fin16.kel:2:11: 型エラー: 操作 finally_mark は複数のエフェクト(Finally, Mine)に属します。Finally.finally_mark のように修飾してください
+  exit: 1
+  $ cat > fin16b.kel <<'KEL'
+  > effect Mine = { finally_mark: () => Unit }
+  > let f(): Unit @ Mine = perform finally_mark()
+  > let r = f() handle { case finally_mark() => resume() }
+  > KEL
+  $ diktor --type-check fin16b.kel; echo "exit: $?"
+  f : () => {} @ {Mine}
+  ! fin16b.kel:3:9: 型エラー: handle の対象エフェクトが曖昧です(Finally, Mine)。Finally.finally_mark のように修飾してください
   exit: 1
   $ cat > fin17.kel <<'KEL'
   > effect Mine = { finally_mark: () => Unit }
@@ -241,6 +253,6 @@ KIR を経由する実行でも同じである:
   $ diktor --via-ir fin10.kel; echo "exit: $?"
   body
   cleanup
-  cancel 節で例外が抑制されました: ゼロ除算です
+  cancel 節で例外が抑制されました: panic: C
   実行時エラー: ゼロ除算です
   exit: 3
