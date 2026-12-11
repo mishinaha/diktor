@@ -179,6 +179,23 @@ import した module の名前での修飾も受理する。import されるフ�
   ! cq17.kel:2:39: 型エラー: 未知のコンストラクタ: M.M.A(コンストラクタ A は M.M の宣言ではありません)
   exit: 1
 
+パターンでも、型クラスの名前とエフェクトの名前での修飾を拒否する:
+
+  $ cat > cq17b.kel <<'KEL'
+  > module M { pub newtype T = A(Int32) | B }
+  > let f(t: M.T): Int32 = t match { case Show.A(n) => n case M.B => 0 }
+  > KEL
+  $ diktor cq17b.kel; echo "exit: $?"
+  ! cq17b.kel:2:39: 型エラー: 未知のコンストラクタ: Show.A(コンストラクタ A は Show の宣言ではありません)
+  exit: 1
+  $ cat > cq17c.kel <<'KEL'
+  > module M { pub newtype T = A(Int32) | B }
+  > let f(t: M.T): Int32 = t match { case M.A(n) => n case Console.B => 0 }
+  > KEL
+  $ diktor cq17c.kel; echo "exit: $?"
+  ! cq17c.kel:2:56: 型エラー: 未知のコンストラクタ: Console.B(コンストラクタ B は Console の宣言ではありません)
+  exit: 1
+
 import した名前でも同じである。import した別の module、import したトップレベルの型の名前での修飾を拒否する:
 
   $ printf 'from "./k" import { M, N, Top }\nlet x = N.A(1)\n' > cq/b1.kel

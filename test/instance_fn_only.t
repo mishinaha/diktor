@@ -87,6 +87,14 @@ let rec の値束縛と、再帰群の一部だけが値束縛の形:
   $ diktor ifo8.kel; echo "exit: $?"
   ! ifo8.kel:2:43: 型エラー: インスタンスのメソッド show は関数束縛で書かなければなりません(let show(x) = ... の形)
   exit: 1
+  $ cat > ifo8b.kel <<'KEL'
+  > type class P[A] { val pp[B: Show]: (A, B) => String }
+  > newtype N = N(Int32)
+  > type instance P[N] { let pp = fn(a, b) => show(b) }
+  > KEL
+  $ diktor ifo8b.kel; echo "exit: $?"
+  ! ifo8b.kel:3:26: 型エラー: インスタンスのメソッド pp は関数束縛で書かなければなりません(let pp(x) = ... の形)
+  exit: 1
 
 パターンの束縛は、これまでどおり別の診断で拒否する:
 

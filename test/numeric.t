@@ -513,40 +513,57 @@ String は UTF-8 のバイト列である(sample.kel の §2)。長さも部分�
 読めないリテラルは、その式を評価するかどうかによらず、型エラーになる。
 既定化で Int32 に決まるリテラル:
 
-  $ printf 'echoln("before")\nlet x = 2147483648\n' > erange1.kel
+  $ cat > erange1.kel <<'KEL'
+  > echoln("before")
+  > let x = 2147483648
+  > KEL
   $ diktor erange1.kel
   ! erange1.kel:2:9: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
 
 注釈で型が決まるリテラル、接尾辞の付いたリテラル、Int64 の範囲を超えるリテラル:
 
-  $ printf 'let x: Int32 = 4294967295\n' > erange2.kel
+  $ cat > erange2.kel <<'KEL'
+  > let x: Int32 = 4294967295
+  > KEL
   $ diktor erange2.kel
   ! erange2.kel:1:16: 型エラー: 数値リテラル 4294967295 は Int32 の範囲を超えます
   [1]
-  $ printf 'let x = 3000000000i32\n' > erange3.kel
+  $ cat > erange3.kel <<'KEL'
+  > let x = 3000000000i32
+  > KEL
   $ diktor erange3.kel
   ! erange3.kel:1:9: 型エラー: 数値リテラル 3000000000i32 は Int32 の範囲を超えます
   [1]
-  $ printf 'let x: Int64 = 9223372036854775808\n' > erange4.kel
+  $ cat > erange4.kel <<'KEL'
+  > let x: Int64 = 9223372036854775808
+  > KEL
   $ diktor erange4.kel
   ! erange4.kel:1:16: 型エラー: 数値リテラル 9223372036854775808 は Int64 の範囲を超えます
   [1]
 
 16 進のリテラルは、ビット列として読む。8 桁までは Int32 に収まり、9 桁からは超える:
 
-  $ printf 'echoln(show(0xFFFFFFFF))\nlet y = 0x100000000\n' > erange5.kel
+  $ cat > erange5.kel <<'KEL'
+  > echoln(show(0xFFFFFFFF))
+  > let y = 0x100000000
+  > KEL
   $ diktor erange5.kel
   ! erange5.kel:2:9: 型エラー: 数値リテラル 0x100000000 は Int32 の範囲を超えます
   [1]
 
 呼ばれない関数の本体、選ばれない if の枝、インスタンスのメソッドの本体に書いても、型エラーになる:
 
-  $ printf 'let f() = 2147483648\necholn("x")\n' > erange6.kel
+  $ cat > erange6.kel <<'KEL'
+  > let f() = 2147483648
+  > echoln("x")
+  > KEL
   $ diktor erange6.kel
   ! erange6.kel:1:11: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
-  $ printf 'let x = if true then 1 else 2147483648\n' > erange7.kel
+  $ cat > erange7.kel <<'KEL'
+  > let x = if true then 1 else 2147483648
+  > KEL
   $ diktor erange7.kel
   ! erange7.kel:1:29: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
@@ -561,7 +578,10 @@ String は UTF-8 のバイト列である(sample.kel の §2)。長さも部分�
 括弧で囲んだリテラルの前の - は Neg.neg の呼び出しなので、-(2147483648) のリテラルは範囲を超える。
 括弧のない -2147483648 は 1 つのリテラルで、Int32 に収まる:
 
-  $ printf 'echoln(show(-2147483648))\necholn(show(-(2147483648)))\n' > erange9.kel
+  $ cat > erange9.kel <<'KEL'
+  > echoln(show(-2147483648))
+  > echoln(show(-(2147483648)))
+  > KEL
   $ diktor erange9.kel
   ! erange9.kel:2:15: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
@@ -581,18 +601,24 @@ String は UTF-8 のバイト列である(sample.kel の §2)。長さも部分�
 1 つの宣言に、範囲を超える式のリテラルとパターンのリテラルの両方があるときは、先に推論したほうを報告する。
 match では、照合する式のリテラルが先で、節のパターンが後である:
 
-  $ printf 'let x = 2147483648 match { case 4294967295 => 1 case _ => 2 }\n' > erange11.kel
+  $ cat > erange11.kel <<'KEL'
+  > let x = 2147483648 match { case 4294967295 => 1 case _ => 2 }
+  > KEL
   $ diktor erange11.kel
   ! erange11.kel:1:9: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
 
 let のパターンに書いたリテラルも、同じ検査を受ける。let では、右辺の式が先である:
 
-  $ printf 'let 4294967295 = 1\n' > erange12.kel
+  $ cat > erange12.kel <<'KEL'
+  > let 4294967295 = 1
+  > KEL
   $ diktor erange12.kel
   ! erange12.kel:1:5: 型エラー: 数値リテラルのパターン 4294967295 は Int32 の範囲を超えるので、どの値にも一致しません
   [1]
-  $ printf 'let 4294967295 = 2147483648\n' > erange13.kel
+  $ cat > erange13.kel <<'KEL'
+  > let 4294967295 = 2147483648
+  > KEL
   $ diktor erange13.kel
   ! erange13.kel:1:18: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   [1]
