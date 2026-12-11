@@ -551,7 +551,7 @@ import M.n は module M の公開の宣言 n だけを束縛し、M 自体は束
   z : Int32
 
 module と同じ名前の型(コンパニオン型)には、import した型と同じ名前を付けられない。
-同じ名前の extern は、別々のファイルでそれぞれ宣言できる。import した extern と同じ名前を module の中で宣言するとエラーになる:
+同じ名前の extern は、別々のファイルでそれぞれ宣言できる。import した extern と同じ名前の extern を、module の中でも宣言できる:
 
   $ mkdir -p co/lib
   $ printf 'pub newtype C = C1\n' > co/lib/c.kel
@@ -566,8 +566,6 @@ module と同じ名前の型(コンパニオン型)には、import した型と�
   r : Int32
   $ printf 'from "./lib/e" import sqrt\nmodule N { pub extern "C" let sqrt(x: Float64): Float64 @ Blocking }\n' > co/m3.kel
   $ (cd co && diktor m3.kel)
-  ! m3.kel:2:12: 型エラー: module N の sqrt はトップレベルの sqrt と同名です(module 内の名前とトップレベル名は同名にできません)
-  [1]
 
 公開されるのは pub を付けた宣言だけである。
 pub の束縛の後ろに同名の非公開の束縛を置いても、import されるのは pub の束縛である:

@@ -197,22 +197,20 @@ module の中の let は、同じ module の let と自分自身を、修飾せ�
   3
   0
 
-module の中の名前がトップレベルの名前と同じなら、宣言の時点で拒否する。
-受理してどちらかを優先すると、型検査は宣言の時点の環境を、評価器は
-呼び出しの時点の環境を参照するので、宣言の順序と呼び出しの時点によっては、
-両者が別の宣言を選ぶことになる:
+module の中の名前は、トップレベルの名前と同じでもよい。
+module の中で修飾せずに書いた名前は、その module が前に宣言した値を先に指す(§15.1)。
+型検査が選んだ宣言を、評価器もそのまま使う:
 
   $ cat > modshadow.kel <<'KEL'
   > let helper(x: Int32): Int32 = 100
   > module M {
   >   let helper(x: Int32): Int32 = x + 1
-  >   let use(x: Int32): Int32 = helper(x)
+  >   pub let use(x: Int32): Int32 = helper(x)
   > }
   > echoln(show(M.use(1)))
   > KEL
   $ diktor modshadow.kel
-  ! modshadow.kel:3:3: 型エラー: module M の helper はトップレベルの helper と同名です(module 内の名前とトップレベル名は同名にできません)
-  [1]
+  2
 
 2 つの module が同じ名前を公開すると、非修飾名は曖昧なのでエラーになる。修飾すれば使える:
 

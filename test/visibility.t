@@ -576,9 +576,8 @@ pub でない型に module の外からインスタンスを宣言でき、modul
   ! viske3.kel:1:15: 型エラー: module Heap のコンパニオン型 Heap は既存のエフェクト Heap と同名です(型とエフェクトは同名にできません)
   [1]
 
-トップレベルのパターン束縛の束縛子も、同名禁止の検査の対象である。
-binding_name は PVar しか調べないので、それだけで名前を集めると let (a, b) = … の a が
-検査から漏れ、型検査と実行が別の宣言を選ぶ:
+module の中の値は、トップレベルのパターン束縛の束縛子と同じ名前でもよい。
+module の中の a() は、その module が前に宣言した a を指し、型検査と実行は同じ宣言を選ぶ:
 
   $ cat > visp.kel <<'KEL'
   > module M {
@@ -589,8 +588,9 @@ binding_name は PVar しか調べないので、それだけで名前を集め�
   > echoln(show(M.go()))
   > KEL
   $ diktor --type-check visp.kel
-  ! visp.kel:2:3: 型エラー: module M の a はトップレベルの a と同名です(module 内の名前とトップレベル名は同名にできません)
-  [1]
+  M.a : () => Int32
+  M.go : () => Int32 @ {}
+  _ : {}
 
 newtype の型名とコンストラクタは可視性を共有する(§13)。pub なら両方を公開する。
 型名だけを公開する構文はない。pub のエイリアスを使う例は visibility_alias.t にある:
