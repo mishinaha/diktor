@@ -21,9 +21,9 @@
   $ diktor typaram.kel
   typaram.kel:1:7: 構文エラー: 予約語 with はここには書けません(予約語は識別子に使えません)
   [2]
-  $ printf 'let x = true\nlet true = 1\n' > bool.kel
+  $ printf 'let x = true\nlet f[true](x: Int32): Int32 = x\n' > bool.kel
   $ diktor bool.kel
-  bool.kel:2:5: 構文エラー: 予約語 true はここには書けません(予約語は識別子に使えません)
+  bool.kel:2:7: 構文エラー: 予約語 true はここには書けません(予約語は識別子に使えません)
   [2]
 
 レコードのラベル。レコード式、更新、レコード型、レコードパターン、フィールドの選択、
