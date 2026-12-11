@@ -1415,7 +1415,6 @@ let repl options =
   in
   let tenv0, sess0 = start () in
   let tenv = ref tenv0 and sess = ref sess0 in
-  let session_vals : (string, unit) Hashtbl.t = Hashtbl.create 64 in
   let line_no = ref 0 in
   let buf = Buffer.create 256 in
   let start_line = ref 1 in
@@ -1454,7 +1453,7 @@ let repl options =
   in
   let process ds =
     with_undo @@ fun () ->
-    match Elab.flatten_modules ~session_vals ds with
+    match Elab.flatten_modules ds with
     | exception ((Aux.Type_error_at _ | Aux.Type_error _ | Aux.NotImplemented_at _ | Aux.NotImplemented _) as ex) ->
         print_type_error ex;
         `Undo
@@ -1486,7 +1485,6 @@ let repl options =
             match Interp.exec_input ~print:(print_owned ()) ~show !sess ~sink:print_string decls with
             | () ->
                 tenv := env';
-                List.iter (fun x -> Hashtbl.replace session_vals x ()) (Elab.toplevel_value_names decls);
                 `Keep
             | exception ex ->
                 flush_stdout_or_die ();
@@ -1515,7 +1513,6 @@ let repl options =
     if line = ":quit" || line = ":q" then `Quit
     else if line = ":reset" then (
       Decls.reset ();
-      Hashtbl.reset session_vals;
       let t, s = start () in
       tenv := t;
       sess := s;

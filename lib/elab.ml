@@ -149,9 +149,16 @@ let add_local env x t = { env with values = SMap.add x t env.values; tops = SMap
    公開表(§11.45)が pub の束縛の型を引くときに、参照先の宣言をキーにしてこの表を引く *)
 let top_types : (Tree.gref, ty) Hashtbl.t = Hashtbl.create 64
 
+(* プレリュードが宣言した値の参照先 *)
+let prelude_grefs : (Tree.gref, unit) Hashtbl.t = Hashtbl.create 64
+
+(* 完全なシグネチャを先に登録しただけで、まだ束縛していない名前 *)
+let pending_sigs : (string, unit) Hashtbl.t = Hashtbl.create 16
+
 (* トップレベルの宣言を環境に追加し、その型を top_types に記録する *)
 let add_top env x t g =
   Hashtbl.replace top_types g t;
+  if !Decls.in_prelude then Hashtbl.replace prelude_grefs g ();
   { env with values = SMap.add x t env.values; tops = SMap.add x g env.tops }
 
 let warnings : string list ref = ref []
@@ -2090,6 +2097,21 @@ and elab_exp' env level eff node e =
    同名の再束縛や module の値の別名があっても、型検査と実行は同じ宣言を選ぶ。
    module の値の別名を引いて見つけた名前には、修飾名の宣言を書く。
 
+   module の中で修飾せずに書いた名前を、その module が値として宣言しているときは、次の順に探す。
+   1 番目は局所の束縛である。値の環境にあって、トップレベルの宣言の表(`tops`)にない名前がそれである。
+   2 番目は、その module がその位置より前に束縛した値である。
+   module の値の別名が指す修飾名が環境にあり、`pending_sigs` にないものがそれである。
+   `pending_sigs` は、完全なシグネチャを先に登録しただけで、まだ束縛していない名前の集合である。
+   パス 1c が名前を入れ、束縛の検査が終わったとき(再帰群では群の名前を束縛するとき)に除く。
+   3 番目は、module の外に書いたときに指すもの、つまり環境をそのまま引いた結果である。
+   4 番目は、その module が後ろで宣言する完全なシグネチャの値である。
+   3 番目で見つかったものが、プレリュードの値でもクラスのメソッドでもない宣言、
+   つまりトップレベルの値か import した値であれば、型エラーにする。
+   module が後ろで宣言する同じ名前の値と、どちらを指すのかが、読み手に分からないからである。
+   プレリュードの値とメソッドは型エラーにしない。
+   標準環境の値を、同じ名前の module の関数で包む書き方を残すためである。
+   プレリュードが宣言した値の参照先は、`prelude_grefs` に記録してある。
+
    大文字で始まる名前が値の環境になければ、引数のないコンストラクタとしてもう一度探す。
    `Nil()` と書かなくても `Nil` と書けるようにするためである。
 
@@ -2120,7 +2142,30 @@ and elab_exp' env level eff node e =
 
   | T.Ident li -> (
       let name = Decls.qualify (show_long_id li) in
-      match SMap.find_opt name env.values with
+      let own =
+        match (li, !Decls.current_module) with
+        | LongId [ _ ], Some m -> Hashtbl.find_opt Decls.module_val_synonyms (m, intern name)
+        | _ -> None
+      in
+      let own_bound = match own with Some q -> SMap.mem (name_of q) env.values && not (Hashtbl.mem pending_sigs (name_of q)) | None -> false in
+      let outer =
+        match SMap.find_opt name env.values with
+        | Some sch -> (
+            match (own, SMap.find_opt name env.tops) with
+            | None, _ | _, None -> Some sch
+            | Some _, Some _ when own_bound -> None
+            | Some _, Some g ->
+                (match g with
+                 | Tree.GDecl _ when not (Hashtbl.mem prelude_grefs g) ->
+                     let m = match !Decls.current_module with Some m -> Type.display m | None -> "" in
+                     type_error
+                       (name ^ " は、module " ^ m ^ " がこの後ろで宣言する " ^ name ^ " とも、トップレベルの " ^ name ^ " とも読めます(module " ^ m
+                      ^ " の " ^ name ^ " を指すなら " ^ m ^ "." ^ name ^ " と書いてください)")
+                 | _ -> ());
+                Some sch)
+        | None -> None
+      in
+      match outer with
       | Some sch ->
           (* 修飾名で module の値を参照するときの可視性の検査。
              module M の値 x の修飾名 M.x が、同名のクラス M のメソッド x の修飾名と
@@ -2138,8 +2183,8 @@ and elab_exp' env level eff node e =
           record_group_ref node sch hs;
           t
       | None -> (
-          (* 環境になかったときだけ、module スコープの値の別名を引く。
-             環境を先に引くので、ローカルの束縛は同名の別名を隠す。
+          (* 環境になかったときと、module が前に束縛した値が外側の名前を隠すときに、
+             module スコープの値の別名を引く。
              スコープの外では別名を解決せず、診断にだけ使う候補の一覧から修飾名を案内する。
              `未束縛の変数` とだけ報告すると、module の同名の let が原因であることを、
              ユーザがたどれないからである *)
@@ -4205,7 +4250,11 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
   (* トップレベルの let rec の自己参照と相互参照は、トップレベルの宣言(Tree.GDecl)を指す *)
   let bind_names env names =
     List.fold_left2
-      (fun env bn (x, t) -> if top then add_top env x t (Tree.GDecl (Tree.oid_of bn, x)) else add_local env x t)
+      (fun env bn (x, t) ->
+        if top then (
+          Hashtbl.remove pending_sigs x;
+          add_top env x t (Tree.GDecl (Tree.oid_of bn, x)))
+        else add_local env x t)
       env bs names
   in
   let env_rec = bind_names env names in
@@ -6298,13 +6347,17 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
                先に登録された 1c のシグネチャ、クラスのメソッド、プレリュードの束縛がその例である。
                前方参照は、その名前を最初に登録した宣言を指す *)
             match (binding_name b, signature_of_binding env b) with
-            | Some x, Some ty when not (SMap.mem x env.values) -> add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
+            | Some x, Some ty when not (SMap.mem x env.values) ->
+                Hashtbl.replace pending_sigs x ();
+                add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
             | _ -> env)
         | T.DLetRec bs ->
             List.fold_left
               (fun env ((_, b) as bn : T.let_binding) ->
                 match (binding_name b, signature_of_binding env b) with
-                | Some x, Some ty when not (SMap.mem x env.values) -> add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
+                | Some x, Some ty when not (SMap.mem x env.values) ->
+                    Hashtbl.replace pending_sigs x ();
+                    add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
                 | _ -> env)
               env bs
         | _ -> env)
@@ -6405,6 +6458,8 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
             List.fold_left
               (fun e x ->
                 let g = Tree.GDecl (Tree.oid_of b, x) in
+                Hashtbl.remove pending_sigs x;
+                if !Decls.in_prelude then Hashtbl.replace prelude_grefs g ();
                 Option.iter (Hashtbl.replace top_types g) (SMap.find_opt x e.values);
                 { e with tops = SMap.add x g e.tops })
               env' (pat_var_names (snd b).T.lb_name)
@@ -6676,13 +6731,10 @@ let toplevel_value_names (decls : T.decl list) =
      すべての別名をグローバルな表に登録すると、`module M { newtype List[A] = … }` と書くだけで、
      プレリュード自身の型検査が失敗する。
    - `let`：名前を `M.名前` に変え、module スコープの値の別名を登録する。
-     module 内の相互参照と `let rec` の自己再帰は、
-     環境になかった名前だけを module スコープの別名で引く、という規則で解決できる。
-     module 内の値の名前を、トップレベルの値の名前と同じにすることは禁止する。
-     これは言語の規則である(LangSpec §15.3)。
-     実装の都合による禁止ではない。
+     module 内の相互参照と `let rec` の自己再帰は、module スコープの別名で解決する(§11.11)。
+     module 内の値の名前は、トップレベルの値の名前と同じでもよい。
      名前を解決するのは elab だけで、評価器は木に書いた参照先を使うので、
-     同名を許しても型検査と評価器が別々の宣言を指すことはない。
+     型検査と評価器が別々の宣言を指すことはない。
    - `pub`：可視性の表(第6章の `value_visibility` / `con_visibility`)に記録する。
      検査は名前を使う箇所(§11.3 / §11.11 / §11.8)で行い、可視性の境界は module だけである。
      コンストラクタは、所属する newtype の `pub` に従う。
@@ -6719,7 +6771,7 @@ let toplevel_value_names (decls : T.decl list) =
    宣言から離れた、名前を使う箇所でエラーになる。
    そのときの診断は `MutableArray は Integral のインスタンスではありません` のように、
    原因と関係のない内容になる。
-   `claim_val` の 3 番目の分岐が、これを宣言の位置でエラーにする。
+   `claim_val` の 2 番目の分岐が、これを宣言の位置でエラーにする。
    組み込みの値の一覧は第6章の `builtin_values` の 1 つだけで、
    ここでは `is_builtin_value` を通してそれを引く。
 
@@ -6731,9 +6783,9 @@ let toplevel_value_names (decls : T.decl list) =
    保護するのは、組み込みがすでに登録している名前だけである。
    この分岐に該当するのは 11 件で、`Ref` の 3 操作、`Array` の 3 操作、
    `MutableArray` の 5 操作である。
-   組み込みのクラスメソッドの修飾名 12 件は、この分岐ではなく 2 番目の分岐がエラーにする。
+   組み込みのクラスメソッドの修飾名 12 件は、この分岐ではなく 1 番目の分岐がエラーにする。
    `flatten_modules` の `class_methods` は `Decls.classes` から作るので組み込みのクラスも含み、
-   2 番目の分岐が先に該当するからである。
+   1 番目の分岐が先に該当するからである。
    その診断のメッセージは、`test/visibility.t` の visc が期待出力として検査している。
 
    非修飾の組み込みの値は保護せず、トップレベルの `let` が診断なしに隠せる。
@@ -6745,7 +6797,7 @@ let toplevel_value_names (decls : T.decl list) =
    たとえば `let pinned[A](f: A): Int32 = 0` と書くと、
    `Blocking` を行から取り除く組み込みの `pinned` の型が見えなくなる。
 
-   3 番目の分岐には `in_prelude` を調べる条件がある。
+   2 番目の分岐には `in_prelude` を調べる条件がある。
    しかし平坦化は `in_prelude` を立てる前に実行される(第16章)ので、
    この条件によってプレリュードが検査を免れることはない。
    `--prelude` で差し替えたプレリュードも、
@@ -6758,11 +6810,11 @@ let toplevel_value_names (decls : T.decl list) =
    平坦化は単位ごとに呼ぶ(§11.45)。
    起点でない単位では、型、コンストラクタ、エフェクト、クラス、module の名前に単位の接頭辞を付け、
    単位の別名を登録する(第6章 §6.4)。
-   module の中とトップレベルで同じ名前を禁止する規則は、
-   その単位が import した値と型の名前も対象にする。
+   コンパニオン型とトップレベルの型で同じ名前を禁止する規則は、
+   その単位が import した型の名前も対象にする。
    この規則の範囲がソースファイルだからである(LangSpec §15.3)。 *)
 
-let flatten_modules ?session_vals ?(imported_vals = []) ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.decl list)
+let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.decl list)
     : T.decl list =
   (* 起点でない単位では、型、コンストラクタ、エフェクト、クラス、module の名前に単位の接頭辞を付け、
      接頭辞のない名前から内部名を引く別名を、単位の表に登録する(§6.4)。
@@ -6784,24 +6836,7 @@ let flatten_modules ?session_vals ?(imported_vals = []) ?(imported_types = []) ?
     | T.NtCtors cs ->
         { n with T.nt_rhs = T.NtCtors (List.map (fun (c : T.ctor_decl) -> { c with T.cd_name = spell Decls.unit_ctors c.T.cd_name }) cs) }
   in
-  (* トップレベル(module の外)の値の名前を先に集める。
-     module 内の値の名前がこれと同じになることを禁止するためである(§6.4)。
-     パターン束縛の束縛子もすべて集める。
-     binding_name は PVar の名前しか返さないので、それで集めると、
-     let (a, b) = … の a が検査から漏れる *)
-  let toplevel_vals = Hashtbl.create 32 in
-  let rec pat_names ((_, p) : T.pat) =
-    match p with
-    | T.PVar x -> Hashtbl.replace toplevel_vals x ()
-    | T.PAnnot (q, _) -> pat_names q
-    | T.PRecord (fs, tail) ->
-        List.iter (fun (_, q) -> pat_names q) fs;
-        Option.iter pat_names tail
-    | T.PCtor (_, args) -> List.iter (fun a -> pat_names a.T.cap_pat) args
-    | T.PVariant (_, q) -> pat_names q
-    | T.PWildcard | T.PBool _ | T.PNumber _ | T.PText _ -> ()
-  in
-  (* トップレベルの型名と、クラスのメソッド名も集める。
+  (* トップレベルの型名と、クラスのメソッド名を集める。
      次の 2 つを平坦化の時点で拒否するためである。
      1 つは、コンパニオン型のグローバルな別名が、既存の型名を診断なしに置き換えることである。
      これを許すと、module Foo を 1 行追加するだけで newtype Foo が置き換わり、
@@ -6822,49 +6857,15 @@ let flatten_modules ?session_vals ?(imported_vals = []) ?(imported_types = []) ?
   List.iter
     (fun ((_, d) : T.decl) ->
       match d with
-      | T.DLet (_, b) -> pat_names b.T.lb_name
-      | T.DLetRec bs -> List.iter (fun ((_, b) : T.let_binding) -> pat_names b.T.lb_name) bs
-      | T.DExtern ex -> Hashtbl.replace toplevel_vals ex.T.ex_name ()
       | T.DNewtype n -> Hashtbl.replace toplevel_types n.T.nt_name ()
       | T.DType t -> Hashtbl.replace toplevel_types t.T.ta_name ()
       | T.DEffect e -> Hashtbl.replace toplevel_types e.T.ef_name ()
       | T.DClass c -> Hashtbl.replace class_methods c.T.cls_name (List.map (fun (v : T.class_val) -> v.T.cv_name) c.T.cls_vals)
       | _ -> ())
     decls;
-  (* import した値と型の名前も、module の中の値やコンパニオン型と同名にできない。
-     同名を禁止する規則の範囲はソースファイルである(LangSpec §15.3) *)
-  List.iter (fun x -> Hashtbl.replace toplevel_vals x ()) imported_vals;
+  (* import した型の名前も、module のコンパニオン型と同名にできない。
+     この規則の範囲はソースファイルである(LangSpec §15.3) *)
   List.iter (fun x -> Hashtbl.replace toplevel_types x ()) imported_types;
-  (* 対話的な実行では、前の入力の名前とも比べる。
-     この入力のトップレベルの値が、前の入力の module の中の値と同名でないことを検査する。
-     また、前の入力のトップレベルの値の名前を toplevel_vals に追加して、
-     この入力の module の中の値と比べる。
-     同名の値を持つ module が前の入力に複数あれば、
-     名前が辞書順(バイト列の比較)で最も小さい module を報告する。
-     報告する module が、表をたどる順序で変わらないようにするためである *)
-  (match session_vals with
-  | None -> ()
-  | Some (prev : (string, unit) Hashtbl.t) ->
-      List.iter
-        (fun (node : T.decl) ->
-          at_node node @@ fun () ->
-          List.iter
-            (fun x ->
-              match
-                Hashtbl.fold
-                  (fun (m, y) _ acc ->
-                    if Type.name_of y <> x then acc
-                    else match acc with Some m' when String.compare m' m <= 0 -> acc | _ -> Some m)
-                  Decls.module_val_synonyms None
-              with
-              | Some m ->
-                  type_error
-                    ("トップレベルの " ^ x ^ " は、前の入力の module " ^ Type.display m ^ " の " ^ x
-                   ^ " と同名です(module 内の名前とトップレベル名は同名にできません)")
-              | None -> ())
-            (toplevel_value_names [ node ]))
-        decls;
-      Hashtbl.iter (fun x () -> Hashtbl.replace toplevel_vals x ()) prev);
   let record_unit ((data, d') : T.decl) =
     Hashtbl.replace Decls.decl_unit (Tree.oid_of (data, d')) unit;
     (data, d')
@@ -6888,11 +6889,7 @@ let flatten_modules ?session_vals ?(imported_vals = []) ?(imported_types = []) ?
             (fun ((bdata, bd) as bnode : T.decl) ->
               at_node bnode @@ fun () ->
               let claim_val x =
-                if Hashtbl.mem toplevel_vals x then
-                  type_error
-                    ("module " ^ mname ^ " の " ^ x ^ " はトップレベルの " ^ x
-                   ^ " と同名です(module 内の名前とトップレベル名は同名にできません)")
-                else if match Hashtbl.find_opt class_methods mname with Some ms -> List.mem x ms | None -> false then
+                if match Hashtbl.find_opt class_methods mname with Some ms -> List.mem x ms | None -> false then
                   (* 修飾名 M.x が、クラス M のメソッド x の修飾名と同じ名前になり、
                      値環境で区別できない *)
                   type_error
@@ -7099,6 +7096,8 @@ let start_input () =
   warnings := [];
   warnings_count := 0;
   Hashtbl.reset top_types;
+  Hashtbl.reset prelude_grefs;
+  Hashtbl.reset pending_sigs;
   Unify.reset ();
   Exhaust.reset ();
   ranged_numbers := [];
@@ -7443,9 +7442,8 @@ let type_check_units ~prelude (units : src_unit list) =
             su.su_imports
         in
         let seen = import_claims binds in
-        let imported_vals = List.filter_map (function x, PValue _, _, _ -> Some x | _ -> None) binds in
         let imported_types = List.filter_map (function x, (PType _ | PEffect _), _, _ -> Some x | _ -> None) binds in
-        let decls = flatten_modules ~imported_vals ~imported_types ~unit su.su_decls in
+        let decls = flatten_modules ~imported_types ~unit su.su_decls in
         check_own_clashes seen su.su_decls;
         let env = apply_imports ~unit env_std binds in
         let emit = if unit = Decls.root_unit then emit_all else emit_warnings unit in
