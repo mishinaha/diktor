@@ -216,25 +216,28 @@ let at_node node f =
    記録したリテラルの位置を使うのは、穴が見つからないときである(第8章 §8.9)。
    既定化は型の表示より先に行うので、通常の型の表示にこれらの述語は現れない。
 
-   ### パターンの数値リテラルは、宣言の終わりに型に従って読み取る
+   ### 数値リテラルは、宣言の終わりに型に従って読み取る
 
-   `number_ty` はリテラルの表記を読まないので、型の範囲を超える数値リテラルも型検査に通る。
-   式の位置では、評価器(第14章)がリテラルを評価する時点で、範囲外のリテラルを実行時エラーにする。
+   `number_ty` はリテラルの表記を読まないので、ここまでの検査では、型の範囲を超える数値リテラルも通る。
+   範囲を超えるリテラルを残すと、式の位置では、評価器(第14章)がそのリテラルを評価するまで誤りが分からない。
    パターンの位置のリテラルは評価されない。
    第14章の照合は、リテラルを値の型の数値として読み取れなければ、その節を不一致として次へ進む。
    そのため、Int32 の照合対象に書いた `case 4294967295` は、どの値にも一致しない節として、
    診断なしで残る。
    第10章(exhaust.ml)の網羅性検査はパターン行列の列の型を知らないので、この節を報告できない。
 
-   そこで、パターンの数値リテラルを `pattern_numbers` に追加しておき、
-   宣言の終わりの既定化の後に `check_pattern_numbers` で読み取る。
-   既定化の後なら、どのリテラルのノードの型も Int32、Int64、Float64 のどれかに決まっている。
+   そこで、式とパターンの数値リテラルを `ranged_numbers` に追加しておき、
+   宣言の終わりの既定化の後に `check_number_ranges` で読み取る。
+   既定化の後なら、どのリテラルの型も Int32、Int64、Float64 のどれかに決まっている。
    その型の数値として読み取れなければ、リテラルの位置を指す型エラーにする。
+   式のリテラルとパターンのリテラルは 1 つのリストに入れ、推論した順で最初のものを報告する。
+   診断の文言は、式とパターンで分ける。
    読み取りには、第14章の照合と同じく、OCaml の `Int32.of_string` などを使う。
    浮動小数点数の読み取りは、オーバーフローしても無限大になるだけで失敗しないので、
    調べるのは整数の 2 つの型だけである。
+   この検査があるので、評価器と KIR の書き出し(第18章)が範囲外の整数リテラルを読むことはない。
 
-   パターンを推論する時点で検査しないのは、その時点ではまだ型が決まっていないことがあるからである。
+   リテラルを推論する時点で検査しないのは、その時点ではまだ型が決まっていないことがあるからである。
    注釈のない引数を照合する `fn(x) => x match { case 4294967295 => … }` では、
    リテラルの型は `Integral` 述語の付いた変数のままで、宣言の終わりに Int32 に決まる。
    網羅性検査の時点(束縛の一般化の直前)でも、同じ理由で型が決まっているとは限らない。 *)
@@ -259,19 +262,20 @@ let number_ty ~loc level (n : number) : ty =
       Unify.note_literal ~loc v c;
       v
 
-(* パターンの数値リテラルのノードとリテラル。
-   elab_pat がリストの先頭に追加し、check_pattern_numbers が読み取る *)
-let pattern_numbers : (T.pat * number) list ref = ref []
+(* 式とパターンの数値リテラル。
+   パターンのリテラルかどうか、リテラルの位置、リテラルの型、リテラルの組である。
+   elab_exp と elab_pat がリストの先頭に追加し、check_number_ranges が読み取る *)
+let ranged_numbers : (bool * Location.span * ty * number) list ref = ref []
 
-(* 既定化の後に、パターンの整数リテラルを、ノードの型の数値として読み取る。
+(* 既定化の後に、式とパターンの整数リテラルを、その型の数値として読み取る。
    読み取れないものがあれば、推論した順で最初のものを型エラーにする *)
-let check_pattern_numbers () =
-  let pats = List.rev !pattern_numbers in
-  pattern_numbers := [];
+let check_number_ranges () =
+  let nums = List.rev !ranged_numbers in
+  ranged_numbers := [];
   List.iter
-    (fun (node, (n : number)) ->
+    (fun (in_pat, loc, ty, (n : number)) ->
       let fits =
-        match repr (Tree.get_ty node) with
+        match repr ty with
         | TCon (c, []) when c = intern "Int32" -> Some ("Int32", Option.is_some (Int32.of_string_opt n.n_text))
         | TCon (c, []) when c = intern "Int64" -> Some ("Int64", Option.is_some (Int64.of_string_opt n.n_text))
         | _ -> None
@@ -280,11 +284,12 @@ let check_pattern_numbers () =
       | Some (tyname, false) ->
           raise
             (Type_error_at
-               ( Tree.loc_of node,
-                 "数値リテラルのパターン " ^ Lexer.show_number n ^ " は " ^ tyname
-                 ^ " の範囲を超えるので、どの値にも一致しません" ))
+               ( loc,
+                 if in_pat then
+                   "数値リテラルのパターン " ^ Lexer.show_number n ^ " は " ^ tyname ^ " の範囲を超えるので、どの値にも一致しません"
+                 else "数値リテラル " ^ Lexer.show_number n ^ " は " ^ tyname ^ " の範囲を超えます" ))
       | _ -> ())
-    pats
+    nums
 
 (* 言語にない数値型の名前。
    宣言のない名前として引いたときに、未知の型の診断に、使える数値型の案内を添える *)
@@ -1824,8 +1829,9 @@ let rec elab_pat env level seen expected ((_, p) as node : T.pat) : env =
       Unify.unify expected t_string;
       env
   | T.PNumber n ->
-      Unify.unify expected (number_ty ~loc:(Tree.loc_of node) level n);
-      pattern_numbers := (node, n) :: !pattern_numbers;
+      let tn = number_ty ~loc:(Tree.loc_of node) level n in
+      Unify.unify expected tn;
+      ranged_numbers := (true, Tree.loc_of node, tn, n) :: !ranged_numbers;
       env
   | T.PRecord (fields, rest) -> (
       let ftys = List.map (fun (l, _) -> (l, new_var level)) fields in
@@ -2054,7 +2060,10 @@ and elab_exp' env level eff node e =
   match e with
   | T.Bool _ -> t_boolean
   | T.Text _ -> t_string
-  | T.Number n -> number_ty ~loc:(Tree.loc_of node) level n
+  | T.Number n ->
+      let tn = number_ty ~loc:(Tree.loc_of node) level n in
+      ranged_numbers := (false, Tree.loc_of node, tn, n) :: !ranged_numbers;
+      tn
 (* ## 11.11 変数と無名関数
 
    ### 証拠の穴
@@ -6630,7 +6639,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
          DInstance の本体で作った数値リテラルの予約述語は、ここで初めてエラーになることがある。
          at_node の外で行うと、位置のない型エラーになる *)
       Unify.default_numerics ();
-      check_pattern_numbers ();
+      check_number_ranges ();
       (* 宣言の終わりに、穴の一覧に残っている穴をすべて解き直す。
          前の宣言で型の決まらなかった穴も、この宣言で型が決まれば解ける *)
       solve_holes_at ~since:0 ~params:[];
@@ -6694,7 +6703,7 @@ let start_program () =
   warnings_count := 0;
   Unify.reset ();
   Exhaust.reset ();
-  pattern_numbers := [];
+  ranged_numbers := [];
   group_stack := [];
   opened_rows := [];
   pub_pure_cells := []
@@ -7172,7 +7181,7 @@ let start_input () =
   Hashtbl.reset top_types;
   Unify.reset ();
   Exhaust.reset ();
-  pattern_numbers := [];
+  ranged_numbers := [];
   group_stack := [];
   opened_rows := []
 
@@ -7200,7 +7209,7 @@ let type_of_expr ?(toplevel_extra = []) env (e : T.exp) =
         Unify.lower_levels ~since:mark 0 t;
         Unify.check_ambiguity ~all:true ~level:0 [ t ];
         Unify.default_numerics ());
-      check_pattern_numbers ();
+      check_number_ranges ();
       t)
 
 (* 参照先の型を引く。対話的な実行が結果の表示に使う。引けるのは、

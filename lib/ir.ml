@@ -47,7 +47,9 @@ type rep = RBool | RI32 | RI64 | RF64 | RStr | RAny
    文字列は任意のバイト列である。
 
    範囲外の数値リテラルは値を持たず、`Lit_error` の式になる。
-   評価したときに初めて実行時エラーにするためである。 *)
+   この式は、評価したときに初めて実行時エラーになる。
+   型検査が範囲外の整数リテラルを拒否するので、第18章の書き出しはこの式を作らない。
+   読み込んだ KIR にあれば、そのまま評価する。 *)
 type lit = LBool of bool | LI32 of int32 | LI64 of int64 | LF64 of int64 | LStr of string
 
 type lit_error_kind = Lit_range

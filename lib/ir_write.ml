@@ -19,7 +19,7 @@
    | クロージャがキャプチャする環境の全体 | 関数ごとのキャプチャの並び |
    | 末尾位置と、操作節の背骨(§18.5) | `call`、`handle`、`resume` の印と、操作節の分類 |
    | インスタンスの対象の型、メソッドの辞書の位置 | 辞書の式とインスタンス表 |
-   | 数値リテラルの値 | 値を確定させたリテラルか、範囲外のリテラル |
+   | 数値リテラルの値 | 値を確定させたリテラル |
    | トップレベルの宣言を指すキー | 単位のキーと修飾名からなるシンボル |
 
    書き出しは 2 段階で行う。
@@ -325,27 +325,25 @@ let finish fr ~order pd = fr.fr_root.r_fns <- (order, fr, pd) :: fr.fr_root.r_fn
    値を確定させる。
    読むのに使う関数は第14章の `number_value` と同じ(`Int32.of_string`、`Int64.of_string`、
    `float_of_string`)である。
-   読めなければ範囲外のリテラルにする。
-   範囲外のリテラルは評価したときに初めて実行時エラーになるので、
-   型検査の段階でエラーにしてはならない。
-   範囲外のリテラルには、第2章の `show_number` が返す表記を持たせ、診断に使う。
+   型検査が、式とパターンの整数リテラルの範囲を検査している(第11章 §11.2)ので、数値が読めないことはない。
+   読めなければ、不変条件の違反として終了する。
+   範囲外のリテラルの式 `lit_error` は、KIR の読み手のために残っているが、ここからは書き出さない。
 
-   パターンの数値は、パターンのノードの型に合わせて読む。
-   型検査が範囲を検査しているので、パターンの数値が読めないことはない。 *)
+   パターンの数値は、パターンのノードの型に合わせて読む。 *)
 let number_head n = match ty_opt n with Some t -> ( match Type.repr t with Type.TCon (c, _) -> Type.name_of c | _ -> "") | None -> ""
 
-let number_lit node (num : number) =
+let number_literal node (num : number) =
+  let out_of_range () = bug ("KIR の書き出し: 数値リテラルが範囲外です: " ^ Lexer.show_number num) in
   match number_head node with
-  | "Int32" -> ( match Int32.of_string num.n_text with v -> I.Lit (I.LI32 v) | exception Failure _ -> I.Lit_error (I.Lit_range, Lexer.show_number num))
-  | "Int64" -> ( match Int64.of_string num.n_text with v -> I.Lit (I.LI64 v) | exception Failure _ -> I.Lit_error (I.Lit_range, Lexer.show_number num))
+  | "Int32" -> ( match Int32.of_string num.n_text with v -> I.LI32 v | exception Failure _ -> out_of_range ())
+  | "Int64" -> ( match Int64.of_string num.n_text with v -> I.LI64 v | exception Failure _ -> out_of_range ())
   | "Float64" -> (
-      match float_of_string num.n_text with
-      | v -> I.Lit (I.LF64 (Int64.bits_of_float v))
-      | exception Failure _ -> I.Lit_error (I.Lit_range, Lexer.show_number num))
+      match float_of_string num.n_text with v -> I.LF64 (Int64.bits_of_float v) | exception Failure _ -> out_of_range ())
   | h -> bug ("KIR の書き出し: 数値リテラルの型が不正です: " ^ h)
 
-let pattern_number node (num : number) =
-  match number_lit node num with I.Lit l -> l | _ -> bug ("KIR の書き出し: パターンの数値が範囲外です: " ^ Lexer.show_number num)
+let number_lit node num = I.Lit (number_literal node num)
+
+let pattern_number = number_literal
 
 (* ## 18.7 パターン
 

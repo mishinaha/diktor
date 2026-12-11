@@ -225,10 +225,8 @@ let bind_pat_exn locals pat v =
 
    リテラルの表記は、字句解析が読み取ったまま(`0x` 接頭辞やアンダースコアの区切りを含む)保持されており、
    OCaml の `Int32.of_string` はそれをそのまま解釈できる。
-   範囲外のリテラルで起きる `Failure` は、`Runtime_error` に変換する。
-   変換しないと、ユーザのプログラムの誤りである範囲外のリテラルを、
-   driver(第16章)の最上位の例外ハンドラの最後の節が `内部エラー: 予期しない例外です` として報告する。
-   終了コードは `Runtime_error` の場合と同じ 3 だが、ユーザには処理系のバグに見える。 *)
+   型検査が整数リテラルの範囲を検査している(第11章 §11.2)ので、ここで読み取りが失敗することはない。
+   失敗したら、不変条件の違反として終了する。 *)
 
 let number_value node (n : number) =
   let head =
@@ -242,7 +240,7 @@ let number_value node (n : number) =
     | "Int64" -> VInt64 (Int64.of_string n.n_text)
     | "Float64" -> VFloat64 (float_of_string n.n_text)
     | t -> runtime_error ("数値リテラルの型が不正です: " ^ t)
-  with Failure _ -> runtime_error ("数値リテラルが範囲外です: " ^ Lexer.show_number n)
+  with Failure _ -> bug ("数値リテラルが範囲外です: " ^ Lexer.show_number n)
 
 (* ## 14.4 eval の骨格
 
