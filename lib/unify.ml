@@ -1118,6 +1118,8 @@ let check_ambiguity ~all ~level tys =
   let reach = Hashtbl.create 32 in
   List.iter (fun t -> collect_vars t reach) tys;
   let kept = ref [] in
+  (* 曖昧な変数ごとの、診断の位置(なければ None)とメッセージ *)
+  let found = ref [] in
   List.iter
     (fun ((_, v) as e) ->
       match !v with
@@ -1136,9 +1138,10 @@ let check_ambiguity ~all ~level tys =
             in
             (* 診断の位置は、この型変数に制約を付けた参照にする。
                現在の宣言で作った未解決の穴のうち、クラスがこの変数の制約に含まれ、
-               型がこの変数を含むものを集め、最も古いものの位置で報告する。
+               型がこの変数を含むものを集め、最も古いものの位置を使う。
                クラスの条件がないと、この変数を型に含むだけの、原因でない参照の穴を選びうる。
-               見つからなければ、位置なしの Type_error のまま投げ、外側の at_node に任せる *)
+               制約がインスタンスの前提を通って付いたときは、穴のクラスが変数の制約と違うので、
+               穴は見つからない。見つからなければ位置を付けず、外側の at_node に任せる *)
             let mentions t =
               let vs = Hashtbl.create 8 in
               collect_vars t vs;
@@ -1150,9 +1153,19 @@ let check_ambiguity ~all ~level tys =
                   if h.h_id > !decl_hole_floor && h.h_sol = None && List.mem h.h_cls i.vcls && mentions h.h_ty then Some h.h_loc else None)
                 !holes
             in
-            (match List.rev origins with loc :: _ -> raise (Type_error_at (loc, msg)) | [] -> type_error msg))
+            let loc = match List.rev origins with l :: _ when l.Location.start.Lexing.pos_cnum >= 0 -> Some l | _ -> None in
+            found := (loc, msg) :: !found)
       | _ -> ())
     !class_vars;
+  (* 曖昧な変数が複数あるときは、位置が最も前のものを報告する。位置が同じならメッセージの小さいものを、
+     位置のないものは最後に選ぶ。具体化が型変数を作る順序に、報告する変数が依存しないようにするためである *)
+  let key (loc, msg) =
+    match loc with Some l -> (0, l.Location.start.Lexing.pos_cnum, msg) | None -> (1, 0, msg)
+  in
+  (match List.sort (fun a b -> compare (key a) (key b)) !found with
+  | (Some loc, msg) :: _ -> raise (Type_error_at (loc, msg))
+  | (None, msg) :: _ -> type_error msg
+  | [] -> ());
   class_vars := List.rev !kept
 
 (* ## 8.10 map_generics と Generic の置き換え
