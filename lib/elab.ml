@@ -4059,7 +4059,7 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
 
    ### シグネチャを先に置く
 
-   再帰群の中の参照は、名前を先に束縛した単相の `pre` を通る。
+   完全なシグネチャを持たない束縛への、再帰群の中の参照は、名前を先に束縛した単相の `pre` を通る。
    前にある束縛の本体が後ろの束縛を参照する時点では、後ろの束縛の本体はまだ検査していない。
    `pre` が新しい型変数のままだと、呼び出し先の行はまだ決まっていない。
    使用時に行を開く規則は、行が決まっていない関数には適用されない(§11.26)。
@@ -4097,13 +4097,14 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    群の中の参照は、群の外の参照と同じく、その型を参照のたびに具体化する。
    そのため、束縛を書いた順序によらず後ろの束縛を多相に呼べ、自分を別の型で呼ぶこともできる
    (`test/rec_sig.t`)。
-   本体の検査は、これまでどおり `pre` に対して行う。
+   本体の検査は `pre` に対して行う。
    注釈が本体と合わなければ、その束縛の検査で型エラーになる。
    シグネチャの辞書パラメータの並びが、本体から決まった並びと一致することは、群の終わりに確かめる。
 
    ### 完全なシグネチャを持たない束縛
 
-   完全なシグネチャを持たない束縛は、注釈の一部を先に置いても、再帰群の中の参照は単相のままである。
+   完全なシグネチャを持たない束縛は、注釈の一部を先に置いても、
+   自分の本体からの参照と、前にある束縛からの参照は単相のままである。
    前の束縛が自分の型パラメータの型の値を、後ろの束縛の型パラメータの位置に渡すと、
    2 つの束縛のスコーレム定数が一致せず、`スコープ付きの型が一致しません` の型エラーになる。
    後ろの束縛の行変数のスコーレム定数も同じである。
@@ -4112,9 +4113,9 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    スコーレム定数と一致せず、型エラーになる。
    メッセージは、一致しない相手がスコーレム定数なら `スコープ付きの型が一致しません` を含み、
    相手が閉じた行やラベルなら `注釈で固定された行変数なので` を含む
-   (`test/annot_rows.t` の recrejtpflowinc、recrowargown、recrowoneprint)。
-   行変数を引数の型にだけ書いた束縛にエフェクトを起こさない関数式を渡す場合のように、
-   行変数を決めない呼び出しは型検査に通る(recrowargpure、recrowlam)。
+   (`test/annot_rows.t` の recrejtpflowinc、recrowargown)。
+   完全なシグネチャを持たない後ろの束縛が、前の束縛の行変数を自分の型に持つようになったときも、
+   その行変数にラベルを足せない(recrowoneprint)。
    これは多相再帰を認めないことの帰結である。
    同じ 2 つの束縛を逆の順に書けば型検査に通る。
    前の束縛のスコーレム定数は、ほかの束縛の `pre` に現れていなければ、
@@ -4227,7 +4228,8 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
 
 and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env level eff bs : env =
   (* 名前を単相の型 pre で先に束縛し、本体を推論し、pre と単一化し、最後に一般化する。
-     この順序なので、多相再帰はできない *)
+     pre を通る参照は単相である。完全なシグネチャを持つ束縛だけは、
+     pre ではなく、シグネチャを一般化した型で群の名前に束縛する *)
   let lvl = level + 1 in
   (* 型パラメータのスコーレム定数は、シグネチャを先に置くために、再帰群のどの本体よりも前に作る(§11.29) *)
   let tps = List.map (fun ((_, b) as bnode : T.let_binding) -> at_node bnode (fun () -> make_rigids lvl b.T.lb_tparams)) bs in
@@ -4279,7 +4281,7 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
   in
   (* 完全なシグネチャ(§11.36)を持つ束縛は、群の中からも、群の外からと同じ一般化した型で参照する。
      そのような束縛は、書いた順序によらず呼べ、自分を別の型で呼ぶこともできる。
-     完全なシグネチャを持たない束縛は、これまでどおり単相の pre で参照する *)
+     完全なシグネチャを持たない束縛は、単相の pre で参照する *)
   let env_rec =
     bind_names env
       (List.map2 (fun ((_, b) : T.let_binding) (x, pre) -> match !signature_of_binding_fwd env b with Some s -> (x, s) | None -> (x, pre)) bs names)
