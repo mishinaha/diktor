@@ -229,7 +229,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ inv reorderlast_a.kel reorderlast_b.kel
   differ: exit 0 / 1
 
-§18.3 ラベルの順序。レコード型、レコード式、レコードのパターン、構造的ヴァリアント型で入れ替える:
+§18.3 ラベルの順序。レコード型、レコードのパターン、構造的ヴァリアント型で入れ替える。レコード式のフィールドも入れ替えているが、その入れ替えは §18.3 の変換に含まれない。この例では結果が変わらない:
 
   $ cat > label_a.kel <<'KEL'
   > let p: {x: Int32, y: String} = {x = 1, y = "s"}
@@ -250,7 +250,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ cat label_a.kel.out
   s131
 
-§18.3。コンストラクタの名前付き引数の順序(引数の式がエフェクトを起こさない場合):
+コンストラクタの名前付き引数の順序の入れ替えは、§18.3 の変換に含まれない。引数の式がエフェクトを起こさないこの例では、結果が変わらない:
 
   $ cat > labelnamed_a.kel <<'KEL'
   > newtype P = P(a: Int32, b: String)
@@ -285,7 +285,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ inv labelrow_a.kel labelrow_b.kel
   same: exit 1
 
-§18.3 の例外。レコード式に書いたフィールドの順序は、評価の順序を決める(§7.2)。
+§18.3 が対象にしない形。レコード式に書いたフィールドの順序は、評価の順序を決める(§7.2)。
 フィールドの式がエフェクトを起こすと、出力が変わる:
 
   $ cat > evalorder_a.kel <<'KEL'
@@ -462,3 +462,396 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   + 実行時エラー: ゼロ除算です
   + half
   + 実行時エラー: ゼロ除算です
+
+以下は、順序によって受理や結果が変わる組である。どれも §18.2 と §18.3 が保証しない形で、処理系のいまの振る舞いを記録する。
+修飾しない操作名は、その位置を検査する時点までに行に入ったラベルで解決する(§13.3)。
+行の決まっていない関数は、最初の使用で行が決まる(§13.2 の制限)。
+
+レコード式のフィールドの順序で、受理が変わる。修飾しない perform op() の解決が、先に検査したフィールドで決まる:
+
+  $ cat > ordfield_op_a.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > effect B = { op: () => Unit }
+  > let h = fn() => {
+  >   let p = {a = perform A.op(), b = perform op()}
+  >   ()
+  > }
+  > KEL
+  $ cat > ordfield_op_b.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > effect B = { op: () => Unit }
+  > let h = fn() => {
+  >   let p = {b = perform op(), a = perform A.op()}
+  >   ()
+  > }
+  > KEL
+  $ inv ordfield_op_a.kel ordfield_op_b.kel
+  differ: exit 0 / 1
+
+レコード式のフィールドの順序で、受理が変わる。型変数 T が、先に検査したフィールドの型に決まる:
+
+  $ cat > ordfield_tp_a.kel <<'KEL'
+  > let two[T](r: {a: T, b: T}): Unit = ()
+  > let mkp(): () => Int32 = fn() => 1
+  > let b(): Int32 @ Console = { echo("b"); 2 }
+  > two({a = b, b = mkp()})
+  > KEL
+  $ cat > ordfield_tp_b.kel <<'KEL'
+  > let two[T](r: {a: T, b: T}): Unit = ()
+  > let mkp(): () => Int32 = fn() => 1
+  > let b(): Int32 @ Console = { echo("b"); 2 }
+  > two({b = mkp(), a = b})
+  > KEL
+  $ inv ordfield_tp_a.kel ordfield_tp_b.kel
+  differ: exit 0 / 1
+
+レコード式のフィールドの順序で、どちらも受理され、結果が変わる。修飾しない perform op() の指すエフェクトが変わる:
+
+  $ cat > ordfield_res_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let three[T](r: {a: T, b: T, c: T}): T = r.b
+  > let go(): String @ {A, B} = {
+  >   let k = three({a = fn() => perform A.op(), b = fn() => perform op(), c = fn() => perform B.op()})
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordfield_res_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let three[T](r: {a: T, b: T, c: T}): T = r.b
+  > let go(): String @ {A, B} = {
+  >   let k = three({c = fn() => perform B.op(), b = fn() => perform op(), a = fn() => perform A.op()})
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordfield_res_a.kel ordfield_res_b.kel
+  differ: exit 0 / 0
+
+隣り合う 2 つの文の順序で、受理が変わる。2 つの文は互いを参照しないが、行を注釈していない再帰群の関数 f を共有する:
+
+  $ cat > ordstmt_row_a.kel <<'KEL'
+  > let rec f(): Unit = ()
+  > and h(r: {k: () => Unit}): Unit = {
+  >   let a = f()
+  >   let b = Cons(f, Cons(r.k, Nil))
+  >   echoln("x")
+  > }
+  > h({k = fn() => ()})
+  > KEL
+  $ cat > ordstmt_row_b.kel <<'KEL'
+  > let rec f(): Unit = ()
+  > and h(r: {k: () => Unit}): Unit = {
+  >   let b = Cons(f, Cons(r.k, Nil))
+  >   let a = f()
+  >   echoln("x")
+  > }
+  > h({k = fn() => ()})
+  > KEL
+  $ inv ordstmt_row_a.kel ordstmt_row_b.kel
+  differ: exit 1 / 0
+
+型を注釈していない引数を取る関数 f を共有する形:
+
+  $ cat > ordstmt_arg_a.kel <<'KEL'
+  > let c(): Unit @ Console = echoln("c")
+  > let rec f(k): Unit = ()
+  > and h(r: {k: () => Unit}): Unit = {
+  >   let a = f(r.k)
+  >   let b = f(c)
+  >   echoln("x")
+  > }
+  > h({k = fn() => ()})
+  > KEL
+  $ cat > ordstmt_arg_b.kel <<'KEL'
+  > let c(): Unit @ Console = echoln("c")
+  > let rec f(k): Unit = ()
+  > and h(r: {k: () => Unit}): Unit = {
+  >   let b = f(c)
+  >   let a = f(r.k)
+  >   echoln("x")
+  > }
+  > h({k = fn() => ()})
+  > KEL
+  $ inv ordstmt_arg_a.kel ordstmt_arg_b.kel
+  differ: exit 1 / 0
+
+修飾しない操作名を使う文と、修飾した操作名を使う文の順序。行を注釈していない関数の本体では、先の文が行に入れたラベルで解決が決まる:
+
+  $ cat > ordstmt_op_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go() = {
+  >   let x = if false then perform A.op() else "s"
+  >   let y = if false then perform op() else "t"
+  >   x + y
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_op_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go() = {
+  >   let y = if false then perform op() else "t"
+  >   let x = if false then perform A.op() else "s"
+  >   x + y
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_op_a.kel ordstmt_op_b.kel
+  differ: exit 0 / 1
+
+行を注釈した関数の中でも、無名関数の本体の行は決まっていないので、同じことが起きる:
+
+  $ cat > ordstmt_lam_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go(): String @ {A, B} = {
+  >   let k = fn() => {
+  >     let x = if false then perform A.op() else "s"
+  >     let y = if false then perform op() else "t"
+  >     x + y
+  >   }
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_lam_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go(): String @ {A, B} = {
+  >   let k = fn() => {
+  >     let y = if false then perform op() else "t"
+  >     let x = if false then perform A.op() else "s"
+  >     x + y
+  >   }
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_lam_a.kel ordstmt_lam_b.kel
+  differ: exit 0 / 1
+
+同じ操作節の中で、resume の結果を行の違う 2 つの文脈に置く形:
+
+  $ cat > ordstmt_resume_a.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > let need(f: () => Unit @ Console): Unit = ()
+  > let needr(r: {k: () => Unit}): Unit = ()
+  > ({ perform op(); fn() => () } handle { case op() => {
+  >     let a = if false then needr({k = resume(())}) else ()
+  >     let b = if false then need(resume(())) else ()
+  >     fn() => ()
+  > } })
+  > echoln("x")
+  > KEL
+  $ cat > ordstmt_resume_b.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > let need(f: () => Unit @ Console): Unit = ()
+  > let needr(r: {k: () => Unit}): Unit = ()
+  > ({ perform op(); fn() => () } handle { case op() => {
+  >     let b = if false then need(resume(())) else ()
+  >     let a = if false then needr({k = resume(())}) else ()
+  >     fn() => ()
+  > } })
+  > echoln("x")
+  > KEL
+  $ inv ordstmt_resume_a.kel ordstmt_resume_b.kel
+  differ: exit 0 / 1
+
+match の節のパターンの変数を、行の違う 2 つの文脈から使う形:
+
+  $ cat > ordstmt_patvar_a.kel <<'KEL'
+  > let c(): Unit @ Console = echoln("c")
+  > let idf[A](x: A): A = x
+  > let r: {k: () => Unit} = {k = fn() => ()}
+  > idf(fn(g) => ()) match { case k => {
+  >   let a = k(r.k)
+  >   let b = k(c)
+  >   echoln("x")
+  > } }
+  > KEL
+  $ cat > ordstmt_patvar_b.kel <<'KEL'
+  > let c(): Unit @ Console = echoln("c")
+  > let idf[A](x: A): A = x
+  > let r: {k: () => Unit} = {k = fn() => ()}
+  > idf(fn(g) => ()) match { case k => {
+  >   let b = k(c)
+  >   let a = k(r.k)
+  >   echoln("x")
+  > } }
+  > KEL
+  $ inv ordstmt_patvar_a.kel ordstmt_patvar_b.kel
+  differ: exit 1 / 0
+
+隣り合う 2 つの文の順序で、どちらも受理され、結果が変わる。
+ファイルが、2 つのエフェクトが宣言する操作名 op を、修飾しない perform で使っている。
+入れ替える 2 つの文が引数 q の行を決める順序によって、op の指すエフェクトが変わる:
+
+  $ cat > ordstmt_res_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => String @ {A} = fn() => "m"
+  > let f(q) = {
+  >   let x = (fn() => { q(); perform B.op() }, fn() => { q(); perform op() })
+  >   let y = same(q, mk())
+  >   x
+  > }
+  > let (l2, l3) = f(fn() => "q")
+  > echoln((l3() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_res_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => String @ {A} = fn() => "m"
+  > let f(q) = {
+  >   let y = same(q, mk())
+  >   let x = (fn() => { q(); perform B.op() }, fn() => { q(); perform op() })
+  >   x
+  > }
+  > let (l2, l3) = f(fn() => "q")
+  > echoln((l3() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_res_a.kel ordstmt_res_b.kel
+  differ: exit 0 / 0
+
+修飾しない perform が、入れ替える 2 つの文より後ろの宣言にあっても、2 つの文が決めた型を通じて、指すエフェクトが変わる:
+
+  $ cat > ordstmt_res2_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let z() = fn() => { hf(fn() => "d")(); perform op() }
+  > let l = z()
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_res2_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let z() = fn() => { hf(fn() => "d")(); perform op() }
+  > let l = z()
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_res2_a.kel ordstmt_res2_b.kel
+  differ: exit 0 / 0
+
+再帰群の束縛の順序で、受理が変わる。型パラメータを持たない群でも起きる。行を注釈していない束縛 g を、行の違う 2 つの束縛が呼ぶ:
+
+  $ cat > ordrec_row_a.kel <<'KEL'
+  > let rec g(n: Int32): Int32 = n
+  > and f1(n): Int32 @ {} = g(n)
+  > and f2(n): Int32 @ Console = { echoln("x"); g(n) }
+  > echoln(show(f1(1) + f2(2)))
+  > KEL
+  $ cat > ordrec_row_b.kel <<'KEL'
+  > let rec g(n: Int32): Int32 = n
+  > and f2(n): Int32 @ Console = { echoln("x"); g(n) }
+  > and f1(n): Int32 @ {} = g(n)
+  > echoln(show(f1(1) + f2(2)))
+  > KEL
+  $ inv ordrec_row_a.kel ordrec_row_b.kel
+  differ: exit 0 / 1
+
+再帰群の束縛の順序で、どちらも受理され、結果が変わる。修飾しない perform op() の指すエフェクトが変わる:
+
+  $ cat > ordrec_res_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let idf[T](x: T): T = x
+  > let r = idf(fn(k) => k)
+  > let rec f1(n: Int32): Unit @ {} = { let u = r(fn() => perform A.op()); () }
+  > and f2(n: Int32): (() => String @ {A, B}) @ {} = { let u = r(fn() => perform op()); u }
+  > and f3(n: Int32): Unit @ {} = { let u = r(fn() => perform B.op()); () }
+  > let go(): String @ {A, B} = f2(1)()
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordrec_res_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let idf[T](x: T): T = x
+  > let r = idf(fn(k) => k)
+  > let rec f3(n: Int32): Unit @ {} = { let u = r(fn() => perform B.op()); () }
+  > and f2(n: Int32): (() => String @ {A, B}) @ {} = { let u = r(fn() => perform op()); u }
+  > and f1(n: Int32): Unit @ {} = { let u = r(fn() => perform A.op()); () }
+  > let go(): String @ {A, B} = f2(1)()
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordrec_res_a.kel ordrec_res_b.kel
+  differ: exit 0 / 0
+
+perform を使わない再帰群でも、結果が変わる。群の束縛 f が、型パラメータを宣言した同じ群の束縛 g を参照する。
+前にある束縛から後ろにある束縛への参照は単相で、逆向きの参照は具体化される(§6.3)ので、g を先に書くと w と v の型がつながらず、v が Int32 に決まる:
+
+  $ cat > ordrec_tp_a.kel <<'KEL'
+  > let rec g[T](x: T): T = x
+  > and f(w, v) = { g(w); g(v) }
+  > echoln(show(f(1i64, 2147483647) + 1))
+  > KEL
+  $ cat > ordrec_tp_b.kel <<'KEL'
+  > let rec f(w, v) = { g(w); g(v) }
+  > and g[T](x: T): T = x
+  > echoln(show(f(1i64, 2147483647) + 1))
+  > KEL
+  $ inv ordrec_tp_a.kel ordrec_tp_b.kel
+  differ: exit 0 / 0
+
+再帰群が同じ名前を 2 回束縛すると、後ろに書いた束縛が、群の中と群の後ろのすべての参照の指す先になる。順序を変えると結果が変わる:
+
+  $ cat > ordrec_dup_a.kel <<'KEL'
+  > let rec f(x) = 1
+  > and f(x) = 2
+  > echoln(show(f(1)))
+  > KEL
+  $ cat > ordrec_dup_b.kel <<'KEL'
+  > let rec f(x) = 2
+  > and f(x) = 1
+  > echoln(show(f(1)))
+  > KEL
+  $ inv ordrec_dup_a.kel ordrec_dup_b.kel
+  differ: exit 0 / 0
+
+インスタンス宣言を含む module と、そのインスタンスを使う値束縛の順序。使用が先になると、インスタンスが実体を持つ前に使うので、実行時エラーになる:
+
+  $ cat > ordstmt_modinst_a.kel <<'KEL'
+  > newtype V = MkV
+  > type class K2[A] { val mkk: () => A
+  >   val nmk: (A) => String }
+  > type instance K2[Int32] { let mkk() = 32
+  >   let nmk(x) = "i32" }
+  > let pick[A](x: A, y: A): A = x
+  > module M { type instance K2[V] { let mkk() = MkV
+  >    let nmk(v) = "V" } }
+  > let q = nmk(MkV)
+  > echoln(q)
+  > KEL
+  $ cat > ordstmt_modinst_b.kel <<'KEL'
+  > newtype V = MkV
+  > type class K2[A] { val mkk: () => A
+  >   val nmk: (A) => String }
+  > type instance K2[Int32] { let mkk() = 32
+  >   let nmk(x) = "i32" }
+  > let pick[A](x: A, y: A): A = x
+  > let q = nmk(MkV)
+  > module M { type instance K2[V] { let mkk() = MkV
+  >    let nmk(v) = "V" } }
+  > echoln(q)
+  > KEL
+  $ inv ordstmt_modinst_a.kel ordstmt_modinst_b.kel
+  differ: exit 0 / 3
