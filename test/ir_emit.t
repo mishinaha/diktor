@@ -76,14 +76,12 @@
   $ emit() { diktor --no-prelude --emit-ir-text "$1.kirt" "$1.kel" && grep -v '^(kir \|^(unit "builtin"\|^(unit "prelude"\|^(type "builtin/\|^(class "builtin/\|^(global "builtin/\|^(init "builtin")\|^(init "prelude")' "$1.kirt"; }
 
 リテラル。`f64` はビット列で書き、文字列は 0x20 から 0x7E の範囲外のバイトを `\xHH` で書く。
-範囲外の数値リテラルは lit_error になり、評価したときに初めて実行時エラーになる。
 
   $ cat > lit.kel <<'EOF'
   > let a = true
   > let b: Int64 = 9223372036854775807
   > let c = -1.5
   > let d = "q\"\\\n日"
-  > let k = 4294967295
   > EOF
   $ emit lit
   (unit "main" (paths "lit.kel"))
@@ -91,13 +89,11 @@
   (global "main/b" value i64)
   (global "main/c" value f64)
   (global "main/d" value str)
-  (global "main/k" value i32)
   (fn "main/a" thunk yield (params) (locals) (dicts 0) (caps) (result bool) (lit bool true))
   (fn "main/b" thunk yield (params) (locals) (dicts 0) (caps) (result i64) (lit i64 9223372036854775807))
   (fn "main/c" thunk yield (params) (locals) (dicts 0) (caps) (result f64) (lit f64 0xbff8000000000000))
   (fn "main/d" thunk yield (params) (locals) (dicts 0) (caps) (result str) (lit str "q\"\\\x0a\xe6\x97\xa5"))
-  (fn "main/k" thunk yield (params) (locals) (dicts 0) (caps) (result i32) (lit_error lit_range "4294967295"))
-  (init "main" (def_value "main/a" "main/a") (def_value "main/b" "main/b") (def_value "main/c" "main/c") (def_value "main/d" "main/d") (def_value "main/k" "main/k"))
+  (init "main" (def_value "main/a" "main/a") (def_value "main/b" "main/b") (def_value "main/c" "main/c") (def_value "main/d" "main/d"))
 
 クロージャとキャプチャ。キャプチャは、外側の関数での参照(dparam、env、local)として書き、この種類の順に、それぞれ番号の昇順で並べる。
 持ち上げた関数の名前は、ルート関数のシンボルに $ と生成箇所の番号を付けたものである。

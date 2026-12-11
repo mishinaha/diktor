@@ -55,7 +55,7 @@ Neg のインスタンスは Int32、Int64、Float64 にあり、Rem のイン�
   2
 
 括弧で囲んでいない数値リテラルの直前の - は、リテラルにまとめて負のリテラルにするので、整数型の最小値を書ける。
-括弧で囲むと Neg.neg の呼び出しになり、符号を反転する前に、リテラル 2147483648 が範囲の検査でエラーになる:
+括弧で囲むと Neg.neg の呼び出しになり、その引数のリテラル 2147483648 は Int32 の範囲を超えるので、型エラーになる:
 
   $ cat > minlit.kel <<'EOF'
   > echoln(show(-2147483648))
@@ -66,8 +66,8 @@ Neg のインスタンスは Int32、Int64、Float64 にあり、Rem のイン�
   -9223372036854775808
   $ echo 'echoln(show(-(2147483648)))' > minparen.kel
   $ diktor minparen.kel
-  実行時エラー: 数値リテラルが範囲外です: 2147483648
-  [3]
+  ! minparen.kel:1:15: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
+  [1]
   $ printf 'let a = -1\nlet b = -a\nlet c = -(1)\nlet d = a %% 2\nlet e = -a * 2\nlet f = -a %% 3\n' > dump.kel
   $ diktor --dump-ast dump.kel
   (dlet (binding a = -1))
