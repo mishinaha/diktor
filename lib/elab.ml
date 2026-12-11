@@ -6684,6 +6684,9 @@ let start_program () =
   pub_pure_cells := []
 
 let check_prelude prelude =
+  (* プレリュードの値の参照先の記録は、対話的な実行の入力をまたいで残す。
+     記録し直すのは、プレリュードを処理し直すときだけである *)
+  Hashtbl.reset prelude_grefs;
   Decls.in_prelude := true;
   Fun.protect
     ~finally:(fun () -> Decls.in_prelude := false)
@@ -7096,7 +7099,6 @@ let start_input () =
   warnings := [];
   warnings_count := 0;
   Hashtbl.reset top_types;
-  Hashtbl.reset prelude_grefs;
   Hashtbl.reset pending_sigs;
   Unify.reset ();
   Exhaust.reset ();

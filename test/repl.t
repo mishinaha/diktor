@@ -376,3 +376,19 @@ module が後ろで宣言する値と同じ名前のトップレベルの値が�
   P.q : () => Int32 @ {} = <fn>
   P.z : () => Int32 @ {} = <fn>
   _ : Int32 = 8
+
+標準環境の値を同じ名前の関数で包む形は、対話的な実行でも受理する:
+
+  $ diktor --repl <<'EOF2'
+  > let a = 1
+  > module M { pub let echoln(s: String): Unit @ Console = echoln("[" + s + "]") }
+  > M.echoln("x")
+  > :reset
+  > module M { pub let show(n: Int32): String = "<" + show(n) + ">" }
+  > M.show(3)
+  > EOF2
+  a : Int32 = 1
+  M.echoln : (String) => {} @ {Console} = <fn>
+  [x]
+  M.show : (Int32) => String @ {} = <fn>
+  _ : String = "<3>"
