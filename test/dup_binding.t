@@ -77,12 +77,12 @@ let rec の再帰群(LangSpec §6.3)と、インスタンスの本体のメソ�
   > type class C[A] { val m: (A) => String; val n: (A) => String }
   > type instance C[Int32] {
   >   let m(x) = "a"
-  >   let n = fn(x) => "v"
   >   let m(x) = "b"
+  >   let n = fn(x) => "v"
   > }
   > KEL
   $ diktor --type-check dup7.kel; echo "exit: $?"
-  ! dup7.kel:4:7: 型エラー: インスタンスのメソッド n は関数束縛で書かなければなりません(let n(x) = ... の形)
+  ! dup7.kel:5:7: 型エラー: インスタンスのメソッド n は関数束縛で書かなければなりません(let n(x) = ... の形)
   exit: 1
 
 順に束縛する形は、後の束縛が前の束縛を隠すだけで、エラーにならない。
@@ -140,3 +140,14 @@ let rec の再帰群(LangSpec §6.3)と、インスタンスの本体のメソ�
   $ diktor --via-ir dup5.kel; echo "exit: $?"
   ! dup5.kel:4:7: 型エラー: インスタンスのメソッド m が二重に束縛されています
   exit: 1
+
+対話的な実行で、同じメソッドを 2 回束縛したインスタンスは受理されず、セッションは続く。同じインスタンスを 1 回だけ束縛して宣言し直せる:
+
+  $ diktor --repl <<'KEL'
+  > type class C[A] { val m: (A) => String }
+  > type instance C[Int32] { let m(x) = "a"; let m(x) = "b" }
+  > type instance C[Int32] { let m(x) = "a" }
+  > m(1)
+  > KEL
+  ! <stdin>:2:46: 型エラー: インスタンスのメソッド m が二重に束縛されています
+  _ : String = "a"
