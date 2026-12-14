@@ -4227,6 +4227,18 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    `test/annot_rows.t` の recandtp が前者を、recandpoly / recandeff が後者を確かめる。 *)
 
 and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env level eff bs : env =
+  (* 再帰群の束縛は同時に束縛するので、同じ名前を 2 回束縛できない。
+     位置は、2 回目の束縛の名前にする *)
+  ignore
+    (List.fold_left
+       (fun seen ((_, b) : T.let_binding) ->
+         match snd b.T.lb_name with
+         | T.PVar x ->
+             if List.mem x seen then
+               raise (Type_error_at (Tree.loc_of b.T.lb_name, "let rec の再帰群の中で " ^ x ^ " が二重に束縛されています"));
+             x :: seen
+         | _ -> seen)
+       [] bs);
   (* 名前を単相の型 pre で先に束縛し、本体を推論し、pre と単一化し、最後に一般化する。
      pre を通る参照は単相である。完全なシグネチャを持つ束縛だけは、
      pre ではなく、シグネチャを一般化した型で群の名前に束縛する *)
@@ -5490,6 +5502,16 @@ let register_instance (i : T.instance_decl') =
         | _ -> type_error "インスタンス本体には let(と let rec)だけが書けます")
       i.T.ins_body
   in
+  (* 同じメソッドを 2 回束縛していないことを検査する。
+     本体の束縛は、順に隠し合うのではなく、どれもメソッドの実装として同時に登録される。
+     位置は、2 回目の束縛の名前にする *)
+  ignore
+    (List.fold_left
+       (fun seen (m, ((_, b) : T.let_binding)) ->
+         if List.mem m seen then
+           raise (Type_error_at (Tree.loc_of b.T.lb_name, "インスタンスのメソッド " ^ display_of m ^ " が二重に束縛されています"));
+         m :: seen)
+       [] methods);
   (* 余分なメソッドがないことと、クラスのメソッドをすべて書いていることを検査する *)
   List.iter
     (fun (m, _) ->
