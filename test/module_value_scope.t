@@ -88,7 +88,7 @@ rec のない束縛の自分の本体からの使用も、宣言より前の使�
   exit: 1
 
 module の宣言が完全なシグネチャを持たなくても、同じ型エラーになる。
-このときは M.fact と修飾しても未束縛なので、診断は、宣言を前に移すか let rec にすることを案内する:
+このときは M.fact と修飾しても未束縛なので、診断は、宣言を前に移すか、完全なシグネチャを付けてから修飾することを案内する:
 
   $ cat > mvs7.kel <<'KEL'
   > let fact(n: Int32): Int32 @ {} = 0
@@ -99,7 +99,7 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7.kel; echo "exit: $?"
-  ! mvs7.kel:3:57: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら fact の宣言をここより前に移すか、fact 自身の本体からなら let rec で宣言してください)
+  ! mvs7.kel:3:57: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら fact の宣言をここより前に移すか、fact に完全なシグネチャを付けて M.fact と書いてください)
   exit: 1
 
   $ cat > mvs7b.kel <<'KEL'
@@ -112,16 +112,12 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7b.kel; echo "exit: $?"
-  ! mvs7b.kel:3:13: 型エラー: x は、module M がこの後ろで宣言する x とも、トップレベルの x とも読めます(module M の x を指すなら x の宣言をここより前に移すか、x 自身の本体からなら let rec で宣言してください)
+  ! mvs7b.kel:3:13: 型エラー: x は、module M がこの後ろで宣言する x とも、トップレベルの x とも読めます(module M の x を指すなら x の宣言をここより前に移すか、x に完全なシグネチャを付けて M.x と書いてください)
   exit: 1
 
-案内のとおりに let rec にするか、宣言を前に移せば通る:
+案内のとおりに、宣言を前に移すか、完全なシグネチャを付けて修飾すれば通る:
 
-  $ sed '3s/let fact/let rec fact/' mvs7.kel > mvs7c.kel
-  $ diktor mvs7c.kel; echo "exit: $?"
-  24
-  exit: 0
-  $ cat > mvs7d.kel <<'KEL'
+  $ cat > mvs7c.kel <<'KEL'
   > let x: Int32 = 1
   > module M {
   >   let x = 2
@@ -130,7 +126,31 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > }
   > echoln(show(M.go()))
   > KEL
+  $ diktor mvs7c.kel; echo "exit: $?"
+  2
+  exit: 0
+  $ sed '3s/): Int32 =/): Int32 @ {} =/; 3s/n \* fact/n * M.fact/' mvs7.kel > mvs7d.kel
   $ diktor mvs7d.kel; echo "exit: $?"
+  24
+  exit: 0
+
+互いに参照する関数では、宣言を前に移しても診断の向きが変わるだけなので、完全なシグネチャを付ける:
+
+  $ cat > mvs7e.kel <<'KEL'
+  > let f(n: Int32): Int32 @ {} = 0
+  > let g(n: Int32): Int32 @ {} = 0
+  > module M {
+  >   let f(n: Int32): Int32 = if n == 0 then 1 else g(n - 1)
+  >   let g(n: Int32): Int32 = if n == 0 then 2 else f(n - 1)
+  >   pub let go(): Int32 = f(3)
+  > }
+  > echoln(show(M.go()))
+  > KEL
+  $ diktor mvs7e.kel; echo "exit: $?"
+  ! mvs7e.kel:4:50: 型エラー: g は、module M がこの後ろで宣言する g とも、トップレベルの g とも読めます(module M の g を指すなら g の宣言をここより前に移すか、g に完全なシグネチャを付けて M.g と書いてください)
+  exit: 1
+  $ sed '4,5s/): Int32 =/): Int32 @ {} =/; 4s/else g/else M.g/' mvs7e.kel > mvs7f.kel
+  $ diktor mvs7f.kel; echo "exit: $?"
   2
   exit: 0
 
