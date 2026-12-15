@@ -7216,7 +7216,10 @@ let lookup_value_type env x = SMap.find_opt x env.values
    値の参照先は、束縛ノードと名前から作る `GDecl` である。
    値の型は、この参照先をキーにして、型検査が記録した表(`top_types`)から引く。
    名前で環境を引くと、`pub` の束縛の後ろにある同名の非公開の束縛の型が返ってしまう。
-   同名の `pub` の値が複数あれば、後のものを公開する。
+   同名の `pub` の値が複数あれば、最後のものを公開する。
+   module を複数のブロックに分けて書いたときは、項目もブロックごとにできる。
+   `M.x` の形の import は、全部のブロックのメンバを書いた順に並べて引き、
+   同名の `pub` の値が複数あれば、トップレベルと同じく最後のものを束縛する。
 
    名前の衝突の規則は次のとおりである。
 
@@ -7245,6 +7248,13 @@ type pub_entry =
   | PModule of string * (string * pub_entry) list * string list (* 内部名、公開のメンバ、全メンバの名前 *)
 
 type unit_table = { t_pub : (string * pub_entry) list; t_all : string list }
+
+(* 同じ名前の pub の値が 2 回以上宣言されていれば、最後の宣言だけを残す。
+   ファイルの中の再束縛と同じで、後の宣言が有効になる *)
+let rec last_values = function
+  | [] -> []
+  | (x, PValue _) :: rest when List.exists (function y, PValue _ -> y = x | _ -> false) rest -> last_values rest
+  | e :: rest -> e :: last_values rest
 
 let public_table ~unit env (raw : T.decl list) =
   let sp = Decls.mark_spelling unit in
@@ -7287,18 +7297,9 @@ let public_table ~unit env (raw : T.decl list) =
         | T.DInstance _ | T.DExp _ -> [])
       decls
   in
-  (* 同じ名前の pub の値が 2 回宣言されていれば、後の宣言を公開する。
-     ファイルの中の再束縛と同じで、後の宣言が有効になる *)
-  let rec last_values = function
-    | [] -> []
-    | ((true, x, Some (PValue _)) as e) :: rest ->
-        if List.exists (function true, y, Some (PValue _) -> y = x | _ -> false) rest then last_values rest
-        else e :: last_values rest
-    | e :: rest -> e :: last_values rest
-  in
-  let entries = last_values (scan "" raw) in
+  let entries = scan "" raw in
   {
-    t_pub = List.filter_map (fun (p, x, e) -> match e with Some e when p -> Some (x, e) | _ -> None) entries;
+    t_pub = last_values (List.filter_map (fun (p, x, e) -> match e with Some e when p -> Some (x, e) | _ -> None) entries);
     t_all = List.map (fun (_, x, _) -> x) entries;
   }
 
@@ -7319,11 +7320,15 @@ let resolve_import_names (tbl : unit_table) (im : Syntax.import_decl) =
       match n.Syntax.in_path with
       | [ x ] -> pick x tbl.t_pub tbl.t_all x
       | [ m; x ] -> (
-          match List.find_map (fun (y, e) -> match e with PModule (_, ms, all) when y = m -> Some (ms, all) | _ -> None) tbl.t_pub with
-          | None ->
+          (* 同じ名前の module のブロックは、全部で 1 個の module である。
+             すべてのブロックのメンバを、書いた順に並べて探す *)
+          match List.filter_map (fun (y, e) -> match e with PModule (_, ms, all) when y = m -> Some (ms, all) | _ -> None) tbl.t_pub with
+          | [] ->
               if List.mem m tbl.t_all then fail (src ^ " の " ^ m ^ " は公開されていません")
               else fail (src ^ " に " ^ m ^ " という公開の宣言はありません")
-          | Some (ms, all) -> pick x ms all (m ^ "." ^ x))
+          | blocks ->
+              let named = List.concat_map (fun (ms, _) -> List.filter (fun (y, _) -> y = x) ms) blocks in
+              pick x (last_values named) (List.concat_map snd blocks) (m ^ "." ^ x))
       | _ -> bug "import の名前に含まれる . は 1 個まで")
     im.Syntax.im_names
 
