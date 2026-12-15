@@ -87,7 +87,8 @@ rec のない束縛の自分の本体からの使用も、宣言より前の使�
   ! mvs6.kel:2:61: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら M.fact と書いてください)
   exit: 1
 
-module の宣言が完全なシグネチャを持たなくても、同じ型エラーになる:
+module の宣言が完全なシグネチャを持たなくても、同じ型エラーになる。
+このときは M.fact と修飾しても未束縛なので、診断は、宣言を前に移すか let rec にすることを案内する:
 
   $ cat > mvs7.kel <<'KEL'
   > let fact(n: Int32): Int32 @ {} = 0
@@ -98,8 +99,40 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7.kel; echo "exit: $?"
-  ! mvs7.kel:3:57: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら M.fact と書いてください)
+  ! mvs7.kel:3:57: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら fact の宣言をここより前に移すか、fact 自身の本体からなら let rec で宣言してください)
   exit: 1
+
+  $ cat > mvs7b.kel <<'KEL'
+  > let x: Int32 = 1
+  > module M {
+  >   let f() = x
+  >   let x = 2
+  >   pub let go(): Int32 = f()
+  > }
+  > echoln(show(M.go()))
+  > KEL
+  $ diktor mvs7b.kel; echo "exit: $?"
+  ! mvs7b.kel:3:13: 型エラー: x は、module M がこの後ろで宣言する x とも、トップレベルの x とも読めます(module M の x を指すなら x の宣言をここより前に移すか、x 自身の本体からなら let rec で宣言してください)
+  exit: 1
+
+案内のとおりに let rec にするか、宣言を前に移せば通る:
+
+  $ sed '3s/let fact/let rec fact/' mvs7.kel > mvs7c.kel
+  $ diktor mvs7c.kel; echo "exit: $?"
+  24
+  exit: 0
+  $ cat > mvs7d.kel <<'KEL'
+  > let x: Int32 = 1
+  > module M {
+  >   let x = 2
+  >   let f() = x
+  >   pub let go(): Int32 = f()
+  > }
+  > echoln(show(M.go()))
+  > KEL
+  $ diktor mvs7d.kel; echo "exit: $?"
+  2
+  exit: 0
 
 import した値でも同じである:
 
