@@ -2113,6 +2113,9 @@ and elab_exp' env level eff node e =
    3 番目で見つかったものが、プレリュードの値でもクラスのメソッドでもない宣言、
    つまりトップレベルの値か import した値であれば、型エラーにする。
    module が後ろで宣言する同じ名前の値と、どちらを指すのかが、読み手に分からないからである。
+   診断は、module の値を指す書き方を案内する。
+   後ろの宣言が完全なシグネチャを持てば、修飾名で指せる。
+   持たなければ修飾名も未束縛になるので、宣言を前に移すか、自分の本体からの参照なら `let rec` にする。
    プレリュードの値とメソッドは型エラーにしない。
    標準環境の値を、同じ名前の module の関数で包む書き方を残すためである。
    プレリュードが宣言した値の参照先は、`prelude_grefs` に記録してある。
@@ -2163,9 +2166,15 @@ and elab_exp' env level eff node e =
                 (match g with
                  | Tree.GDecl _ when not (Hashtbl.mem prelude_grefs g) ->
                      let m = match !Decls.current_module with Some m -> Type.display m | None -> "" in
+                     (* 修飾名は、完全なシグネチャを先に登録してあるときだけ、宣言より前から引ける *)
+                     let registered = match own with Some q -> SMap.mem (name_of q) env.values | None -> false in
+                     let advice =
+                       if registered then m ^ "." ^ name ^ " と書いてください"
+                       else name ^ " の宣言をここより前に移すか、" ^ name ^ " 自身の本体からなら let rec で宣言してください"
+                     in
                      type_error
                        (name ^ " は、module " ^ m ^ " がこの後ろで宣言する " ^ name ^ " とも、トップレベルの " ^ name ^ " とも読めます(module " ^ m
-                      ^ " の " ^ name ^ " を指すなら " ^ m ^ "." ^ name ^ " と書いてください)")
+                      ^ " の " ^ name ^ " を指すなら " ^ advice ^ ")")
                  | _ -> ());
                 Some sch)
         | None -> None
