@@ -540,6 +540,63 @@ import M.n は module M の公開の宣言 n だけを束縛し、M 自体は束
   $ (cd kind && diktor --type-check mem2.kel 2>&1 | tail -1)
   g : Int32
 
+module を複数のブロックに分けて書いても、import M.n はどのブロックの公開の宣言も束縛できる。
+値も、型とコンストラクタも同じである:
+
+  $ mkdir blk blk/lib
+  $ cat > blk/lib/m.kel <<'KEL'
+  > pub module M { pub let a: Int32 = 1; pub newtype T = T1(Int32) }
+  > pub let a: Int32 = 100
+  > pub module M { pub let b: Int32 = M.a + 10; pub newtype U = U1(Int32); let c: Int32 = 3 }
+  > KEL
+  $ printf 'from "./lib/m" import { M.a, M.b, M.T, M.U }\nlet f(t: T, u: U): Int32 = (t, u) match { case (T1(x), U1(y)) => x + y }\necholn(show(a) + " " + show(b) + " " + show(f(T1(3), U1(4))))\n' > blk/v1.kel
+  $ (cd blk && diktor v1.kel); echo "exit: $?"
+  1 11 7
+  exit: 0
+  $ (cd blk && diktor --via-ir v1.kel); echo "exit: $?"
+  1 11 7
+  exit: 0
+
+2 つ目以降のブロックの公開されていない宣言と、どのブロックにもない名前は、診断で区別する:
+
+  $ printf 'from "./lib/m" import M.c\n' > blk/v2.kel
+  $ (cd blk && diktor v2.kel); echo "exit: $?"
+  ! v2.kel:1:23: import エラー: ./lib/m の M.c は公開されていません
+  exit: 1
+  $ printf 'from "./lib/m" import M.d\n' > blk/v3.kel
+  $ (cd blk && diktor v3.kel); echo "exit: $?"
+  ! v3.kel:1:23: import エラー: ./lib/m に M.d という公開の宣言はありません
+  exit: 1
+
+module の中に同じ名前の公開の値が 2 個以上あるときは、最後の宣言を束縛する。
+別々のブロックにあっても、1 個のブロックの中にあっても、M.n と書いて参照したときと同じ宣言になる。
+前の宣言を参照していた関数は、前の値のままである:
+
+  $ cat > blk/lib/s.kel <<'KEL'
+  > pub module M { pub let a: Int32 = 1; pub let g(): Int32 = a }
+  > pub module M { pub let a: String = "two" }
+  > pub module N { pub let a: Int32 = 1; pub let a: Int32 = 2 }
+  > KEL
+  $ printf 'from "./lib/s" import { M, M.a, M.g }\necholn(a + " " + M.a + " " + show(g()) + " " + show(M.g()))\n' > blk/v4.kel
+  $ (cd blk && diktor v4.kel); echo "exit: $?"
+  two two 1 1
+  exit: 0
+  $ (cd blk && diktor --via-ir v4.kel); echo "exit: $?"
+  two two 1 1
+  exit: 0
+  $ printf 'from "./lib/s" import { N, N.a }\necholn(show(a) + " " + show(N.a))\n' > blk/v5.kel
+  $ (cd blk && diktor v5.kel); echo "exit: $?"
+  2 2
+  exit: 0
+
+公開の値の後ろに、同じ名前の公開されていない値があっても、import M.n が束縛するのは公開の値である:
+
+  $ printf 'pub module M { pub let a: Int32 = 1 }\npub module M { let a: Int32 = 2 }\n' > blk/lib/p.kel
+  $ printf 'from "./lib/p" import M.a\necholn(show(a))\n' > blk/v6.kel
+  $ (cd blk && diktor v6.kel); echo "exit: $?"
+  1
+  exit: 0
+
 コマンド行で連結したファイルは全体で 1 個の起点になり、どのファイルの先頭に書いた import も全体から見える:
 
   $ printf 'pub let y: Int32 = 2\n' > cy.kel
