@@ -7232,6 +7232,8 @@ let lookup_value_type env x = SMap.find_opt x env.values
    `pub` のない module は import できない。
    公開されていない名前と存在しない名前で診断を変えるために、
    トップレベルのすべての宣言の名前も持つ。
+   `M.x` の `M` が公開されていない module なのか、module でない宣言なのかを区別するために、
+   すべての module の名前も持つ。
    値の参照先は、束縛ノードと名前から作る `GDecl` である。
    値の型は、この参照先をキーにして、型検査が記録した表(`top_types`)から引く。
    名前で環境を引くと、`pub` の束縛の後ろにある同名の非公開の束縛の型が返ってしまう。
@@ -7266,7 +7268,11 @@ type pub_entry =
   | PClass of oid * (string * ty) list (* クラスの内部名と、メソッドの(名前, 型) *)
   | PModule of string * (string * pub_entry) list * string list (* 内部名、公開のメンバ、全メンバの名前 *)
 
-type unit_table = { t_pub : (string * pub_entry) list; t_all : string list }
+type unit_table = {
+  t_pub : (string * pub_entry) list;
+  t_all : string list; (* トップレベルのすべての宣言の名前 *)
+  t_modules : string list; (* pub の有無によらない、すべての module の名前 *)
+}
 
 (* 同じ名前の pub の値が 2 回以上宣言されていれば、最後の宣言だけを残す。
    ファイルの中の再束縛と同じで、後の宣言が有効になる *)
@@ -7320,6 +7326,7 @@ let public_table ~unit env (raw : T.decl list) =
   {
     t_pub = last_values (List.filter_map (fun (p, x, e) -> match e with Some e when p -> Some (x, e) | _ -> None) entries);
     t_all = List.map (fun (_, x, _) -> x) entries;
+    t_modules = List.filter_map (fun (_, x, e) -> match e with Some (PModule _) -> Some x | _ -> None) entries;
   }
 
 (* import 文の名前を公開表で引き、(束縛する名前, 項目, 位置) のリストを返す。
@@ -7343,7 +7350,8 @@ let resolve_import_names (tbl : unit_table) (im : Syntax.import_decl) =
              すべてのブロックのメンバを、書いた順に並べて探す *)
           match List.filter_map (fun (y, e) -> match e with PModule (_, ms, all) when y = m -> Some (ms, all) | _ -> None) tbl.t_pub with
           | [] ->
-              if List.mem m tbl.t_all then fail (src ^ " の " ^ m ^ " は公開されていません")
+              if List.mem m tbl.t_modules then fail (src ^ " の " ^ m ^ " は公開されていません")
+              else if List.mem m tbl.t_all then fail (src ^ " の " ^ m ^ " は module ではありません")
               else fail (src ^ " に " ^ m ^ " という公開の宣言はありません")
           | blocks ->
               let named = List.concat_map (fun (ms, _) -> List.filter (fun (y, _) -> y = x) ms) blocks in
