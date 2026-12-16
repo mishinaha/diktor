@@ -197,15 +197,15 @@ Finally は、finally_ を呼んだ式の行に残らない。finally_ の型と
   ! fin15.kel:1:1: 型エラー: Finally は既に effect として宣言されています(型エイリアス では再宣言できません)
   exit: 1
 
-同じ操作名 finally_mark を持つエフェクトは宣言できる。行を注釈しない関数の中の修飾しない perform は曖昧になる(fin16)。
-行を @ Mine と注釈すれば修飾しない perform は書けるが、修飾しない節は曖昧になる(fin16b)。修飾すればどちらも書ける(fin17):
+同じ操作名 finally_mark を持つエフェクトは宣言できる。修飾しない perform は曖昧になり(fin16)、
+修飾しない節も曖昧になる(fin16b)。修飾すればどちらも書ける(fin17):
 
   $ cat > fin16.kel <<'KEL'
   > effect Mine = { finally_mark: () => Unit }
   > let f() = perform finally_mark()
   > KEL
   $ diktor --type-check fin16.kel; echo "exit: $?"
-  ! fin16.kel:2:11: 型エラー: 操作 finally_mark は複数のエフェクト(Finally, Mine)に属します。Finally.finally_mark のように修飾してください
+  ! fin16.kel:2:11: 型エラー: 操作 finally_mark は複数のエフェクト(Finally, Mine)に属します。Finally.finally_mark、Mine.finally_mark のどれかに修飾してください
   exit: 1
   $ cat > fin16b.kel <<'KEL'
   > effect Mine = { finally_mark: () => Unit }

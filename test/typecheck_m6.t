@@ -6,8 +6,7 @@ sample.kel §9 の中心となる例(println、capture、try_、with_file、copy
 @ Blocking で書く)。
 write は Console と File の両方が宣言しているが、with_file の handle の対象は、
 すべての節が属し、すべての操作を節が網羅する File に決まる。
-copy の 2 つ目の perform は、行に Console と File の両方が現れるので
-File.write と修飾する(下の ambigrow.kel):
+perform の write は、行によらず File.write か Console.write と修飾する(下の twocand.kel):
 
   $ cat > eff9.kel <<'EOF'
   > type Unit = {}
@@ -93,7 +92,7 @@ EffectRow の型エイリアスを行の中に展開する(sample.kel:652):
   > let bad(): Unit = perform op1("x")
   > EOF
   $ diktor --type-check --no-prelude ambig.kel
-  ! ambig.kel:4:19: 型エラー: 操作 op1 は複数のエフェクト(A1, A2)に属します。A1.op1 のように修飾してください
+  ! ambig.kel:4:19: 型エラー: 操作 op1 は複数のエフェクト(A1, A2)に属します。A1.op1、A2.op1 のどれかに修飾してください
   [1]
 
   $ cat > qual.kel <<'EOF'
@@ -105,9 +104,8 @@ EffectRow の型エイリアスを行の中に展開する(sample.kel:652):
   $ diktor --type-check --no-prelude qual.kel
   ok : () => {} @ {A2}
 
-候補が 1 個なら、行を調べずに解決する(LangSpec §13.3)。行を調べるのは候補が
-2 個以上のときだけである。候補が 1 個のときにも行に現れることを求めると、
-注釈のない let の perform のすべてに修飾が必要になってしまう:
+操作名を宣言するエフェクトが 1 個だけ見えるときは、修飾せずに使える(LangSpec §13.3)。
+エフェクト行は調べないので、注釈のない let の perform でも同じである:
 
   $ cat > onecand.kel <<'EOF'
   > type Unit = {}
@@ -117,7 +115,7 @@ EffectRow の型エイリアスを行の中に展開する(sample.kel:652):
   $ diktor --type-check --no-prelude onecand.kel
   f : () => {} @ {A1 extends R1}
 
-候補が 2 個以上で、行にその候補が 1 つも現れないときも、修飾を求める(2 つ以上現れるときは下の ambigrow.kel):
+2 個以上見えるときは、修飾を求める:
 
   $ cat > twocand.kel <<'EOF'
   > type Unit = {}
@@ -126,7 +124,7 @@ EffectRow の型エイリアスを行の中に展開する(sample.kel:652):
   > let f() = perform op1("x")
   > EOF
   $ diktor --type-check --no-prelude twocand.kel
-  ! twocand.kel:4:11: 型エラー: 操作 op1 は複数のエフェクト(A1, A2)に属します。A1.op1 のように修飾してください
+  ! twocand.kel:4:11: 型エラー: 操作 op1 は複数のエフェクト(A1, A2)に属します。A1.op1、A2.op1 のどれかに修飾してください
   [1]
 
 handle の節の修飾(LangSpec §13.4、sample.kel:530-531)。操作節の名前は修飾しても
@@ -397,8 +395,8 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   ! rigidrow.kel:5:3: 型エラー: 行 ς1 は注釈で固定された行変数なので、ラベル C を追加できません(注釈側に C を(必要なら引数つきで)書き足してください)
   [1]
 
-修飾のない操作名は、行の中の位置では選ばない。行に候補が 2 つ現れると、
-ラベルの順序によらず修飾を求める(LangSpec §13.3):
+修飾のない操作名は、エフェクト行では選ばない(LangSpec §13.3)。行に候補が 2 つ現れるときも、
+ラベルの順序によらず修飾を求める:
 
   $ cat > ambigrow.kel <<'KEL'
   > type Unit = {}
@@ -407,7 +405,7 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   > let f(): Unit @ {E1, E2} = perform op("f")
   > KEL
   $ diktor --type-check --no-prelude ambigrow.kel
-  ! ambigrow.kel:4:28: 型エラー: 操作 op は、この位置の行に現れる複数のエフェクト(E1, E2)に属します。E1.op、E2.op のどれかに修飾してください
+  ! ambigrow.kel:4:28: 型エラー: 操作 op は複数のエフェクト(E1, E2)に属します。E1.op、E2.op のどれかに修飾してください
   [1]
   $ cat > ambigrow2.kel <<'KEL'
   > type Unit = {}
@@ -416,10 +414,10 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   > let g(): Unit @ {E2, E1} = perform op("g")
   > KEL
   $ diktor --type-check --no-prelude ambigrow2.kel
-  ! ambigrow2.kel:4:28: 型エラー: 操作 op は、この位置の行に現れる複数のエフェクト(E1, E2)に属します。E1.op、E2.op のどれかに修飾してください
+  ! ambigrow2.kel:4:28: 型エラー: 操作 op は複数のエフェクト(E1, E2)に属します。E1.op、E2.op のどれかに修飾してください
   [1]
 
-候補の一部だけが行に現れるときは、行に現れる候補だけを宣言の順に示す:
+診断は、行に現れるかどうかによらず、見えるエフェクトのうちその操作名を宣言するものを、宣言の順にすべて示す:
 
   $ cat > ambigrow3.kel <<'KEL'
   > type Unit = {}
@@ -429,10 +427,10 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   > let f(): Unit @ {E3, E1} = perform op("f")
   > KEL
   $ diktor --type-check --no-prelude ambigrow3.kel
-  ! ambigrow3.kel:5:28: 型エラー: 操作 op は、この位置の行に現れる複数のエフェクト(E1, E3)に属します。E1.op、E3.op のどれかに修飾してください
+  ! ambigrow3.kel:5:28: 型エラー: 操作 op は複数のエフェクト(E1, E2, E3)に属します。E1.op、E2.op、E3.op のどれかに修飾してください
   [1]
 
-行に現れる候補が 1 つなら、それに解決する。同じエフェクトが 2 回現れても 1 つと数える:
+行に現れる候補が 1 つだけのときも、修飾を求める:
 
   $ cat > onerow.kel <<'KEL'
   > type Unit = {}
@@ -444,8 +442,8 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   > KEL
   $ diktor --type-check --no-prelude onerow.kel
   f : () => {} @ {E1, E1, E2}
-  g : () => {} @ {E1, E1}
-  h : () => {} @ {E2 extends R1}
+  ! onerow.kel:5:28: 型エラー: 操作 op は複数のエフェクト(E1, E2)に属します。E1.op、E2.op のどれかに修飾してください
+  [1]
 
 @ {} の関数は、エフェクトのある位置から呼べる。エフェクト行に部分型の関係はないが、
 最も外側の矢印の @ {} には、使用時に行を開く規則が適用される(LangSpec §13.2):
@@ -459,9 +457,8 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   pure_f : (Int32) => Int32 @ {}
   impure : (Int32) => Int32 @ {Logger}
 
-異なるラベルの順序は、型が一致するかどうかの判定に使わない(LangSpec §3.4)。操作名の解決に
-使わないことは上の ambigrow.kel が、同じラベルどうしの順序を区別することは下の
-doublestack.kel が確かめる。開いた行でも閉じた行でも、順序だけが違う行は単一化できる:
+異なるラベルの順序は、型が一致するかどうかの判定に使わない(LangSpec §3.4)。
+同じラベルどうしの順序を区別することは、下の doublestack.kel が確かめる。開いた行でも閉じた行でも、順序だけが違う行は単一化できる:
 
   $ cat > roworder.kel <<'EOF'
   > type Unit = {}

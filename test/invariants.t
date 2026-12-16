@@ -448,10 +448,11 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   + 実行時エラー: ゼロ除算です
 
 以下は、順序によって受理や結果が変わる組と、どちらの順序も拒否される組(ordrec_dup)である。処理系のいまの振る舞いを記録する。
-修飾しない操作名は、その位置を検査する時点までに行に入ったラベルで解決する(§13.3)。
+2 つ以上のエフェクトが宣言する操作名は、どの位置でも修飾を求める(§13.3)ので、
+修飾しない perform op() を含む組は、どちらの順序も拒否される。修飾した形の組は、このファイルの末尾にある。
 行の決まっていない関数は、最初の使用で行が決まる(§13.2 の制限)。
 
-レコード式のフィールドの順序で、受理が変わる。修飾しない perform op() の解決が、先に検査したフィールドで決まる:
+修飾しない perform op() と、修飾した perform A.op() を並べたレコード式。フィールドの順序によらず拒否する:
 
   $ cat > ordfield_op_a.kel <<'KEL'
   > effect A = { op: () => Unit }
@@ -470,7 +471,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   > }
   > KEL
   $ inv ordfield_op_a.kel ordfield_op_b.kel
-  differ: exit 0 / 1
+  same: exit 1
 
 レコード式のフィールドの順序で、受理が変わる。型変数 T が、先に検査したフィールドの型に決まる:
 
@@ -489,7 +490,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ inv ordfield_tp_a.kel ordfield_tp_b.kel
   differ: exit 0 / 1
 
-レコード式のフィールドの順序で、どちらも受理され、結果が変わる。修飾しない perform op() の指すエフェクトが変わる:
+修飾しない perform op() が、行を共有する 3 つの無名関数の 1 つにある形。フィールドの順序によらず拒否する:
 
   $ cat > ordfield_res_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -512,7 +513,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordfield_res_a.kel ordfield_res_b.kel
-  differ: exit 0 / 0
+  same: exit 1
 
 隣り合う 2 つの文の順序で、受理が変わる。2 つの文は互いを参照しないが、行を注釈していない再帰群の関数 f を共有する:
 
@@ -562,7 +563,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ inv ordstmt_arg_a.kel ordstmt_arg_b.kel
   differ: exit 1 / 0
 
-修飾しない操作名を使う文と、修飾した操作名を使う文の順序。行を注釈していない関数の本体では、先の文が行に入れたラベルで解決が決まる:
+修飾しない操作名を使う文と、修飾した操作名を使う文の順序。行を注釈していない関数の本体でも、順序によらず拒否する:
 
   $ cat > ordstmt_op_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -585,9 +586,9 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordstmt_op_a.kel ordstmt_op_b.kel
-  differ: exit 0 / 1
+  same: exit 1
 
-行を注釈した関数の中でも、無名関数の本体の行は決まっていないので、同じことが起きる:
+行を注釈した関数の中の、無名関数の本体でも同じである:
 
   $ cat > ordstmt_lam_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -616,7 +617,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordstmt_lam_a.kel ordstmt_lam_b.kel
-  differ: exit 0 / 1
+  same: exit 1
 
 同じ操作節の中で、resume の結果を行の違う 2 つの文脈に置く形:
 
@@ -670,9 +671,8 @@ match の節のパターンの変数を、行の違う 2 つの文脈から使�
   $ inv ordstmt_patvar_a.kel ordstmt_patvar_b.kel
   differ: exit 1 / 0
 
-隣り合う 2 つの文の順序で、どちらも受理され、結果が変わる。
-ファイルが、2 つのエフェクトが宣言する操作名 op を、修飾しない perform で使っている。
-入れ替える 2 つの文が引数 q の行を決める順序によって、op の指すエフェクトが変わる:
+入れ替える 2 つの文が、引数 q の行を決める形。
+修飾しない op は、q の行がどの順序で決まっても拒否する:
 
   $ cat > ordstmt_res_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -701,9 +701,9 @@ match の節のパターンの変数を、行の違う 2 つの文脈から使�
   > echoln((l3() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordstmt_res_a.kel ordstmt_res_b.kel
-  differ: exit 0 / 0
+  same: exit 1
 
-修飾しない perform が、入れ替える 2 つの文より後ろの宣言にあっても、2 つの文が決めた型を通じて、指すエフェクトが変わる(§18.2 の条件 4 が除く形):
+修飾しない perform が、入れ替える 2 つの文より後ろの宣言にある形でも、同じく拒否する:
 
   $ cat > ordstmt_res2_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -734,7 +734,7 @@ match の節のパターンの変数を、行の違う 2 つの文脈から使�
   > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordstmt_res2_a.kel ordstmt_res2_b.kel
-  differ: exit 0 / 0
+  same: exit 1
 
 再帰群の束縛の順序で、受理が変わる。型パラメータを持たない群でも起きる。行を注釈していない束縛 g を、行の違う 2 つの束縛が呼ぶ:
 
@@ -753,7 +753,7 @@ match の節のパターンの変数を、行の違う 2 つの文脈から使�
   $ inv ordrec_row_a.kel ordrec_row_b.kel
   differ: exit 0 / 1
 
-再帰群の束縛の順序で、どちらも受理され、結果が変わる。修飾しない perform op() の指すエフェクトが変わる:
+再帰群の 1 つの束縛に、修飾しない perform op() がある形。束縛の順序によらず拒否する:
 
   $ cat > ordrec_res_a.kel <<'KEL'
   > effect A = { op: () => String }
@@ -778,7 +778,7 @@ match の節のパターンの変数を、行の違う 2 つの文脈から使�
   > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
   > KEL
   $ inv ordrec_res_a.kel ordrec_res_b.kel
-  differ: exit 0 / 0
+  same: exit 1
 
 perform を使わない再帰群でも、結果が変わる。§18.2 の再帰群の除外に当たる形で、群の束縛 f が、完全なシグネチャを持たない同じ群の束縛 g を参照する。
 g への参照は、前にある束縛からは単相で、後ろにある束縛からは具体化される(§6.3)ので、g を先に書くと w と v の型がつながらず、v が Int32 に決まる:

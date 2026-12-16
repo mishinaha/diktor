@@ -974,8 +974,8 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   use : () => {} @ {Reg, Console}
   use2 : () => {} @ {Reg2, Console}
 
-操作の型の矢印の行に、修飾しない操作名を宣言するエフェクトが 2 つ現れる
-ときは、その行の中で曖昧なので拒否する:
+修飾しない操作名 write は、File と Console の両方が宣言しているので、無名関数の本体でも
+エフェクト行によらず拒否する:
 
   $ cat > lamambig.kel <<'KEL'
   > effect File = { write: (String) => Unit }
@@ -983,16 +983,13 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   > let use(): Unit @ {Reg} = perform reg(fn() => perform write("x"))
   > KEL
   $ diktor --type-check lamambig.kel
-  ! lamambig.kel:3:47: 型エラー: 操作 write は、この位置の行に現れる複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  ! lamambig.kel:3:47: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
   [1]
 
-修飾しない操作名は、無名関数の本体の行、つまり操作の型の矢印の行 {Console, File}
-の中で解決する。本体が先に Console を起こしていても、write を宣言する
-エフェクトがその行に 2 つあることは変わらないので、拒否する。lamambigq は、perform の
+同じファイルの中では、write を書く位置によらず修飾を求める。lamambigq は、perform の
 引数の本体が先に perform Console.write を書く形である。lamambigqr は、resume の引数の
 本体が先に echoln を呼び出す形である。lamambigqc は、lamambigq と同じ本体を、仮引数の
-型が同じ矢印である関数の呼び出しの実引数に書いた形で、関数呼び出しの実引数でも
-同じように拒否することを示す:
+型が同じ矢印である関数の呼び出しの実引数に書いた形である:
 
   $ cat > lamambigq.kel <<'KEL'
   > effect File = { read: () => String, write: (String) => Unit }
@@ -1000,7 +997,7 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   > let use(): Unit @ {Reg} = perform reg(fn() => { perform Console.write("a"); perform write("b") })
   > KEL
   $ diktor --type-check lamambigq.kel
-  ! lamambigq.kel:3:77: 型エラー: 操作 write は、この位置の行に現れる複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  ! lamambigq.kel:3:77: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
   [1]
   $ cat > lamambigqr.kel <<'KEL'
   > effect File = { read: () => String, write: (String) => Unit }
@@ -1008,7 +1005,7 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   > let use(): Unit = { let f = perform get(); () } handle { case get() => resume(fn() => { echoln("a"); perform write("b") }) }
   > KEL
   $ diktor --type-check lamambigqr.kel
-  ! lamambigqr.kel:3:102: 型エラー: 操作 write は、この位置の行に現れる複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  ! lamambigqr.kel:3:102: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
   [1]
   $ cat > lamambigqc.kel <<'KEL'
   > effect File = { read: () => String, write: (String) => Unit }
@@ -1017,7 +1014,7 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   > KEL
   $ diktor --type-check lamambigqc.kel
   call : (() => {} @ {Console, File}) => {}
-  ! lamambigqc.kel:3:62: 型エラー: 操作 write は、この位置の行に現れる複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  ! lamambigqc.kel:3:62: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
   [1]
 
 操作の型の矢印の行が空なら、無名関数の本体はその空の行を有効なエフェクト行として推論する。
