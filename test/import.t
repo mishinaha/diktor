@@ -774,7 +774,8 @@ import した型クラスと自分のモジュール、import したモジュー
   a06x:
   meth other
 
-コンパニオン型を持つモジュールと、同じ名前の型クラスとエフェクトを合わせて import する形:
+コンパニオン型を持つモジュールと同じ名前の型クラス(a10、a11)、コンパニオン型のないモジュールと同じ名前の型クラスとエフェクト(a15、a16)を合わせて import する形と、
+型クラスとモジュールの値 M.other を import する形(a14):
 
   $ printf 'pub module C {\n  pub newtype C = Cc(Int32)\n  pub let mk(): C = Cc(7)\n  pub let get(c: C): Int32 = c match { case Cc(x) => x }\n}\n' > qn/comp.kel
   $ printf 'pub type class C[A] { val tag: (A) => String }\ntype instance C[Int32] { let tag(x) = "tag" }\n' > qn/compc.kel

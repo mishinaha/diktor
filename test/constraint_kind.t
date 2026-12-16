@@ -167,9 +167,10 @@ let rec の再帰群、ブロックの中の束縛、extern:
   ! k21many.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
   exit: 1
 
-型パラメータが束縛の型やメソッドの型に現れないとき、そのカインドは Type になる。
-`Type` でないカインドを取る型クラスの制約なら、カインドの不一致を報告する(absent1、absent2)。
-Type の型クラスの制約なら、曖昧性のエラーのままである(k35ambiguous):
+`[_]` を付けずに書いた型パラメータが、束縛の型やメソッドの型に現れず、本体の注釈でもカインドが決まらないとき、そのカインドは Type になる。
+カインドが型クラスのパラメータと食い違えば、カインドの不一致を報告する(absent1、absent2)。
+一致すれば、曖昧性のエラーのままである(k35ambiguous と、`[_]` を付けた absent3、absent4)。
+本体の注釈でカインドが決まるときは、そのカインドで比べる(absent5):
 
   $ cat > absent1.kel <<'KEL'
   > type class Functor[F[_]] { val map[A, B]: (F[A], (A) => B) => F[B] }
@@ -192,9 +193,39 @@ Type の型クラスの制約なら、曖昧性のエラーのままである(k3
   $ diktor k35ambiguous.kel; echo "exit: $?"
   ! k35ambiguous.kel:1:5: 型エラー: 曖昧な制約: 型パラメータ E の制約 Show を束縛の型から決められません(束縛の型に現れない型パラメータに制約が付いています)
   exit: 1
+  $ cat > absent3.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > type class P[A] { val pp[B[_]: Fu]: (A) => String }
+  > KEL
+  $ diktor absent3.kel; echo "exit: $?"
+  ! absent3.kel:2:1: 型エラー: 曖昧な制約: メソッド pp の型パラメータ B の制約 Fu をメソッドの型から決められません(メソッドの型に現れない型パラメータに制約が付いています)
+  exit: 1
+  $ cat > absent4.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > let f[F[_]: Fu](x: Int32): Int32 = x
+  > KEL
+  $ diktor absent4.kel; echo "exit: $?"
+  ! absent4.kel:2:5: 型エラー: 曖昧な制約: 型パラメータ F の制約 Fu を束縛の型から決められません(束縛の型に現れない型パラメータに制約が付いています)
+  exit: 1
+  $ cat > absent5.kel <<'KEL'
+  > let f[E: Show](): Int32 = { let g: () => Int32 @ E = fn() => 1; 1 }
+  > KEL
+  $ diktor absent5.kel; echo "exit: $?"
+  ! absent5.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  exit: 1
 
-完全なシグネチャを持つ束縛を、宣言の検査より先に使う形では、使う位置の型エラーが先に出る。
-前方参照(k20forward、fwdvar、fwdeff)と、再帰群の中の自己参照(k09recfull)がそれに当たる:
+完全なシグネチャを持つ束縛を、宣言の検査より先に使う形では、使う位置の型エラーが先に出ることがある。
+前方参照(k20forward、fwdvar、fwdeff)と、再帰群の中の自己参照(k09recfull)がその例である。
+使う位置の型変数が決まらないまま一般化されるときは、使う位置ではエラーにならず、宣言の位置で報告する(fwdgen):
+
+  $ cat > fwdgen.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > let k(v) = g(v)
+  > let g[A: Fu](x: A): Int32 @ {} = 1
+  > KEL
+  $ diktor fwdgen.kel; echo "exit: $?"
+  ! fwdgen.kel:3:5: 型エラー: 型パラメータ A に Fu 制約を付けられません(クラス Fu は [_] Type のクラスですが、A のカインドは Type です)
+  exit: 1
 
   $ cat > k20forward.kel <<'KEL'
   > let m() = f({a = 1, b = 2})
