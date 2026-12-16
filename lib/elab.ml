@@ -2536,7 +2536,7 @@ and elab_exp' env level eff node e =
    行の単一化がそれを兼ねる。
 
    行に入るラベルは、操作名ではなくエフェクト名である。
-   `perform write(...)` で行に入るのは `write` ではなく `File` である。
+   `perform File.write(...)` で行に入るのは、`write` ではなく `File` である。
    ハンドラが受け取る単位がエフェクトだからである。
 
    木に書き込む解決結果は、完全名 `Effect.op` の oid である。
