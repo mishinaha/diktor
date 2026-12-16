@@ -550,6 +550,9 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
    行の中から最初の `label` を探して先頭へ移し、`(フィールド型, 残り)` を返す。
    行の末尾が、まだ束縛されていない行変数(単一化変数)だったときは、
    その行変数を `TRowExtend (label, 新しい型変数, 新しい行変数)` に束縛して行を拡張する。
+   行変数に型クラスの制約が付いていれば、`bind`(§8.5)と同じく、拡張した行へ制約を渡す。
+   行をパラメータに取るクラスはないので、`add_class` が必ず型エラーにする。
+   制約を捨てると、型検査がここで受理し、証拠を作る段階(§8.11)で内部エラーになる。
    この関数には注意点が 2 つある。
 
    ### 注意点 1:挿入する型変数のレベル
@@ -610,10 +613,13 @@ let rec rewrite_row row label =
       (* カインドは構造の比較でなく same_kind で調べる。[R] のような arity 0 の
          型パラメータは new_kind_var() を受け取り、行の位置で使われると
          KVar{→KRow} になるので、KRow との構造の比較では行変数と判定できない *)
-      | Unbound { vlevel; vkind; _ } when same_kind vkind KRow ->
+      | Unbound { vlevel; vkind; vcls; _ } when same_kind vkind KRow ->
           let f2 = new_var vlevel in
           let rest2 = new_row_var vlevel in
-          set_tv v (Link (TRowExtend (label, f2, rest2)));
+          let ext = TRowExtend (label, f2, rest2) in
+          (* 変数に付いた制約は、Link を張る前に、拡張した行へ渡す *)
+          List.iter (fun c -> add_class ext c) vcls;
+          set_tv v (Link ext);
           (f2, rest2)
       | Rigid { vkind; _ } when same_kind vkind KRow ->
           (* 注釈で固定された行にはラベルを追加できない。高階のエフェクト

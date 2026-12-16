@@ -2041,6 +2041,28 @@ let check_tparam_constraints ~rigids dps =
         i.vcls)
     rigids
 
+(* 型パラメータ name に付けた制約のクラス c が、name のカインド kind を取ることを検査する。
+   kind は既定化した後のカインドなので、same_kind は比較だけを行う。
+   行変数に付けた型クラスの制約(LangSpec §12.1)も、この検査でエラーになる。
+   クラスパラメータのカインドは Row にならないからである(§11.33)。
+   who は、診断で name の前に置く語である *)
+let check_constraint_kind ~who name c kind =
+  match Decls.find_class c with
+  | Some ci when not (same_kind ci.Decls.ci_param_kind kind) ->
+      type_error
+        (who ^ " " ^ name ^ " に " ^ display_of c ^ " 制約を付けられません(クラス " ^ display_of c ^ " は "
+       ^ show_kind ci.Decls.ci_param_kind ^ " のクラスですが、" ^ name ^ " のカインドは " ^ show_kind kind ^ " です)")
+  | _ -> ()
+
+(* 束縛の型パラメータの制約のカインドを検査する。release_rigids の直後に呼ぶ。
+   カインドは本体の中の注釈で決まることがあるので、本体の推論より前には検査できない(§11.27) *)
+let check_tparam_kinds rigids =
+  List.iter
+    (fun (name, _, r) ->
+      let i = Unify.var_info_of r in
+      List.iter (fun c -> check_constraint_kind ~who:"型パラメータ" name c i.vkind) i.vcls)
+    rigids
+
 (* 型の中に、予約述語以外の制約が付いた単一化変数があれば真を返す。
    式文を一般化するかどうかの判定に使う(§11.40)。
    予約述語の付いた変数は、既定化で Int32 か Float64 に決まり、
@@ -3739,7 +3761,16 @@ and make_rigids ?kinds level tparams =
 
    カインドの既定化もここで行う。
    `[E]` と書かれただけでどこにも使われなかった型パラメータは、カインドが `KVar` のまま残る。
-   `release_rigids` は、それを `KStar` に決める。 *)
+   `release_rigids` は、それを `KStar` に決める。
+
+   型パラメータに付けた制約のカインドは、この直後に `check_tparam_kinds` が検査する。
+   クラスのパラメータのカインドと型パラメータのカインドが違えば、宣言の位置の型エラーにする(LangSpec §12.1)。
+   検査をここまで遅らせるのは、本体の中の注釈ではじめてカインドが決まる型パラメータがあるからである。
+   `signature_of_binding`(§11.39)も `release_rigids` を呼ぶが、そこでは検査しない。
+   その関数は型エラーを捨てて `None` を返すので、検査を置くと、
+   診断が出ないまま前方参照のシグネチャだけが消える。
+   完全なシグネチャへの前方参照と、再帰群の中の自己参照は、この検査より先に型スキームを使うので、
+   使う位置の型エラーが先に出ることがある。 *)
 
 and release_rigids rigids =
   List.iter
@@ -3981,6 +4012,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
         reclose_opened_tail lvl fn_ty;
         Unify.lower_levels ~since:mark level fn_ty);
       release_rigids rigids;
+      check_tparam_kinds rigids;
       finish_binding_dicts node ~gen ~rigids hmark fn_ty;
       add_local env x fn_ty
   | T.PWildcard ->
@@ -3992,6 +4024,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
         reclose_opened_tail lvl fn_ty;
         Unify.lower_levels ~since:mark level fn_ty);
       release_rigids rigids;
+      check_tparam_kinds rigids;
       finish_binding_dicts node ~gen ~rigids hmark fn_ty;
       env
   | _ ->
@@ -4010,6 +4043,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
       Exhaust.queue [ (b.T.lb_name, false) ] fn_ty;
       List.iter warn (Exhaust.drain ~level:level ~tys:[ fn_ty ] ~gen:false ());
       release_rigids rigids;
+      check_tparam_kinds rigids;
       finish_binding_dicts node ~gen:false ~rigids hmark fn_ty;
       env'
 
@@ -4532,12 +4566,14 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
            List.partition (fun (_, _, r) -> List.exists (fun (_, other) -> other != pre && mentions r other) names) rigids
          in
          release_rigids own;
+         check_tparam_kinds own;
          group_rigids := shared @ !group_rigids
        with Type_error_at (loc, msg) when clash msg -> (
          match group_note ~at_pre:false bnode with Some note -> raise (Type_error_at (loc, msg ^ note)) | None -> raise (Type_error_at (loc, msg)))))
     bs
     (List.combine (List.combine names sigs) tps);
   release_rigids !group_rigids;
+  List.iter2 (fun (bn : T.let_binding) rigids -> at_node bn (fun () -> check_tparam_kinds rigids)) bs tps;
   List.iter
     (fun (params, param_tys) ->
       List.iter2 (fun p t -> if not (irrefutable_pat p) then Exhaust.queue [ (p, false) ] t) params param_tys)
@@ -5101,6 +5137,7 @@ let binding_name (b : T.let_binding') = match snd b.T.lb_name with T.PVar x -> S
    メソッドの型パラメータに書いた制約のクラス名の検証だけは、ここでは行わず、
    パス 1b の後に行う(§11.39)。
    クラスどうしの宣言順に依存させないためである。
+   制約のカインドの検査も、クラス表がそろった後でなければできないので、同じときに行う。
 
    `Integral` と `Fractional` はユーザが宣言できない。
    どちらも、数値リテラルの型を絞る予約述語の名前である(§11.2)。
@@ -5285,6 +5322,7 @@ let register_class env (c : T.class_decl') =
                   let i = Unify.var_info_of r in
                   List.iter
                     (fun c ->
+                      check_constraint_kind ~who:("メソッド " ^ v.T.cv_name ^ " の型パラメータ") name c i.vkind;
                       if (not (Unify.is_predicate c)) && not (List.mem (i.vid, c) dks) then
                         type_error
                           ("曖昧な制約: メソッド " ^ v.T.cv_name ^ " の型パラメータ " ^ name ^ " の制約 " ^ display_of c
@@ -5444,6 +5482,8 @@ let instance_head (i : T.instance_decl') =
    前提は、`class_names_of` で(引数位置, クラス)の組にする。
    `class_names_of` が未知のクラスと予約述語を拒否するので、
    束縛子に書いた制約にも同じ検査が適用される(`test/premise.t` の pr8 / pr9)。
+   前提のクラスのカインドは、対象の型の引数のカインドと比べる。
+   違えば、その前提を満たす型はないので、型エラーにする。
    第8章 §8.4 の `TCon` の分岐は、インスタンス表に登録したこの前提を使う。
 
    メソッド名は 2 つの方向で検査する。
@@ -5500,6 +5540,15 @@ let register_instance (i : T.instance_decl') =
   let premises =
     List.concat (List.mapi (fun i tp -> List.map (fun c -> (i, c)) (class_names_of tp)) i.T.ins_tparams)
   in
+  (* 前提のクラスのカインドを、束縛子が対応する引数位置のカインドと照合する。
+     型構成子のカインドは、1b の後処理で既定化されている *)
+  let rec arg_kinds k = match kind_repr k with KArrow (a, r) -> a :: arg_kinds r | _ -> [] in
+  let con_args = arg_kinds (Decls.con_kind con holes) in
+  List.iter
+    (fun (n, c) ->
+      let tp = List.nth i.T.ins_tparams n in
+      check_constraint_kind ~who:"インスタンスの型パラメータ" tp.tp_name c (List.nth con_args n))
+    premises;
   let methods =
     List.concat_map
       (fun ((_, d) : T.decl) ->
@@ -6657,6 +6706,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           let ty = TArrow (TRecord (closed_item_row param_tys), ret_ty, fn_eff) in
           Unify.generalize 0 ty;
           release_rigids rigids;
+          check_tparam_kinds rigids;
           (* 制約を付けた型パラメータは、束縛の型に現れなければならない。
              extern の実装は辞書を使わないので、
              評価器は、この束縛が受け取った辞書を捨てて実装を返す(第14章) *)
