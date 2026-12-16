@@ -756,3 +756,63 @@ let rec の群と extern の宣言も、それぞれの pub の有無で決ま�
   _ : Int32 = 1
   M.a : Int32 = 2
   ! <stdin>:5:1: 型エラー: M.a は module M の外からは参照できません(pub を付けてください)
+
+型クラスのメソッドでも、組み込みの操作と同じ修飾名は作れない。
+受理すると、組み込みの Ref.get が診断なしに使えなくなる。
+import されるファイルに書いても、その宣言の位置で拒否する:
+
+  $ cat > viscls1.kel <<'KEL'
+  > type class Ref[A] { val get: (A) => String }
+  > KEL
+  $ diktor viscls1.kel; echo "exit: $?"
+  ! viscls1.kel:1:1: 型エラー: 型クラス Ref の get は組み込みの Ref.get と同名です(組み込みの名前は宣言できません)
+  exit: 1
+  $ printf 'pub type class Ref[A] { val get: (A) => String }\n' > viscls2lib.kel
+  $ printf 'from "./viscls2lib" import Ref\necholn("x")\n' > viscls2.kel
+  $ diktor viscls2.kel; echo "exit: $?"
+  ! viscls2lib.kel:1:1: 型エラー: 型クラス Ref の get は組み込みの Ref.get と同名です(組み込みの名前は宣言できません)
+  exit: 1
+
+--prelude で差し替えたプレリュードがモジュール PM を宣言しているときは、
+その値と同じ修飾名のメソッドを持つ型クラスも、起点(vispm1)とライブラリ(vispmlib)のどちらに書いても拒否する。
+メソッドの名前が違えば受理する(vispm3):
+
+  $ printf 'extern "prim" let __show_int32(x: Int32): String\neffect Console = { write: (String) => {} }\nlet echoln(s: String): {} @ Console = perform write(s + "\\n")\nmodule PM { pub let x(n: Int32): String = "prelude"; let hid(n: Int32): String = "hid" }\n' > vispmpre.kel
+  $ printf 'type class PM[A] { val x: (A) => String }\ntype instance PM[Int32] { let x(n) = "user" }\necholn(PM.x(1))\n' > vispm1.kel
+  $ printf 'pub type class PM[A] { val x: (A) => String }\ntype instance PM[Int32] { let x(n) = "user" }\npub let go(): String = PM.x(1)\n' > vispmlib.kel
+  $ printf 'from "./vispmlib" import { PM, go }\necholn(go() + PM.x(1))\n' > vispm2.kel
+  $ printf 'type class PM[A] { val hid: (A) => String }\n' > vispm4.kel
+  $ printf 'type class PM[A] { val y: (A) => String }\ntype instance PM[Int32] { let y(n) = "user" }\necholn(PM.x(1) + " " + PM.y(1))\n' > vispm3.kel
+  $ for n in 1 2 4 3; do diktor --prelude vispmpre.kel vispm$n.kel; echo "exit: $?"; done
+  ! vispm1.kel:1:1: 型エラー: module PM の x は型クラス PM のメソッド x と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! vispmlib.kel:1:1: 型エラー: module PM の x は型クラス PM のメソッド x と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! vispm4.kel:1:1: 型エラー: module PM の hid は型クラス PM のメソッド hid と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  prelude user
+  exit: 0
+
+差し替えたプレリュードのモジュールの値と、利用者の同じ名前のモジュールの値は検査せず、利用者の値を指す。
+自分で宣言した形(vispm5)でも import した形(vispm6)でも同じである:
+
+  $ printf 'module PM { pub let x(n: Int32): String = "user" }\necholn(PM.x(1))\n' > vispm5.kel
+  $ printf 'pub module PM { pub let x(n: Int32): String = "user" \n pub let y: Int32 = 1 }\n' > vispmlib2.kel
+  $ printf 'from "./vispmlib2" import PM\necholn(PM.x(1))\n' > vispm6.kel
+  $ for n in 5 6; do diktor --prelude vispmpre.kel vispm$n.kel; echo "exit: $?"; done
+  user
+  exit: 0
+  user
+  exit: 0
+
+起点のファイルを複数渡したときも、モジュールの値と型クラスのメソッドの衝突を見つける。
+2 つのファイルの順序にはよらない:
+
+  $ printf 'module VC { pub let test(x: Int32): String = "module" }\n' > viscat1.kel
+  $ printf 'type class VC[A] { val test: (A) => String }\n' > viscat2.kel
+  $ diktor viscat1.kel viscat2.kel; echo "exit: $?"
+  ! viscat1.kel:1:13: 型エラー: module VC の test は型クラス VC のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  $ diktor viscat2.kel viscat1.kel; echo "exit: $?"
+  ! viscat1.kel:1:13: 型エラー: module VC の test は型クラス VC のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1

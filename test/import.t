@@ -729,3 +729,198 @@ import した型クラスのメソッドの名前は値の名前として扱う�
   $ (cd mth && diktor m3.kel)
   own
   method
+
+== 同じ名前の型クラスとモジュールの修飾名(§15.4)
+
+型クラス M とモジュール M は種類の違う名前なので、別々のファイルから import しても両方を参照できる。
+M.test は型クラスのメソッドを、M.other はモジュールの値を指し、import の順序によらない。
+型とコンストラクタの修飾名(M.T、M.Mk)は、モジュールだけを指す。
+modo.kel の公開していない test は、メソッドの test と衝突しない:
+
+  $ mkdir -p qn
+  $ printf 'pub type class M[A] { val test: (A) => String }\ntype instance M[Int32] { let test(x) = "class" }\n' > qn/cls.kel
+  $ printf 'pub module M {\n  pub let test(x: Int32): String = "module"\n  pub let other(x: Int32): String = "other"\n}\n' > qn/mod.kel
+  $ printf 'pub module M {\n  pub let other(x: Int32): String = "other"\n  pub newtype T = Mk(Int32)\n  pub type Al = Int32\n  let test(x: Int32): String = "hidden"\n  newtype H = Hx(Int32)\n}\n' > qn/modo.kel
+  $ printf 'pub type class M[A] { val test: (A) => String }\ntype instance M[Int32] { let test(x) = "class" }\npub module M { pub let other(x: Int32): String = "other" }\n' > qn/both.kel
+  $ printf 'from "./cls" import M\nfrom "./modo" import M\necholn(M.test(1) + " " + M.other(1) + " " + test(1))\nlet t: M.T = M.Mk(3)\nlet n: M.Al = t match { case M.Mk(x) => x }\necholn(show(n))\n' > qn/a01.kel
+  $ printf 'from "./modo" import M\nfrom "./cls" import M\necholn(M.test(1) + " " + M.other(1) + " " + test(1))\nlet t: M.T = M.Mk(3)\nlet n: M.Al = t match { case M.Mk(x) => x }\necholn(show(n))\n' > qn/a02.kel
+  $ printf 'from "./both" import M\necholn(M.other(1) + " " + M.test(1))\n' > qn/a03.kel
+  $ (cd qn && for f in a01 a02 a03; do echo "$f:"; diktor $f.kel; done)
+  a01:
+  class other class
+  3
+  a02:
+  class other class
+  3
+  a03:
+  other class
+
+import した型クラスと自分のモジュール、import したモジュールと自分の型クラスでも同じである。
+起点でないファイル(a05mid、a06mid)に書いても変わらない:
+
+  $ printf 'from "./cls" import M\nmodule M {\n  let own(x: Int32): String = "own"\n  pub newtype T = Mk(Int32)\n  pub let z(): String = M.own(1) + M.test(1)\n}\nlet t: M.T = M.Mk(4)\necholn(M.z() + " " + M.test(1) + " " + (t match { case M.Mk(x) => show(x) }))\n' > qn/a04.kel
+  $ printf 'from "./cls" import M\npub module M {\n  let own(x: Int32): String = "own"\n  pub newtype T = Mk(Int32)\n  pub let z(): String = M.own(1) + M.test(1)\n}\npub let t: M.T = M.Mk(4)\n' > qn/a05mid.kel
+  $ printf 'from "./a05mid" import { M, t }\nfrom "./cls" import M\nlet u: M.T = t\necholn(M.z() + " " + M.test(1) + " " + (u match { case M.Mk(x) => show(x) }))\n' > qn/a05.kel
+  $ printf 'from "./modo" import M\ntype class M[A] { val meth: (A) => String }\ntype instance M[Int32] { let meth(x) = "meth" }\nlet t: M.T = M.Mk(5)\necholn(M.meth(1) + " " + M.other(1) + " " + (t match { case M.Mk(x) => show(x) }))\n' > qn/a06.kel
+  $ printf 'from "./modo" import M\npub type class M[A] { val meth: (A) => String }\ntype instance M[Int32] { let meth(x) = "meth" }\npub let s(): String = M.meth(1) + " " + M.other(1)\n' > qn/a06mid.kel
+  $ printf 'from "./a06mid" import s\necholn(s())\n' > qn/a06x.kel
+  $ (cd qn && for f in a04 a05 a06 a06x; do echo "$f:"; diktor $f.kel; done)
+  a04:
+  ownclass class 4
+  a05:
+  ownclass class 4
+  a06:
+  meth other 5
+  a06x:
+  meth other
+
+コンパニオン型を持つモジュールと、同じ名前の型クラスとエフェクトを合わせて import する形:
+
+  $ printf 'pub module C {\n  pub newtype C = Cc(Int32)\n  pub let mk(): C = Cc(7)\n  pub let get(c: C): Int32 = c match { case Cc(x) => x }\n}\n' > qn/comp.kel
+  $ printf 'pub type class C[A] { val tag: (A) => String }\ntype instance C[Int32] { let tag(x) = "tag" }\n' > qn/compc.kel
+  $ printf 'from "./comp" import C\nfrom "./compc" import C\nlet a: C = C.mk()\nlet b: C.C = C.Cc(3)\nlet s[A: C](x: A): String = C.tag(x)\necholn(show(C.get(a) + C.get(b)) + " " + C.tag(1) + " " + s(1))\n' > qn/a10.kel
+  $ printf 'from "./compc" import C\nfrom "./comp" import C\nlet a: C = C.mk()\nlet b: C.C = C.Cc(3)\nlet s[A: C](x: A): String = C.tag(x)\necholn(show(C.get(a) + C.get(b)) + " " + C.tag(1) + " " + s(1))\n' > qn/a11.kel
+  $ printf 'pub effect M = { ask: () => Int32 }\n' > qn/eff.kel
+  $ printf 'from "./eff" import M\nfrom "./modo" import M\nfrom "./cls" import M\nlet r: Int32 = perform M.ask() handle { case M.ask() => resume(5) }\necholn(show(r) + " " + M.other(1) + " " + M.test(1))\n' > qn/a15.kel
+  $ printf 'from "./cls" import M\nfrom "./modo" import M\nfrom "./eff" import M\nlet r: Int32 = perform M.ask() handle { case M.ask() => resume(5) }\necholn(show(r) + " " + M.other(1) + " " + M.test(1))\n' > qn/a16.kel
+  $ printf 'from "./cls" import M\nfrom "./modo" import M.other\necholn(M.test(1) + " " + other(1))\n' > qn/a14.kel
+  $ (cd qn && for f in a10 a11 a15 a16 a14; do echo "$f:"; diktor $f.kel; done)
+  a10:
+  10 tag tag
+  a11:
+  10 tag tag
+  a15:
+  5 other class
+  a16:
+  5 other class
+  a14:
+  class other
+
+モジュールの値と型クラスのメソッドが同じ名前を持つときは、その名前を使わなくてもエラーになる。
+import どうしなら import エラー(r01、r02)、自分の宣言が関わるなら型エラーである。
+自分のモジュールでは、pub のない値(r04)、let rec(r05)、extern(r06)も数える。
+r08 では、import されるファイルの中で衝突する:
+
+  $ printf 'from "./cls" import M\nfrom "./mod" import M\necholn(M.test(1))\n' > qn/r01.kel
+  $ printf 'from "./mod" import M\nfrom "./cls" import M\necholn(M.test(1))\n' > qn/r02.kel
+  $ printf 'from "./cls" import M\nmodule M { pub let test(x: Int32): String = "own" }\necholn(M.test(1))\n' > qn/r03.kel
+  $ printf 'from "./cls" import M\nmodule M { let test(x: Int32): String = "own" }\necholn(M.test(1))\n' > qn/r04.kel
+  $ printf 'from "./cls" import M\nmodule M { let rec test(x: Int32): String = test(x) }\n' > qn/r05.kel
+  $ printf 'from "./cls" import M\nmodule M { extern "C" let test(x: Float64): Float64 @ Blocking }\n' > qn/r06.kel
+  $ printf 'from "./mod" import M\ntype class M[A] { val test: (A) => String }\n' > qn/r07.kel
+  $ printf 'from "./cls" import M\npub module M { let test(x: Int32): String = "own"\n  pub let z(): String = M.test(1) }\n' > qn/r08mid.kel
+  $ printf 'from "./r08mid" import M\necholn(M.z())\n' > qn/r08.kel
+  $ (cd qn && for f in r01 r02 r03 r04 r05 r06 r07 r08; do diktor $f.kel; echo "exit: $?"; done)
+  ! r01.kel:2:21: import エラー: M.test は ./cls からも import しています(別の宣言です)
+  exit: 1
+  ! r02.kel:2:21: import エラー: M.test は ./mod からも import しています(別の宣言です)
+  exit: 1
+  ! r03.kel:2:12: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! r04.kel:2:12: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! r05.kel:2:12: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! r06.kel:2:12: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! r07.kel:2:1: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+  ! r08mid.kel:2:16: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  exit: 1
+
+1 個のモジュールが同じ名前の値を 2 回以上宣言する形は、衝突に数えない:
+
+  $ printf 'pub module M { pub let a: Int32 = 1; pub let a: Int32 = 2 }\npub module M { pub let a: Int32 = 3 }\n' > qn/two.kel
+  $ printf 'from "./two" import M\nfrom "./two" import { M, M.a }\necholn(show(M.a) + " " + show(a))\n' > qn/a09.kel
+  $ (cd qn && for f in a09; do echo "$f:"; diktor $f.kel; done)
+  a09:
+  3 3
+
+== ファイルの外から見えない型(§15.4)
+
+公開の型クラス M を import しても、同じファイルの pub のないモジュール M の型、エイリアス、行のエイリアスは、M.T の形で参照できない:
+
+  $ printf 'pub type class M[A] { val test: (A) => String }\nmodule M {\n  pub newtype Secret = Mk(Int32)\n  pub type Al = Int32\n  pub type Row: EffectRow = {Console}\n  pub newtype M = MM(Int32)\n  pub let mk(): Secret = Mk(1)\n}\npub let get(): M.Secret = M.mk()\n' > qn/priv.kel
+  $ printf 'from "./priv" import M\nlet f(x: M.Secret): Int32 = 1\n' > qn/r09a.kel
+  $ printf 'from "./priv" import M\nlet f(x: M.Al): Int32 = 1\n' > qn/r09b.kel
+  $ printf 'from "./priv" import M\nlet f(x: M.M): Int32 = 1\n' > qn/r09c.kel
+  $ printf 'from "./priv" import M\nlet f(): Int32 @ {M.Row} = 1\n' > qn/r09d.kel
+  $ printf 'from "./priv" import M\nlet f(): Int32 @ M.Row = 1\n' > qn/r09e.kel
+  $ printf 'from "./priv" import M\ntype class Z[A] { val z: (A) => Int32 }\ntype instance Z[M.Secret] { let z(x) = 1 }\n' > qn/r09f.kel
+  $ printf 'from "./priv" import M\npub type S = M.Secret\n' > qn/r09g.kel
+  $ printf 'from "./priv" import M\necholn(show(M.mk()))\n' > qn/k3.kel
+  $ (cd qn && for f in r09a r09b r09c r09d r09e r09f r09g k3; do diktor $f.kel; echo "exit: $?"; done)
+  ! r09a.kel:2:10: 型エラー: 未知の型: M.Secret
+  exit: 1
+  ! r09b.kel:2:10: 型エラー: 未知の型: M.Al
+  exit: 1
+  ! r09c.kel:2:10: 型エラー: 未知の型: M.M
+  exit: 1
+  ! r09d.kel:2:18: 型エラー: 未知のエフェクト: M.Row
+  exit: 1
+  ! r09e.kel:2:18: 型エラー: 未知の型: M.Row
+  exit: 1
+  ! r09f.kel:3:1: 型エラー: 未知の型構成子: M.Secret
+  exit: 1
+  ! r09g.kel:2:14: 型エラー: 未知の型: M.Secret
+  exit: 1
+  ! k3.kel:2:13: 型エラー: 未束縛の変数: M.mk
+  exit: 1
+
+pub を付けないブロックの型も、公開していない型も、同じく未知の型になる(r10a、r10b、r11)。
+公開のブロックに公開のエイリアスを置けば参照できる。
+a13 の M.a は、import した側では pub を付けたブロックの値、ファイルの中では最後に書いた値を指す:
+
+  $ printf 'module M { pub newtype T = Mk(Int32); pub type Al = Int32; pub let a: Int32 = 9 }\npub module M {\n  pub let a: Int32 = 1\n  pub let mk(): T = Mk(1)\n  pub let un(t: T): Int32 = t match { case Mk(x) => x }\n  pub type U = T\n  newtype H = Hx(Int32)\n}\nmodule M { pub let a: Int32 = 2 }\npub let r(): Int32 = M.a\n' > qn/blk.kel
+  $ printf 'from "./blk" import M\nlet f(x: M.T): Int32 = 1\n' > qn/r10a.kel
+  $ printf 'from "./blk" import M\nlet f(x: M.Al): Int32 = 1\n' > qn/r10b.kel
+  $ printf 'from "./blk" import M\nlet f(x: M.H): Int32 = 1\n' > qn/r11.kel
+  $ printf 'from "./blk" import M.T\n' > qn/k4.kel
+  $ printf 'from "./blk" import { M, r }\nlet t: M.U = M.mk()\necholn(show(M.un(t)) + " " + show(M.a) + " " + show(r()))\n' > qn/a13.kel
+  $ (cd qn && for f in r10a r10b r11 k4 a13; do diktor $f.kel; echo "exit: $?"; done)
+  ! r10a.kel:2:10: 型エラー: 未知の型: M.T
+  exit: 1
+  ! r10b.kel:2:10: 型エラー: 未知の型: M.Al
+  exit: 1
+  ! r11.kel:2:10: 型エラー: 未知の型: M.H
+  exit: 1
+  ! k4.kel:1:21: import エラー: ./blk に M.T という公開の宣言はありません
+  exit: 1
+  1 1 2
+  exit: 0
+
+自分のモジュールが同じ名前の型を宣言していれば、M.T は自分の型を指す。
+import 元の見えない型と取り違えないので、r12 は型が一致せず、v1 と use1 の演算は自分のエイリアスの幅になる:
+
+  $ printf 'from "./priv" import { M, get }\nmodule M { pub newtype Secret = Own(Int32) }\nlet f(x: M.Secret): Int32 = 1\necholn(show(f(M.Own(1))))\n' > qn/a17.kel
+  $ printf 'from "./priv" import { M, get }\nmodule M { pub newtype Secret = Own(Int32) }\nlet f(x: M.Secret): Int32 = 1\necholn(show(f(get())))\n' > qn/r12.kel
+  $ printf 'pub type class M[A] { val test: (A) => String }\nmodule M { pub type Al = Int32 }\n' > qn/v1lib.kel
+  $ printf 'from "./v1lib" import M\nmodule M { pub type Al = Int64 }\nlet x: M.Al = 2147483647\necholn(show(x + 1))\n' > qn/v1.kel
+  $ printf 'pub type class M[A] { val m: (A) => String }\ntype instance M[Int32] { let m(x) = show(x) }\nmodule M { pub type Num = Int64 }\n' > qn/lib1.kel
+  $ printf 'from "./lib1" import M\nmodule M { pub type Num = Int32 }\nlet a: M.Num = 2147483647\necholn(show(a + 1))\n' > qn/use1.kel
+  $ (cd qn && for f in a17 r12 v1 use1; do diktor $f.kel; echo "exit: $?"; done)
+  1
+  exit: 0
+  ! r12.kel:4:15: 型エラー: 型が一致しません: M.Secret(priv.kel) と M.Secret(r12.kel)
+  exit: 1
+  2147483648
+  exit: 0
+  -2147483648
+  exit: 0
+
+== 標準環境と同じ名前のモジュール(§15.3)
+
+Array、Show、Ref という名前のモジュールに、標準環境にない名前を足して import すると、足した名前と標準環境の名前の両方を使える。
+型クラスの名前が Array でも同じである:
+
+  $ printf 'pub module Array { pub let second(a: Array[Int32]): Int32 = Array.get(a, 1) }\npub module Show { pub let extra(x: Int32): String = "extra" + Show.show(x) }\npub module Ref { pub let extra(x: Int32): String = "rextra" }\n' > qn/std1.kel
+  $ printf 'from "./std1" import { Array, Show, Ref }\nlet arr: Array[Int32] = run h { MutableArray.freeze(MutableArray.new(3, 7)) }\necholn(show(Array.second(arr)) + " " + show(Array.length(arr)) + " " + show(Array.get(arr, 0)))\necholn(Show.extra(1) + " " + Show.show(2))\nlet f(): Int32 = run h { let r = Ref.new(1); Ref.get(r) }\necholn(Ref.extra(1) + " " + show(f()))\n' > qn/a07.kel
+  $ printf 'pub type class Array[A] { val peek: (A) => String }\npub newtype P = P(Int32)\ntype instance Array[P] { let peek(x) = "peek" }\n' > qn/std2.kel
+  $ printf 'from "./std2" import { Array, P }\nlet arr: Array[Int32] = run h { MutableArray.freeze(MutableArray.new(3, 7)) }\necholn(show(Array.length(arr)) + " " + Array.peek(P(1)))\n' > qn/a08.kel
+  $ (cd qn && for f in a07 a08; do echo "$f:"; diktor $f.kel; done)
+  a07:
+  7 3 7
+  extra1 2
+  rextra 1
+  a08:
+  3 peek

@@ -392,3 +392,26 @@ module が後ろで宣言する値と同じ名前のトップレベルの値が�
   [x]
   M.show : (Int32) => String @ {} = <fn>
   _ : String = "<3>"
+
+モジュールの値と型クラスのメソッドが同じ修飾名を持つことは、別々の入力で宣言しても拒否する。
+名前が違えば、同じ名前の型クラスとモジュールの両方を使える。
+標準環境の Array に足した名前も、Ref.get と同じ名前のメソッドの拒否も、ファイルの場合と同じである:
+
+  $ diktor --repl <<'EOF2'
+  > module M { pub let test(x: Int32): String = "module" }
+  > type class M[A] { val test: (A) => String }
+  > M.test(1)
+  > type class M[A] { val meth: (A) => String }
+  > type instance M[Int32] { let meth(x) = "meth" }
+  > M.meth(1) + M.test(1)
+  > module Array { pub let extra(x: Int32): Int32 = x }
+  > Array.extra(1)
+  > type class Ref[A] { val get: (A) => String }
+  > EOF2
+  M.test : (Int32) => String @ {} = <fn>
+  ! <stdin>:2:1: 型エラー: module M の test は型クラス M のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
+  _ : String = "module"
+  _ : String = "methmodule"
+  Array.extra : (Int32) => Int32 @ {} = <fn>
+  _ : Int32 = 1
+  ! <stdin>:9:1: 型エラー: 型クラス Ref の get は組み込みの Ref.get と同名です(組み込みの名前は宣言できません)
