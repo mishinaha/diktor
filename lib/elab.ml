@@ -2190,8 +2190,11 @@ and elab_exp' env level eff node e =
              名前の形で検査を免除する必要はない。
              名前の形で免除すると、同名のクラスを 1 行宣言するだけで、
              pub でない任意の値を外から呼べてしまう *)
-          Decls.check_value_visible (intern name);
-          (match SMap.find_opt name env.tops with Some g -> Tree.set_resolved node (Tree.RVar g) | None -> ());
+          (match SMap.find_opt name env.tops with
+           | Some g ->
+               (match g with Tree.GDecl (decl, _) -> Decls.check_value_visible (intern name) decl | _ -> ());
+               Tree.set_resolved node (Tree.RVar g)
+           | None -> ());
           (* 制約ごとに証拠の穴を作って木に書く。
              再帰群の pre への参照は、再帰群の終わりに証拠を作り直す(§11.29) *)
           let t, hs = Unify.instantiate_ev ~loc:(Tree.loc_of node) level sch in
@@ -6799,7 +6802,7 @@ let type_check_decls ?(prelude = []) decls =
      module 内の値の名前は、トップレベルの値の名前と同じでもよい。
      名前を解決するのは elab だけで、評価器は木に書いた参照先を使うので、
      型検査と評価器が別々の宣言を指すことはない。
-   - `pub`：可視性の表(第6章の `value_visibility` / `con_visibility`)に記録する。
+   - `pub`：可視性の表(第6章の `decl_visibility` / `con_visibility`)に記録する。
      検査は名前を使う箇所(§11.3 / §11.11 / §11.8)で行い、可視性の境界は module だけである。
      コンストラクタは、所属する newtype の `pub` に従う。
    - `instance`：そのままトップレベルに出す。
@@ -6993,8 +6996,10 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
                 Hashtbl.replace Decls.decl_module (Tree.oid_of (data, d')) sname;
                 (data, d')
               in
-              let vis x pub =
-                Hashtbl.replace Decls.value_visibility (intern (sname ^ "." ^ x)) { Decls.vis_module = sname; vis_pub = pub }
+              let vis decl x pub =
+                let v = { Decls.vis_module = sname; vis_pub = pub } in
+                Hashtbl.replace Decls.decl_visibility decl v;
+                Hashtbl.replace Decls.value_visibility (intern (sname ^ "." ^ x)) v
               in
               match bd with
               | T.DNewtype n ->
@@ -7003,11 +7008,11 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
               | T.DType t ->
                   let qual = claim_con t.T.ta_name t.T.ta_pub in
                   [ record_module (bdata, T.DType { t with T.ta_name = qual }) ]
-              | T.DLet ((bd2, b) as _bnode2) -> (
+              | T.DLet ((bd2, b) as bn) -> (
                   match snd b.T.lb_name with
                   | T.PVar x ->
                       claim_val x;
-                      vis x b.T.lb_pub;
+                      vis (Tree.oid_of bn) x b.T.lb_pub;
                       [ record_module (bdata, T.DLet (bd2, { b with T.lb_name = (fst b.T.lb_name, T.PVar (sname ^ "." ^ x)) })) ]
                   | _ -> type_error ("module 内の let はパターン束縛にできません: module " ^ mname))
               | T.DLetRec bs ->
@@ -7016,11 +7021,11 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
                       ( bdata,
                         T.DLetRec
                           (List.map
-                             (fun ((bd2, b) : T.let_binding) ->
+                             (fun ((bd2, b) as bn : T.let_binding) ->
                                match snd b.T.lb_name with
                                | T.PVar x ->
                                    claim_val x;
-                                   vis x b.T.lb_pub;
+                                   vis (Tree.oid_of bn) x b.T.lb_pub;
                                    ((bd2, { b with T.lb_name = (fst b.T.lb_name, T.PVar (sname ^ "." ^ x)) }) : T.let_binding)
                                | _ -> type_error "module 内の let rec はパターン束縛にできません")
                              bs) );
@@ -7028,7 +7033,7 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
               | T.DInstance _ -> [ record_module (bdata, bd) ]
               | T.DExtern ex ->
                   claim_val ex.T.ex_name;
-                  vis ex.T.ex_name ex.T.ex_pub;
+                  vis (Tree.oid_of (bdata, bd)) ex.T.ex_name ex.T.ex_pub;
                   [ record_module (bdata, T.DExtern { ex with T.ex_name = sname ^ "." ^ ex.T.ex_name }) ]
               | T.DModule _ -> noimpl "module の入れ子(M10)"
               | T.DEffect _ -> noimpl ("module 内の effect 宣言(M10): module " ^ mname)

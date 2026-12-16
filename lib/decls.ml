@@ -415,8 +415,12 @@ let check_std_type_twin kind name =
    後から宣言したものを黙って優先する名前解決は、§6.7 の `op_index` と同じ理由で採用しない。
 
    可視性は、別名表とは別の表に記録する。
-   `value_visibility` / `con_visibility` は、修飾名から、
+   `decl_visibility` は値の宣言ノードから、`con_visibility` は型の修飾名から、
    宣言した module と pub の有無を引く表である。
+   値の可視性を名前でなく宣言ごとに持つのは、
+   1 個の module に、pub の有無の違う同じ名前の値を宣言できるからである。
+   名前で引くと、後ろの宣言の pub の有無が、前の宣言を指す参照にも適用されてしまう。
+   `value_visibility` は修飾名から最後の宣言の可視性を引く表で、診断の候補を選ぶためだけに使う。
    可視性の検査は module の境界でだけ行う。
    Diktor は複数のファイルを 1 つのプログラムに連結するので、ファイルの境界は調べない。
    コンストラクタの可視性は、所属する newtype の pub に従う。
@@ -584,6 +588,9 @@ type visibility = { vis_module : string; vis_pub : bool }
 
 let value_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
 
+(* 値の宣言ノードの oid(Tree.GDecl が持つもの)→ その宣言の可視性 *)
+let decl_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
+
 let con_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
 
 (* 宣言ノードの oid(Tree.oid_of で取り出す)→ その宣言が属する module。
@@ -610,8 +617,9 @@ let check_con_visible oid =
       type_error ("型 " ^ Type.display_of oid ^ " は module " ^ Type.display v.vis_module ^ " の外からは参照できません(pub を付けてください)")
   | _ -> ()
 
-let check_value_visible oid =
-  match Hashtbl.find_opt value_visibility oid with
+(* 参照 oid が解決した宣言 decl を、現在の module から参照できることを検査する *)
+let check_value_visible oid decl =
+  match Hashtbl.find_opt decl_visibility decl with
   | Some v when not (visible_here v) ->
       type_error (Type.display_of oid ^ " は module " ^ Type.display v.vis_module ^ " の外からは参照できません(pub を付けてください)")
   | _ -> ()
@@ -1435,6 +1443,7 @@ let reset () =
   Hashtbl.reset module_val_synonyms;
   Hashtbl.reset con_hints;
   Hashtbl.reset value_visibility;
+  Hashtbl.reset decl_visibility;
   Hashtbl.reset con_visibility;
   Hashtbl.reset decl_module;
   Hashtbl.reset unit_paths;
@@ -1487,6 +1496,7 @@ let snapshot () =
       snapshot_tbl con_hints;
       snapshot_tbl val_synonyms;
       snapshot_tbl value_visibility;
+      snapshot_tbl decl_visibility;
       snapshot_tbl con_visibility;
       snapshot_tbl decl_module;
       snapshot_tbl unit_paths;
