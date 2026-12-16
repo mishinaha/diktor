@@ -145,3 +145,27 @@
   g : ((Boolean, #A)) => (Boolean, #A)
   _ : {}
   exit: 0
+
+コンストラクタパターンで省略したフィールドも、`_` で受け取るものとして扱う:
+
+  $ cat > named.kel <<'KEL'
+  > newtype P[A] = MkP(x: A, y: Boolean)
+  > let f(p) = p match { case MkP(x = #A, y = true) => 1 case MkP(y = false) => 2 }
+  > KEL
+  $ chk named
+  f : (P[#A | R1]) => Int32
+  ⚠ match が非網羅的です。たとえば MkP(_, true) が漏れています
+  exit: 0
+
+同じ行が 2 つの位置に現れるときは、1 つの位置で閉じる条件が成り立てば閉じる。
+組の 2 番目の位置と、リストの先頭の要素の位置には `_` の節があるが、同じ行なので閉じる:
+
+  $ cat > share.kel <<'KEL'
+  > let f(x) = (x, x) match { case (#A, _) => 1 case (#B, _) => 2 }
+  > let g(l) = l match { case Nil => 0 case Cons(#A, Nil) => 1 case Cons(_, Cons(#B, _)) => 2 }
+  > KEL
+  $ chk share
+  f : (#A | #B) => Int32
+  g : (List[#A | #B]) => Int32
+  ⚠ match が非網羅的です。たとえば Cons(#B(_), Nil) が漏れています
+  exit: 0
