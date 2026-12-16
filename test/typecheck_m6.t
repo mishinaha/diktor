@@ -155,7 +155,7 @@ write の 2 つを宣言している):
   > type Unit = {}
   > effect File = { read: () => String, write: (String) => Unit }
   > effect Sink = { write: (String) => Unit, flush: () => Unit }
-  > let prog(): Unit @ Sink = { perform write("a"); perform flush() }
+  > let prog(): Unit @ Sink = { perform Sink.write("a"); perform flush() }
   > let h(): Unit = prog() handle {
   >   case write(s) => resume(())
   >   case Sink.flush() => resume(())

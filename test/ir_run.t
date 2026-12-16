@@ -318,7 +318,7 @@ runtime の印の付いた操作を持つエフェクトは、handle できな�
   $ printf 'pub effect Console = { write: (String) => {} }\n' > pconsole.kel
   $ cat > hw.kel <<'EOF'
   > effect W = { write: (String) => Int32 }
-  > let g(): Int32 = perform write("a") handle { case write(s) => resume(1) }
+  > let g(): Int32 = perform W.write("a") handle { case write(s) => resume(1) }
   > EOF
   $ diktor --prelude pconsole.kel --emit-ir hw.kir hw.kel && diktor --run-ir hw.kir; echo "exit: $?"
   exit: 0

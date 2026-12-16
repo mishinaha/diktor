@@ -77,7 +77,7 @@ File のつもりで case write(s) だけを書いた handle は Console に決�
   ! filewrite.kel:3:3: 型エラー: ハンドラが操作を網羅していません: File の read が漏れています
   [1]
 
-perform は禁止しない。sample.kel:662 がトップレベルに perform write を書いていて、
+perform は禁止しない。sample.kel:662 がトップレベルに perform Console.write を書いていて、
 プレリュードの echo と echoln も同じ操作を起こす:
 
   $ printf 'perform write("direct\\n")\n' > pw.kel

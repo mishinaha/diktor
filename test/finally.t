@@ -209,7 +209,7 @@ Finally は、finally_ を呼んだ式の行に残らない。finally_ の型と
   exit: 1
   $ cat > fin16b.kel <<'KEL'
   > effect Mine = { finally_mark: () => Unit }
-  > let f(): Unit @ Mine = perform finally_mark()
+  > let f(): Unit @ Mine = perform Mine.finally_mark()
   > let r = f() handle { case finally_mark() => resume() }
   > KEL
   $ diktor --type-check fin16b.kel; echo "exit: $?"

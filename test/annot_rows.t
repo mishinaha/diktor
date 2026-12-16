@@ -921,15 +921,15 @@ resume の引数も、操作の返り値の型が関数型なら行の末尾を�
   use : () => {} @ {Console}
 
 perform の引数に直接書いた無名関数の本体は、操作の型の矢印の行を有効なエフェクト行として
-推論する。reg の引数の型は () => Unit @ File なので、外側の行に Console が
-あっても、本体の修飾しない write は File.write に解決される。内側のハンドラがこの操作を
-受け取って x を出力する:
+推論する。reg の引数の型は () => Unit @ File なので、本体は File.write を起こせる。
+内側のハンドラがこの操作を受け取って x を出力する。
+本体の行が、本体を調べる前に決まっていることは、末尾の lamrowtup などで確かめる:
 
   $ cat > lamperform.kel <<'KEL'
   > effect File = { write: (String) => Unit }
   > effect Reg = { reg: (() => Unit @ File) => Unit }
   > let main(): Unit @ Console = {
-  >   perform reg(fn() => perform write("x"))
+  >   perform reg(fn() => perform File.write("x"))
   > } handle {
   >   case reg(f) => {
   >     { f() } handle { case write(s) => { echoln(s); resume() } }
@@ -945,8 +945,7 @@ perform の引数に直接書いた無名関数の本体は、操作の型の矢
   x
 
 resume の引数に直接書いた無名関数の本体も、操作の返り値の型の矢印の行を有効なエフェクト行
-として推論する。use の行には File と Console があるが、本体の write は
-File.write に解決される:
+として推論する:
 
   $ cat > lamresume.kel <<'KEL'
   > effect File = { write: (String) => Unit }
@@ -955,7 +954,7 @@ File.write に解決される:
   >   let g = perform get()
   >   g()
   > } handle {
-  >   case get() => resume(fn() => perform write("x"))
+  >   case get() => resume(fn() => perform File.write("x"))
   > }
   > KEL
   $ diktor --type-check lamresume.kel
@@ -968,8 +967,8 @@ File.write に解決される:
   > effect File = { write: (String) => Unit }
   > effect Reg = { reg: ((() => Unit @ File, Int32)) => Unit }
   > effect Reg2 = { reg2: (() => () => Unit @ File) => Unit }
-  > let use(): Unit @ {Reg, Console} = perform reg((fn() => perform write("x"), 1i32))
-  > let use2(): Unit @ {Reg2, Console} = perform reg2(fn() => fn() => perform write("x"))
+  > let use(): Unit @ {Reg, Console} = perform reg((fn() => perform File.write("x"), 1i32))
+  > let use2(): Unit @ {Reg2, Console} = perform reg2(fn() => fn() => perform File.write("x"))
   > KEL
   $ diktor --type-check lamnest.kel
   use : () => {} @ {Reg, Console}
