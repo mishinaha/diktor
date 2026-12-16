@@ -307,17 +307,20 @@ let absent_numeric = [ "Int8"; "Int16"; "UInt8"; "UInt16"; "UInt32"; "UInt64"; "
    同じ module の中で後ろに宣言される値を、修飾なしで参照したときにそうなる。
    このときは修飾名を案内しないメッセージにする。
    scoped が None で、スコープの外に同じ名前の候補があるときだけ、修飾名を案内する *)
-let unbound_value name scoped =
+let unbound_value env name scoped =
   match scoped with
   | Some _ -> type_error ("未束縛の変数: " ^ name)
   | None -> (
       (* 候補に挙げるのは pub の名前だけである。
-         pub でない名前を案内すると、そのとおりに書いても可視性のエラーになる *)
-      let pub_only qs =
-        List.filter
-          (fun q -> match Hashtbl.find_opt Decls.value_visibility q with Some v -> v.Decls.vis_pub | None -> true)
-          qs
+         pub でない名前を案内すると、そのとおりに書いても可視性のエラーになる。
+         修飾名がこの位置の環境にあれば、それが指す宣言の可視性で決める。
+         なければ、修飾名から引く表で決める *)
+      let visibility q =
+        match SMap.find_opt (name_of q) env.tops with
+        | Some (Tree.GDecl (decl, _)) -> Hashtbl.find_opt Decls.decl_visibility decl
+        | _ -> Hashtbl.find_opt Decls.value_visibility q
       in
+      let pub_only = List.filter (fun q -> match visibility q with Some v -> v.Decls.vis_pub | None -> true) in
       match pub_only (Decls.val_synonym_candidates (intern name)) with
       | [] -> type_error ("未束縛の変数: " ^ name)
       | qs ->
@@ -2229,8 +2232,8 @@ and elab_exp' env level eff node e =
               | LongId comps when comps <> [] && String.length (List.nth comps (List.length comps - 1)) > 0 ->
                   let last = List.nth comps (List.length comps - 1) in
                   if last.[0] >= 'A' && last.[0] <= 'Z' then elab_construct env level node li []
-                  else unbound_value (show_long_id li) scoped
-              | _ -> unbound_value (show_long_id li) scoped)))
+                  else unbound_value env (show_long_id li) scoped
+              | _ -> unbound_value env (show_long_id li) scoped)))
   | T.Hole -> new_var level
   | T.Lambda { l_params; l_body } ->
       let param_tys = List.map (fun _ -> new_var level) l_params in
