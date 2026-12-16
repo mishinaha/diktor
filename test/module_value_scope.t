@@ -374,6 +374,53 @@ module の中の再帰群は、これまでどおり群の束縛を指す:
   true false
   exit: 0
 
+module が前に宣言した extern も、module が前に宣言した値である。
+後ろに同じ名前の完全なシグネチャの値があっても、その間の参照は extern を指し、
+同じ名前のトップレベルの値や標準環境のメソッドとは紛れない:
+
+  $ cat > mvs18.kel <<'KEL'
+  > let sqrt(a: Float64): Float64 @ Blocking = 1.0
+  > module M {
+  >   pub extern "C" let sqrt(a: Float64): Float64 @ Blocking
+  >   pub let u(): Float64 @ Blocking = sqrt(16.0)
+  >   pub let sqrt(a: Float64): Float64 @ Blocking = 9.0
+  >   pub let v(): Float64 @ Blocking = sqrt(16.0)
+  > }
+  > echoln(show(M.u()) + " " + show(M.v()) + " " + show(M.sqrt(16.0)))
+  > KEL
+  $ diktor mvs18.kel; echo "exit: $?"
+  4.0 9.0 9.0
+  exit: 0
+  $ diktor --via-ir mvs18.kel; echo "exit: $?"
+  4.0 9.0 9.0
+  exit: 0
+  $ cat > mvs19.kel <<'KEL'
+  > module M {
+  >   pub extern "C" let show(a: Float64): Float64 @ Blocking
+  >   pub let u(): Float64 @ Blocking = show(1.0)
+  >   pub let show(a: Float64): Float64 @ Blocking = 9.0
+  > }
+  > KEL
+  $ diktor --type-check mvs19.kel; echo "exit: $?"
+  M.show : (Float64) => Float64 @ {Blocking}
+  M.u : () => Float64 @ {Blocking}
+  M.show : (Float64) => Float64 @ {Blocking}
+  exit: 0
+
+extern より前の参照は、後ろの完全なシグネチャの値を指す:
+
+  $ cat > mvs20.kel <<'KEL'
+  > module M {
+  >   pub let u(): Float64 @ Blocking = sqrt(16.0)
+  >   pub extern "C" let sqrt(a: Float64): Float64 @ Blocking
+  >   pub let sqrt(a: Float64): Float64 @ Blocking = 9.0
+  > }
+  > echoln(show(M.u()))
+  > KEL
+  $ diktor mvs20.kel; echo "exit: $?"
+  9.0
+  exit: 0
+
 型検査だけを行うときと、KIR を経由する実行でも、同じ結果になる:
 
   $ diktor --type-check mvs4.kel; echo "exit: $?"
