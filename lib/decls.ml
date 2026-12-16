@@ -458,8 +458,17 @@ let check_std_type_twin kind name =
    `unit_synonyms`(型の名前空間)、`unit_ctors`(コンストラクタ)、`unit_classes`(クラス)は、
    (単位, 接頭辞のない名前)から内部名を引く。
    型とコンストラクタは同じ名前を持てるので、表を分ける。
-   `unit_qualifiers` は、修飾名 `M.x` の先頭にある module 名かクラス名を、
-   内部名に置き換えるための表である。
+   `unit_synonyms` は、module の型の修飾名 `M.T` も引く。
+   項目を持つのは、その単位の module の型と、import した module の公開の型だけである。
+   `unit_modules` は、修飾名 `M.x` の先頭にある module 名から内部名を引く表である。
+   クラスと module は同じ名前を持てるので、クラスの名前はこの表に入れず、`unit_classes` から引く。
+   値の修飾名 `M.x` は、module `M` の値、クラス `M` のメソッド、接頭辞のない名前の順に、
+   値の環境にあるものを探す(`resolve_value`)。
+   接頭辞のない名前は、標準環境の値か、起点の宣言である。
+   同じ修飾名を持つ宣言が 2 個以上あればエラーにするので、探す順は結果に影響しない。
+   その検査は、平坦化(§11.42)と import の処理(§11.45)が行う。
+   ただし、`--prelude` で差し替えたプレリュードの module と、ユーザの同名の module の値どうしは検査しない。
+   その 2 つが同じ名前を持つときは、ユーザの module の値が先に見つかる。
    `resolve_con` は、module スコープの別名、単位の別名、グローバルな別名の順に引く。
    `op_candidates` は、`op_index` の候補を、現在の単位から見えるエフェクトに絞る。
    現在の単位は、`with_decl_scope` が、宣言した単位の記録(`decl_unit`)から設定する。
@@ -491,8 +500,8 @@ let unit_ctors : (unit_id * oid, oid) Hashtbl.t = Hashtbl.create 16
 
 let unit_classes : (unit_id * oid, oid) Hashtbl.t = Hashtbl.create 16
 
-(* 修飾名の先頭の要素。(単位, module 名かクラス名) → 内部名 *)
-let unit_qualifiers : (unit_id * string, string) Hashtbl.t = Hashtbl.create 16
+(* 修飾名の先頭の要素。(単位, module 名) → 内部名 *)
+let unit_modules : (unit_id * string, string) Hashtbl.t = Hashtbl.create 16
 
 let marks_unit u = u > root_unit
 
@@ -514,16 +523,21 @@ let resolve_ctor c = resolve_in unit_ctors c
 
 let resolve_class c = resolve_in unit_classes c
 
-(* 修飾名 M.x の先頭の要素を、現在の単位での内部名に置き換える *)
-let qualify name =
-  if String.length name > 0 && name.[0] = '%' then name
-  else
-    match String.index_opt name '.' with
-    | Some i -> (
-        match Hashtbl.find_opt unit_qualifiers (!current_unit, String.sub name 0 i) with
-        | Some h -> h ^ String.sub name i (String.length name - i)
-        | None -> name)
-    | None -> name
+(* 値の修飾名 M.x を、現在の単位での内部名に置き換える。
+   module M の値、クラス M のメソッド、接頭辞のない名前の順に、`bound` が真を返すものを探す。
+   どれも真を返さなければ、name をそのまま返す。
+   修飾のない名前も、そのまま返す *)
+let resolve_value ~(bound : string -> bool) name =
+  match String.index_opt name '.' with
+  | None -> name
+  | Some i ->
+      let head = String.sub name 0 i and rest = String.sub name i (String.length name - i) in
+      let in_module = Option.map (fun h -> h ^ rest) (Hashtbl.find_opt unit_modules (!current_unit, head)) in
+      let in_class =
+        Option.map (fun c -> Type.name_of c ^ rest) (Hashtbl.find_opt unit_classes (!current_unit, Type.intern head))
+      in
+      let candidates = List.filter_map Fun.id [ in_module; in_class ] in
+      Option.value ~default:name (List.find_opt bound candidates)
 
 (* 現在の単位から見える宣言なら真を返す。
    接頭辞のない名前は標準環境か起点のもので、どの単位からも見える。
@@ -554,11 +568,9 @@ let module_val_synonyms : (string * oid, oid) Hashtbl.t = Hashtbl.create 16
 let resolve_con_global_only c = match Hashtbl.find_opt con_synonyms c with Some [ c' ] -> c' | _ -> c
 
 let resolve_con_global c =
-  let c = Type.intern (qualify (Type.name_of c)) in
   match Hashtbl.find_opt unit_synonyms (!current_unit, c) with Some q -> q | None -> resolve_con_global_only c
 
 let resolve_con c =
-  let c = Type.intern (qualify (Type.name_of c)) in
   match !current_module with
   | Some m -> ( match Hashtbl.find_opt module_con_synonyms (m, c) with Some q -> q | None -> resolve_con_global c)
   | None -> resolve_con_global c
@@ -637,7 +649,7 @@ let check_ctor_visible ctor owner =
    `Q.C` と書けるのは、`Q` が、コンストラクタ `C` を持つ newtype を宣言した module の名前のときだけである。
    所有する型が module の宣言であることと、その module の内部名は、可視性の表から分かる。
    トップレベルの型と標準環境の型は可視性の表に項目を持たないので、それらのコンストラクタは修飾できない。
-   修飾子は、`qualify` と同じく、現在の単位の修飾子の表で内部名に置き換えてから比較する。
+   修飾子は、現在の単位の module の表で内部名に置き換えてから比較する。
    型の名前、クラスの名前、エフェクトの名前は module の内部名と一致しないので、拒否される。
    module は入れ子にできないので、成分が 3 つ以上の名前はつねに拒否する。
    この検査は可視性の検査の後に呼ぶ。
@@ -650,7 +662,7 @@ let check_ctor_qualifier comps owner =
         match rev_quals with
         | [ q ] -> (
             match Hashtbl.find_opt con_visibility owner with
-            | Some v -> Option.value ~default:q (Hashtbl.find_opt unit_qualifiers (!current_unit, q)) = v.vis_module
+            | Some v -> Option.value ~default:q (Hashtbl.find_opt unit_modules (!current_unit, q)) = v.vis_module
             | None -> false)
         | _ -> false
       in
@@ -1177,7 +1189,7 @@ let intern = Type.intern
    ここで決まる 11 個の操作名は、そのまま値環境での名前になる。
    内訳は、`Ref` の `new` / `get` / `set`、`Array` の `length` / `get` / `each`、
    `MutableArray` の `new` / `length` / `get` / `set` / `freeze` である。
-   第11章の module の平坦化は、ユーザの `module` 宣言がこれと同じ修飾名を作ることを拒否する(§11.42)。
+   第11章の module の平坦化は、ユーザの `module` 宣言と型クラス宣言がこれと同じ修飾名を作ることを拒否する(§11.42)。
    組み込みの操作をここに追加すると、保護される名前も同時に 1 つ増える。 *)
 
 let builtin_ops : (string * Type.ty) list ref = ref []
@@ -1452,7 +1464,7 @@ let reset () =
   Hashtbl.reset unit_synonyms;
   Hashtbl.reset unit_ctors;
   Hashtbl.reset unit_classes;
-  Hashtbl.reset unit_qualifiers;
+  Hashtbl.reset unit_modules;
   current_module := None;
   current_unit := root_unit;
   in_prelude := false;
@@ -1505,7 +1517,7 @@ let snapshot () =
       snapshot_tbl unit_synonyms;
       snapshot_tbl unit_ctors;
       snapshot_tbl unit_classes;
-      snapshot_tbl unit_qualifiers;
+      snapshot_tbl unit_modules;
       snapshot_tbl aliases;
       snapshot_tbl datas;
       snapshot_tbl ctor_owner;
