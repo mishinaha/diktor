@@ -59,7 +59,7 @@
    | `is_value` | 式が構文上の値かどうかを判定する(値制限) |
    | `elab_exp` / `elab_exp'` | 式の型を推論し、木に型を書き込む |
    | `elab_check` | 簡易な検査モード。無名関数とレコード拡張(呼び出しの引数リストを含む)にだけ期待型を渡す |
-   | `resolve_perform` | 操作名から(エフェクト, 操作, 型スキーム)を引く。修飾なしの名前は、行に現れる候補が 1 つのときだけ解決する |
+   | `resolve_perform` | 操作名から(エフェクト, 操作, 型スキーム)を引く。修飾なしの名前は、それを宣言する見えるエフェクトが 1 つのときだけ解決する |
    | `at_node` | 位置なしの型エラーに、最も内側のノードの span を付ける |
    | `check_resume_static` | resume が第二級であることを構文上で検査する |
    | `elab_handle` | handle の節を分類し、対象エフェクトを決めて型を付ける |
@@ -2286,34 +2286,25 @@ and elab_exp' env level eff node e =
    2. 先に `TArrow (pvar, tr, eff)` と単一化して、関数型を分解する
    3. 引数を、その `pvar` を期待型として検査する(§11.19)
 
-   この順序が必要になるのは、引数が無名関数で、その本体が `perform` を含むときである。
-   修飾なしの操作名は、その時点でエフェクト行に現れているラベルを使って解決する(§11.20)。
-   引数を先に推論すると、無名関数の行はまだ何も決まっていない新しい行変数で、
-   ラベルが 1 つも現れない。
-   そのため、操作名を解決できない。
+   この順序が必要になるのは、引数が無名関数のときである。
+   引数を先に推論すると、無名関数の本体の行はまだ何も決まっていない新しい行変数で、
+   本体を調べ終わってから仮引数の型と単一化することになる。
+   先に関数型を分解して期待型を渡せば、本体の行が、本体を調べる前に仮引数の型の矢印の行に決まる。
 
-   その例が、sample.kel:604 の `with_file` を使う次の関数である。
+   行が先に決まると、違いが 2 つ出る。
+   1 つは、エラーの位置である。
+   その行で起こせないエフェクトを本体が起こせば、引数の全体ではなく、起こした位置で報告できる。
+   もう 1 つは、本体の値が関数型のときの行の開き方である。
+   次の例では、`mk()` の型の行は閉じていて、`takes` は末尾の開いた行を要求する。
 
    ```
-   let save[E](path: String, s: String): Unit @ {Blocking extends E} = {
-     with _ = with_file(path)
-     perform write(s)
-   }
+   let takes[E](f: () => (() => Unit @ {Console extends E}) @ {}): Unit = ()
+   let mk(): () => Unit @ {} = fn() => ()
+   takes(fn() => mk())
    ```
 
-   `with` は呼び出しの末尾に継続を加える糖衣構文(第3章)なので、
-   これは `with_file(path, fn() => perform write(s))` に脱糖される。
-   `with _ =` と書いたので、継続は引数を取らない(第3章 §3.8)。
-   `with_file` の宣言は `body: () => A @ {File, Blocking extends E}` なので、
-   関数型を先に分解して期待型を渡せば、
-   無名関数の行が `{File, Blocking extends E}` に決まった状態で、
-   無名関数の本体を推論できる。
-   `write` を解決するときに、行に `File` が現れていて `Console` は現れていないので、
-   `File.write` に決まる。
-   順序を入れ替えると、無名関数の行はまだ新しい行変数で、候補が 1 つも現れない。
-   そのため、`write` が複数のエフェクト(Console と File)に属するというエラーになる。
-   関数型を先に分解して引数を期待型で検査するのは、多相のためではなく、
-   操作名の解決に必要な行を先に決めるためである。
+   期待型があれば、`mk()` は関数型を要求する位置にあるので、閉じた行を開いてから単一化する(§11.26)。
+   先に推論すると、閉じた行のまま無名関数の型に入り、後の単一化が失敗する。
 
    単一化の前に、呼び出し先の行が閉じていれば、
    行の末尾を新しい行変数に替えて開く(使用時に行を開く規則。§11.26)。
@@ -2554,7 +2545,7 @@ and elab_exp' env level eff node e =
 
    引数を検査モードで検査するのは、関数呼び出しの引数(§11.12)と同じ扱いにするためである。
    引数に直接書いた無名関数の本体は、操作の型に書いた行で推論されるので、
-   その中の修飾しない操作名は、その行に現れているエフェクトで解決できる。
+   その行で起こせないエフェクトは、本体の中の位置で報告される。
    `mk()` のような名前の参照でない式は、操作の型の対応する部分が関数型なら、
    閉じた行を開いてから単一化する。
 
@@ -2593,7 +2584,7 @@ and elab_exp' env level eff node e =
    操作の型は `elab_type` が展開済みなので、`is_never` は返り値の型の型構成子を調べるだけでよい。 *)
 
   | T.Perform (li, arg) ->
-      let eff_name, op, scheme = resolve_perform eff li in
+      let eff_name, op, scheme = resolve_perform li in
       Tree.set_resolved node (Tree.ROp (intern (name_of eff_name ^ "." ^ name_of op)));
       let args_row, op_ret =
         match repr (Unify.instantiate level scheme) with
@@ -2949,46 +2940,28 @@ and elab_check ?row_note env level eff ((_, e) as node : T.exp) expected =
    同じ操作名を持つので、操作名がプログラム全体で一意だとは仮定できない。
 
    修飾された操作名は、宣言表を直接引いて解決する。
-   修飾されていない操作名は、次の 2 段階の規則で解決する。
+   修飾されていない操作名は、その操作名を宣言するエフェクトが、現在の単位から 1 つだけ見えるときに、
+   そのエフェクトの操作に解決する。
+   2 つ以上見えるときは、エフェクト行によらず、修飾を求めるエラーにする。
 
-   1. 操作名を宣言しているエフェクトが 1 つなら、行に現れているかどうかを問わず、それに解決する。
-      候補が 1 つなら推測の余地がない。
-      型注釈のない `let` の行は新しい行変数なので、その中の perform の行には候補が 1 つも現れない。
-      1 段階目でも候補が行に現れることを求めると、
-      そうした perform はすべて修飾しなければならなくなる。
-   2. 候補が 2 つ以上のときは、現在の `eff` 行に現れる候補を数え、
-      それが 1 つだけならそれに解決する。
-      同じエフェクトが行に 2 回以上現れても、候補としては 1 つと数える。
-      行の中のラベルの位置は使わない。
-
-   `test/typecheck_m6.t` の onecand / twocand が、この 2 段階の振る舞いを確かめる。
-   先に宣言された候補を選ぶ、という規則は採らない。
-   その規則では解決が宣言の順序に依存し、プログラムを書いた人の意図と違う操作に解決することがある。
-
-   2 段階目で行の中の位置を使わないのは、ラベルの順序だけが違う行が同じ型だからである(第8章 §8.6)。
-   位置で選ぶと、同じ型の行なのに同じ `perform op` が別の操作に解決され、
-   型の等価性と操作の意味が食い違う。
-   行に候補が 2 つ以上現れる位置では、`File.write` のように修飾して書く。
-   sample.kel:620-625 の `copy` は、2 つ目の `perform` の行に `File` も `Console` も現れているので、
-   `File.write` と修飾してある。
-   行に現れる候補が 1 つのときに解決する形は `test/typecheck_m6.t` の onerow.kel が、
-   2 つ現れて修飾を求める形は同じファイルの ambigrow.kel が確かめる。
-
-   行に現れる候補の集合は、本体の推論がその perform に達した時点のものである。
+   エフェクト行は見ない。
    型注釈のない関数の行には、本体の推論が操作に出会った順にラベルが加わる。
-   そのため、同じ本体でも文の順序によって、候補が行に現れるかどうかが変わることがある。
-   それでも、型検査での解決と、実行時にどのハンドラが操作を受け取るかは食い違わない。
+   行に現れる候補で選ぶと、文の順序を変えたり、import を 1 つ増やしたりするだけで、
+   同じ `perform op()` が別のエフェクトの操作を指すことがある。
+   宣言だけで決めれば、指す先は推論の順序にも注釈の有無にもよらない
+   (`test/invariants.t` の ordstmt_res、`test/typecheck_m6.t` の onerow)。
+
+   先に宣言された候補を選ぶ、という規則も採らない。
+   プログラムを書いた人の意図と違う操作に、診断なしに解決することがあるからである。
+   診断には、候補を宣言の順に並べ、修飾した形をすべて示す。
+
    perform は解決済みの完全な名前の oid を持つので、`E2` のハンドラが `E1.op` を受け取ることはない。
    `E1.op` は `E2` のハンドラを通り過ぎて、`E1` のハンドラに届く(`test/eval.t` の leftmostrun.kel)。
 
-   2 段階目で行に候補が 1 つも現れないときは、推測せず、`File.write` のように修飾するよう案内する。
-   2 つ以上現れるときは、行に現れる候補を宣言の順に並べ、修飾した形をすべて示す。
-   候補は宣言の順に並べるので、どちらの診断も行の中のラベルの順序によらない。
-
-   行の中のラベルの順序は、操作名の解決にも型の等価性にも使わない。
+   行の中のラベルの順序は、型の等価性にも使わない。
    順序だけが違う行どうしは単一化できる(`test/typecheck_m6.t` の roworder)。 *)
 
-and resolve_perform eff li =
+and resolve_perform li =
   match li with
   | LongId [ ename; op ] -> (
       let e = Decls.resolve_unit (intern ename) in
@@ -3003,23 +2976,14 @@ and resolve_perform eff li =
       match Decls.op_candidates opo with
       | [] -> type_error ("未知の操作: " ^ op)
       | [ e ] -> (e, opo, List.assoc opo (Option.get (Decls.find_effect e)).Decls.ef_ops)
-      | many -> (
-          (* 現在の eff 行に現れる候補が 1 つだけなら、それに解決する。行の中の位置は使わない(§11.20) *)
-          let labels = List.map fst (fst (row_fields eff)) in
-          match List.filter (fun e -> List.mem e labels) many with
-          | [ e ] -> (e, opo, List.assoc opo (Option.get (Decls.find_effect e)).Decls.ef_ops)
-          | [] ->
-              type_error
-                ("操作 " ^ op ^ " は複数のエフェクト("
-                ^ String.concat ", " (List.map display_of many)
-                ^ ")に属します。" ^ display_of (List.hd many) ^ "." ^ op ^ " のように修飾してください")
-          | in_row ->
-              type_error
-                ("操作 " ^ op ^ " は、この位置の行に現れる複数のエフェクト("
-                ^ String.concat ", " (List.map display_of in_row)
-                ^ ")に属します。"
-                ^ String.concat "、" (List.map (fun e -> display_of e ^ "." ^ op) in_row)
-                ^ " のどれかに修飾してください")))
+      | many ->
+          (* 2 つ以上のエフェクトが宣言していれば、エフェクト行によらず修飾を求める。候補は宣言の順に並べる *)
+          type_error
+            ("操作 " ^ op ^ " は複数のエフェクト("
+            ^ String.concat ", " (List.map display_of many)
+            ^ ")に属します。"
+            ^ String.concat "、" (List.map (fun e -> display_of e ^ "." ^ op) many)
+            ^ " のどれかに修飾してください"))
   | li -> type_error ("不正な操作名です: " ^ show_long_id li)
 
 (* ## 11.21 resume の第二級性
@@ -3633,7 +3597,7 @@ and make_rigids ?kinds level tparams =
 
    ```
    println(test) handle {
-     case print(message) => resume(perform write(message))
+     case print(message) => resume(perform Console.write(message))
      case return(x) => x
    }
    ```
