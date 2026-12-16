@@ -195,14 +195,14 @@ let dot_select sloc e (id_pos, id) =
    Keleut の関数は多引数だが、型には多引数の矢印がない。
    **引数は閉じた `_item` 行のレコード**であり、`TArrow` の第 1 引数はただのレコード型である。
    その変換が `record_of_args` で、`f(a, b)` は `Apply (f, {_item = a, _item = b})` になる。
-   ラベル付きの引数 `l = e` を書いたときだけ、`_item` の代わりにそのラベルが入る。
+   レコード式(§3.20)も同じ関数を使い、そこでは `{l = e}` のラベル `l` が `_item` の代わりに入る。
+   関数適用と `perform` の引数にはラベルを書けないので、`positional_args` が先に検査する。
 
    この表現から得られるものが 2 つある。
    1 つ目は、**引数の個数(arity)の検査がただの単一化になる**ことである。
    引数の個数が違えば、閉じた行どうしの単一化が失敗する。
    両方の行がラベル `_item` だけの閉じた行なら、
    第8章 §8.7 と第11章 §11.12 が、この失敗を引数の個数の不一致として報告し直す。
-   ラベル付きの引数を含む行の失敗は、行の単一化の報告のまま残る。
    2 つ目は、`fst[A, R](t: {_item: A extends R})` のような、
    タプルの先頭の要素を取り、残りの要素の行 `R` について多相な関数を、
    同じ仕組みでそのまま書けることである。
@@ -244,6 +244,12 @@ let variant_payload sloc = function
         syntax_error_at (fst sloc) "#Foo(...) にラベル付き引数は使えません"
       else tuple_exp sloc (List.map snd args)
 
+(* 関数適用と perform の引数リストを行にする(§3.6) *)
+let positional_args sloc what args =
+  if List.exists (fun (l, _) -> l <> None) args then
+    syntax_error_at (fst sloc) (what ^ "に名前付き引数は使えません(名前付き引数を使えるのはコンストラクタだけです)")
+  else record_of_args sloc args
+
 (* ## 3.6 `call` は先頭が大文字なら構築、小文字なら適用にする
 
    呼び出しの `(` を読んだ時点で、それが何であるかは 3 通りある。
@@ -255,6 +261,15 @@ let variant_payload sloc = function
      後置の呼び出しとして読む
    - `Parser.Parser(...)` は、パスの最後の要素が大文字なので `Construct` になる
    - `Parser.bind(...)` は、最後の要素が小文字なので `Apply` になる
+
+   `Apply` の枝の引数には、名前を付けられない。
+   名前付き引数を使えるのはコンストラクタだけなので(LangSpec §5.3)、
+   `positional_args` が、ラベルの付いた引数を構文エラーにする。
+   `perform` の引数にも同じ検査をする。
+   末尾ブロックと `with` も `call` を通るので、ここで調べれば足りる。
+   この検査は `record_of_args` には置けない。
+   レコード式(§3.20)も同じ関数を使い、そこでは `{_item = 1}` が正しいからである。
+   行に変換した後では、書かれた `_item = 1` を位置引数と区別できないので、変換の前に調べる。
 
    `call` は最後の要素だけを見て判定する。
    `Parser.Parser` と `Parser.bind` が同じパスの接頭辞を持ちながら違う意味になるのはそのためで、
@@ -271,7 +286,7 @@ let call sloc callee args =
   | (_, Variant (s, (_, RecordEmpty))) -> mk sloc (Variant (s, variant_payload sloc args))
   | (_, Ident (LongId comps)) when is_upper (List.nth comps (List.length comps - 1)) ->
       mk sloc (Construct (LongId comps, List.map (fun (l, e) -> { ca_label = l; ca_exp = e }) args))
-  | _ -> mk sloc (Apply (callee, record_of_args sloc args))
+  | _ -> mk sloc (Apply (callee, positional_args sloc "関数の呼び出し" args))
 
 (* ## 3.7 `block_of_items` で宣言の並びを式にする
 
@@ -1137,7 +1152,7 @@ atom:
   | lower_id                                   { mk $sloc (Ident (LongId [ $1 ])) }
   | upper_id                                   { mk $sloc (Ident (LongId [ $1 ])) }
   | HASH_IDENT                                 { mk $sloc (Variant ($1, mk $sloc RecordEmpty)) }
-  | PERFORM perform_op LPAREN call_args RPAREN { mk $sloc (Perform ($2, record_of_args $sloc $4)) }
+  | PERFORM perform_op LPAREN call_args RPAREN { mk $sloc (Perform ($2, positional_args $sloc "perform " $4)) }
   | RESUME LPAREN call_args RPAREN
       { (* 引数を record_of_args に通さない。ペイロードは操作の返り値である *)
         match $3 with

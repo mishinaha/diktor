@@ -127,8 +127,7 @@ module SMap = Map.Make (String)
    引数の行の単一化より前に `check_call_arity`(§11.12)が個数を比較する。
    呼び出し先の関数のエフェクト行の単一化はそれより前に行うので、
    エフェクト行の不一致はそちらで先に報告される。
-   ラベル付きの実引数を含む呼び出しと、仮引数の型がまだ決まっていない呼び出しでは個数を比較せず、
-   単一化に任せる。 *)
+   仮引数の型がまだ決まっていない呼び出しでは個数を比較せず、単一化に任せる。 *)
 
 type no_resume = No_never_clause of oid | No_guard | No_return_clause | No_cancel_clause
 
@@ -422,7 +421,8 @@ let rec has_closed_arrow ty =
 
 (* 呼び出しの実引数の個数を返す。
    実引数の並びは、ラベル _item の RecordExtend を連ねた式である。
-   ラベル付きの引数を含むときは None を返す *)
+   パーサが名前付き引数を拒否する(第3章 §3.6)ので、ほかのラベルは現れない。
+   現れたときは None を返す *)
 let rec args_arity ((_, e) : T.exp) =
   match e with
   | T.RecordEmpty -> Some 0
@@ -2340,13 +2340,12 @@ and elab_exp' env level eff node e =
    この失敗は pub の有無によらず起き、本体のエフェクトが原因ではない。
 
    引数を検査する前に、`check_call_arity` が実引数の個数と仮引数の個数を比べる。
-   実引数の並びが `_item` だけでできていて、仮引数の行が閉じた `_item` 行のときに限り、
+   仮引数の行が閉じた `_item` 行のときに限り、
    個数が違えば、引数の個数の不一致として報告する。
    この検査がなくても、閉じた行どうしの単一化は失敗する。
    しかし、その報告は行の途中で足りなくなったラベル `_item` を示すだけで、
    個数の違いだとは読み取りにくい。
-   ラベル付きの引数を含む呼び出しと、仮引数の型がまだ決まっていない呼び出しは比べず、
-   単一化に任せる。
+   仮引数の型がまだ決まっていない呼び出しは比べず、単一化に任せる。
    実引数を精緻化する前に比べるので、実引数の中に別のエラーがあっても、個数の不一致を先に報告する。
    perform の引数(§11.15)にも同じ検査を行う。 *)
 
@@ -6614,6 +6613,18 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           let lvl = 1 in
           let rigids = make_rigids lvl ex.T.ex_tparams in
           let env_ty = { env with types = List.fold_left (fun m (n, ty, _) -> SMap.add n ty m) env.types rigids } in
+          (* 外部関数には本体がないので、引数のパターンは照合にも束縛にも使わない。
+             変数と _ のほかのパターンを受理すると、書いた条件が診断なしに無視されるので、拒否する(LangSpec §17)。
+             型注釈は、どちらにも付けられる *)
+          let rec plain_param ((_, p) : T.pat) =
+            match p with T.PVar _ | T.PWildcard -> true | T.PAnnot (q, _) -> plain_param q | _ -> false
+          in
+          List.iter
+            (fun p ->
+              if not (plain_param p) then
+                at_node p (fun () ->
+                    type_error "extern の引数に書けるパターンは、変数か _ だけです(外部関数には本体がないので、パターンを照合しません)"))
+            ex.T.ex_params;
           let seen = ref [] in
           let param_tys = List.map (fun _ -> new_var lvl) ex.T.ex_params in
           ignore (List.fold_left2 (fun env p t -> elab_pat env lvl seen t p) env_ty ex.T.ex_params param_tys);
