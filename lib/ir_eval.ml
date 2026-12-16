@@ -226,7 +226,7 @@ let unit_v = VRec []
 (* ## 22.3 診断での値の表示
 
    実行時エラーのメッセージに埋め込む値は、第12章の `show` と同じ表記で書く(IRSpec 付録 B)。
-   数値の表記と `Float64` の表示器は、第12章のものをそのまま使う。
+   数値の表記、`Float64` の表示器、表記を上限で打ち切る部品は、第12章のものをそのまま使う。
    関数の値のうち、第14章で `VClosure` か `VDictAbs` になるものは `<fn>` と書く。
    第14章で `VPrim` になるもの(組み込みの値、`extern`、メソッドの値)は `<prim 名前>` と書く。
    メソッドの値の名前は、第14章と同じく `クラス.メソッド` である。 *)
@@ -256,30 +256,52 @@ let builtin_name = function
 
 let all_builtins = [ BRef_new; BRef_get; BRef_set; BArray_length; BArray_get; BArray_each; BMut_new; BMut_length; BMut_get; BMut_set; BMut_freeze; BPinned ]
 
-let rec show v =
+let rec show_to put v =
+  let go x = show_to put x in
   match v with
-  | VBool b -> string_of_bool b
-  | VI32 n -> Int32.to_string n
-  | VI64 n -> Int64.to_string n
-  | VF64 f -> Value.float_repr f
-  | VStr s -> "\"" ^ String.escaped s ^ "\""
+  | VBool b -> put (string_of_bool b)
+  | VI32 n -> put (Int32.to_string n)
+  | VI64 n -> put (Int64.to_string n)
+  | VF64 f -> put (Value.float_repr f)
+  | VStr s -> Value.put_text put s
+  | VRec [] -> put "()"
+  | VRec fs when List.for_all (fun (l, _) -> l = "_item") fs ->
+      put "(";
+      Value.put_list put (fun (_, x) -> go x) fs;
+      put (match fs with [ _ ] -> ",)" | _ -> ")")
   | VRec fs ->
-      if fs = [] then "()"
-      else if List.for_all (fun (l, _) -> l = "_item") fs then
-        "(" ^ String.concat ", " (List.map (fun (_, x) -> show x) fs) ^ (match fs with [ _ ] -> ",)" | _ -> ")")
-      else "{" ^ String.concat ", " (List.map (fun (l, x) -> Type.display l ^ " = " ^ show x) fs) ^ "}"
-  | VVariant (l, VRec []) -> "#" ^ Type.display l
-  | VVariant (l, p) -> "#" ^ Type.display l ^ "(" ^ show p ^ ")"
+      put "{";
+      Value.put_list put (fun (l, x) -> put (Type.display l); put " = "; go x) fs;
+      put "}"
+  | VVariant (l, VRec []) -> put ("#" ^ Type.display l)
+  | VVariant (l, p) ->
+      put ("#" ^ Type.display l);
+      put "(";
+      go p;
+      put ")"
   | VData (c, fs) ->
-      if Array.length fs = 0 then Type.display c else Type.display c ^ "(" ^ String.concat ", " (Array.to_list (Array.map show fs)) ^ ")"
-  | VClo _ | VDabs _ -> "<fn>"
-  | VMeth m -> "<prim " ^ display_of_symbol m.m_cls ^ "." ^ m.m_name ^ ">"
-  | VBuiltin b -> "<prim " ^ builtin_name b ^ ">"
-  | VExtern x -> "<prim " ^ x.x_display ^ ">"
-  | VRef _ -> "<ref>"
-  | VArray a -> "[" ^ String.concat ", " (Array.to_list (Array.map show a)) ^ "]"
-  | VMutArray a -> "<mutable [" ^ String.concat ", " (Array.to_list (Array.map show a)) ^ "]>"
-  | VDict _ -> "<dict>"
+      put (Type.display c);
+      if Array.length fs > 0 then begin
+        put "(";
+        Value.put_array put go fs;
+        put ")"
+      end
+  | VClo _ | VDabs _ -> put "<fn>"
+  | VMeth m -> put ("<prim " ^ display_of_symbol m.m_cls ^ "." ^ m.m_name ^ ">")
+  | VBuiltin b -> put ("<prim " ^ builtin_name b ^ ">")
+  | VExtern x -> put ("<prim " ^ x.x_display ^ ">")
+  | VRef _ -> put "<ref>"
+  | VArray a ->
+      put "[";
+      Value.put_array put go a;
+      put "]"
+  | VMutArray a ->
+      put "<mutable [";
+      Value.put_array put go a;
+      put "]>"
+  | VDict _ -> put "<dict>"
+
+let show v = Value.show_limited (fun put -> show_to put v)
 
 let runtime_error = Value.runtime_error
 

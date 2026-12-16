@@ -444,10 +444,30 @@ let unit = VRecord []
    ゴールデンテストの結果がアーキテクチャによって変わる。
    非有限値の分岐は先頭に置くので、NaN のときに読み戻せる表記を探すことはない。
 
-   `show` の `VRecord` の分岐は、§12.1 の設計のおかげで 1 つで済む。
-   タプルは専用の値ではないので、この分岐の中で、フィールドが 0 個なら `()`、
+   ### 値の表記は 32,768 バイトで打ち切る
+
+   値の表記には、書き終えられないものがある。
+   可変配列に自分を含む値を入れると、値は循環し、表記に終わりがない。
+   循環がなくても、`N(x, x)` のように同じ値を共有した組を 30 段重ねれば、表記は 2^30 個の葉を持つ。
+   実行時エラーのメッセージが書き終わらなければ、`cancel` 節も実行できない。
+   そこで、表記が 32,768 バイトを超えるときは途中で打ち切り、`…(以下省略)` を付ける(IRSpec 付録 B)。
+
+   表記は字句の単位で書く。
+   字句は、数値、真偽値、名前、`()`、`<fn>` のような表記、括弧、区切り、文字列の引用符、
+   文字列の中の 1 文字かエスケープ 1 つである。
+   上限を超える字句が来たら、その字句から後ろを書かない。
+   字句の途中で切らないので、`12345` が `12…` になって別の数に見えることはない。
+   `show_to` は、子の値に進む前に必ず 1 つの字句を書く。
+   そのため、たどる回数も再帰の深さも上限を超えない。
+
+   表記は、文字列を連結して作らず、1 つの `Buffer` に書く。
+   段ごとに文字列を連結すると、内側の表記を段の数だけコピーするので、
+   長いリストの表記に、要素数の 2 乗の時間がかかる。
+
+   `show_to` の `VRecord` の分岐は、§12.1 の設計のおかげで少なくて済む。
+   タプルは専用の値ではないので、フィールドが 0 個なら `()`、
    すべてが `_item` なら丸括弧の並び、それ以外なら波括弧と、3 通りに書き分けるだけでよい。
-   タプル専用のコンストラクタがあれば、ここに分岐がもう 1 つ増え、
+   タプル専用のコンストラクタがあれば、ここに分岐が増え、
    等価、パターン照合、行演算にも分岐が 1 つずつ増える。
 
    丸括弧の並びには例外が 1 つある。
@@ -496,32 +516,77 @@ let float_repr f =
     in
     if String.exists (fun c -> c = '.' || c = 'e' || c = 'E') s then s else s ^ ".0"
 
-  (* ---- 値の表示(実行時エラーと対話的な実行の表示用) ----
-     fn_name が偽なら、組み込み関数も <fn> と表示する(対話的な実行の表示) *)
+(* ---- 値の表示(実行時エラーと対話的な実行の表示用) ---- *)
 
-let rec show ?(fn_name = true) v =
-  let show v = show ~fn_name v in
+(* 値の表記の上限(バイト数)と、上限で打ち切った表記の末尾に書く印(IRSpec 付録 B)。
+   印は、打ち切らない表記の末尾には現れない。
+   文字列の中の ASCII でないバイトはエスケープになり、識別子には … を書けないからである *)
+let show_limit = 32768
+let show_cut = "…(以下省略)"
+
+exception Show_full
+
+(* f に、字句を 1 つ書く関数 put を渡し、書いた字句をつないだ文字列を返す。
+   書くと上限を超える字句が来たら、その字句から後ろを書かずに印を付けて終わる *)
+let show_limited f =
+  let b = Buffer.create 256 in
+  let put s = if Buffer.length b + String.length s > show_limit then raise_notrace Show_full else Buffer.add_string b s in
+  (try f put with Show_full -> Buffer.add_string b show_cut);
+  Buffer.contents b
+
+(* 文字列を、引用符と、1 バイトごとの表記(エスケープは 1 つで 1 字句)に分けて書く *)
+let put_text put s =
+  put "\"";
+  String.iter (fun c -> put (String.escaped (String.make 1 c))) s;
+  put "\""
+
+(* 要素をカンマと空白で区切って書く *)
+let put_array put write a = Array.iteri (fun i x -> if i > 0 then put ", "; write x) a
+let put_list put write l = List.iteri (fun i x -> if i > 0 then put ", "; write x) l
+
+(* fn_name が偽なら、組み込み関数も <fn> と表示する(対話的な実行の表示) *)
+let rec show_to put fn_name v =
+  let go x = show_to put fn_name x in
   match v with
-  | VBool b -> string_of_bool b
-  | VInt32 n -> Int32.to_string n
-  | VInt64 n -> Int64.to_string n
-  | VFloat64 f -> float_repr f
-  | VText s -> "\"" ^ String.escaped s ^ "\""
+  | VBool b -> put (string_of_bool b)
+  | VInt32 n -> put (Int32.to_string n)
+  | VInt64 n -> put (Int64.to_string n)
+  | VFloat64 f -> put (float_repr f)
+  | VText s -> put_text put s
+  | VRecord [] -> put "()"
+  | VRecord fs when List.for_all (fun (l, _) -> l = Type.l_item) fs ->
+      (* 1 要素は (x,) と表示する。(x) は式でもパターンでもグループ化なので、タプルとして書けない(sample.kel §4) *)
+      put "(";
+      put_list put (fun (_, x) -> go x) fs;
+      put (match fs with [ _ ] -> ",)" | _ -> ")")
   | VRecord fs ->
-      if fs = [] then "()"
-      else if List.for_all (fun (l, _) -> l = Type.l_item) fs then
-        (* 1 要素は (x,) と表示する。(x) は式でもパターンでもグループ化なので、タプルとして書けない(sample.kel §4) *)
-        "(" ^ String.concat ", " (List.map (fun (_, x) -> show x) fs) ^ (match fs with [ _ ] -> ",)" | _ -> ")")
-      else "{" ^ String.concat ", " (List.map (fun (l, x) -> Type.display_of l ^ " = " ^ show x) fs) ^ "}"
-  | VVariant (l, VRecord []) -> "#" ^ Type.display_of l
-  | VVariant (l, p) -> "#" ^ Type.display_of l ^ "(" ^ show p ^ ")"
+      put "{";
+      put_list put (fun (l, x) -> put (Type.display_of l); put " = "; go x) fs;
+      put "}"
+  | VVariant (l, VRecord []) -> put ("#" ^ Type.display_of l)
+  | VVariant (l, p) ->
+      put ("#" ^ Type.display_of l);
+      put "(";
+      go p;
+      put ")"
   | VData { d_ctor; d_fields; _ } ->
-      if Array.length d_fields = 0 then Type.display_of d_ctor
-      else Type.display_of d_ctor ^ "(" ^ String.concat ", " (Array.to_list (Array.map show d_fields)) ^ ")"
-  | VClosure _ -> "<fn>"
-  | VPrim p -> if fn_name then "<prim " ^ Type.display p.p_name ^ ">" else "<fn>"
-  | VRef _ -> "<ref>"
-  | VArray a -> "[" ^ String.concat ", " (Array.to_list (Array.map show a)) ^ "]"
-  | VMutArray a -> "<mutable [" ^ String.concat ", " (Array.to_list (Array.map show a)) ^ "]>"
-  | VDict _ -> "<dict>"
-  | VDictAbs _ -> "<fn>"
+      put (Type.display_of d_ctor);
+      if Array.length d_fields > 0 then begin
+        put "(";
+        put_array put go d_fields;
+        put ")"
+      end
+  | VClosure _ | VDictAbs _ -> put "<fn>"
+  | VPrim p -> put (if fn_name then "<prim " ^ Type.display p.p_name ^ ">" else "<fn>")
+  | VRef _ -> put "<ref>"
+  | VArray a ->
+      put "[";
+      put_array put go a;
+      put "]"
+  | VMutArray a ->
+      put "<mutable [";
+      put_array put go a;
+      put "]>"
+  | VDict _ -> put "<dict>"
+
+let show ?(fn_name = true) v = show_limited (fun put -> show_to put fn_name v)
