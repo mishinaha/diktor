@@ -839,3 +839,236 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   > KEL
   $ inv ordstmt_modinst_a.kel ordstmt_modinst_b.kel
   differ: exit 0 / 3
+
+修飾しない perform op() を含む組は、修飾すれば、どちらの順序でも受理され、結果も同じになる:
+
+  $ cat > ordfield_opq_a.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > effect B = { op: () => Unit }
+  > let h = fn() => {
+  >   let p = {a = perform A.op(), b = perform B.op()}
+  >   ()
+  > }
+  > KEL
+  $ cat > ordfield_opq_b.kel <<'KEL'
+  > effect A = { op: () => Unit }
+  > effect B = { op: () => Unit }
+  > let h = fn() => {
+  >   let p = {b = perform B.op(), a = perform A.op()}
+  >   ()
+  > }
+  > KEL
+  $ inv ordfield_opq_a.kel ordfield_opq_b.kel
+  same: exit 0
+  $ cat > ordfield_resq_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let three[T](r: {a: T, b: T, c: T}): T = r.b
+  > let go(): String @ {A, B} = {
+  >   let k = three({a = fn() => perform A.op(), b = fn() => perform B.op(), c = fn() => perform B.op()})
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordfield_resq_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let three[T](r: {a: T, b: T, c: T}): T = r.b
+  > let go(): String @ {A, B} = {
+  >   let k = three({c = fn() => perform B.op(), b = fn() => perform B.op(), a = fn() => perform A.op()})
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordfield_resq_a.kel ordfield_resq_b.kel
+  same: exit 0
+  $ cat > ordstmt_opq_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go() = {
+  >   let x = if false then perform A.op() else "s"
+  >   let y = if false then perform B.op() else "t"
+  >   x + y
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_opq_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go() = {
+  >   let y = if false then perform B.op() else "t"
+  >   let x = if false then perform A.op() else "s"
+  >   x + y
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_opq_a.kel ordstmt_opq_b.kel
+  same: exit 0
+  $ cat > ordstmt_lamq_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go(): String @ {A, B} = {
+  >   let k = fn() => {
+  >     let x = if false then perform A.op() else "s"
+  >     let y = if false then perform B.op() else "t"
+  >     x + y
+  >   }
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_lamq_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let go(): String @ {A, B} = {
+  >   let k = fn() => {
+  >     let y = if false then perform B.op() else "t"
+  >     let x = if false then perform A.op() else "s"
+  >     x + y
+  >   }
+  >   k()
+  > }
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_lamq_a.kel ordstmt_lamq_b.kel
+  same: exit 0
+  $ cat > ordstmt_resq_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => String @ {A} = fn() => "m"
+  > let f(q) = {
+  >   let x = (fn() => { q(); perform B.op() }, fn() => { q(); perform B.op() })
+  >   let y = same(q, mk())
+  >   x
+  > }
+  > let (l2, l3) = f(fn() => "q")
+  > echoln((l3() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_resq_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => String @ {A} = fn() => "m"
+  > let f(q) = {
+  >   let y = same(q, mk())
+  >   let x = (fn() => { q(); perform B.op() }, fn() => { q(); perform B.op() })
+  >   x
+  > }
+  > let (l2, l3) = f(fn() => "q")
+  > echoln((l3() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_resq_a.kel ordstmt_resq_b.kel
+  same: exit 0
+  $ cat > ordstmt_res2q_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let z() = fn() => { hf(fn() => "d")(); perform B.op() }
+  > let l = z()
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordstmt_res2q_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let z() = fn() => { hf(fn() => "d")(); perform B.op() }
+  > let l = z()
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordstmt_res2q_a.kel ordstmt_res2q_b.kel
+  same: exit 0
+  $ cat > ordrec_resq_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let idf[T](x: T): T = x
+  > let r = idf(fn(k) => k)
+  > let rec f1(n: Int32): Unit @ {} = { let u = r(fn() => perform A.op()); () }
+  > and f2(n: Int32): (() => String @ {A, B}) @ {} = { let u = r(fn() => perform B.op()); u }
+  > and f3(n: Int32): Unit @ {} = { let u = r(fn() => perform B.op()); () }
+  > let go(): String @ {A, B} = f2(1)()
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > ordrec_resq_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let idf[T](x: T): T = x
+  > let r = idf(fn(k) => k)
+  > let rec f3(n: Int32): Unit @ {} = { let u = r(fn() => perform B.op()); () }
+  > and f2(n: Int32): (() => String @ {A, B}) @ {} = { let u = r(fn() => perform B.op()); u }
+  > and f1(n: Int32): Unit @ {} = { let u = r(fn() => perform A.op()); () }
+  > let go(): String @ {A, B} = f2(1)()
+  > echoln((go() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv ordrec_resq_a.kel ordrec_resq_b.kel
+  same: exit 0
+
+評価されない perform を含む 2 つの文(opdead)と、関数束縛 2 つ(opclosed)を入れ替えても、
+修飾しない操作名の指す先が黙って変わることはない。どちらの順序も拒否する:
+
+  $ cat > opdead_a.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let f() = {
+  >   if false then perform A.ask() else 0
+  >   let n = perform ask()
+  >   if false then perform B.ask() else 0
+  >   n
+  > }
+  > let res = f() handle { case A.ask() => resume(1) } handle { case B.ask() => resume(2) }
+  > echoln(show(res))
+  > KEL
+  $ cat > opdead_b.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let f() = {
+  >   if false then perform B.ask() else 0
+  >   let n = perform ask()
+  >   if false then perform A.ask() else 0
+  >   n
+  > }
+  > let res = f() handle { case A.ask() => resume(1) } handle { case B.ask() => resume(2) }
+  > echoln(show(res))
+  > KEL
+  $ inv opdead_a.kel opdead_b.kel
+  same: exit 1
+  $ cat > opclosed_a.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let l = hf(fn() => perform op())
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ cat > opclosed_b.kel <<'KEL'
+  > effect A = { op: () => String }
+  > effect B = { op: () => String }
+  > let same[T](a: T, b: T): T = a
+  > let mkA(): () => String @ {A} = fn() => "a"
+  > let mkB(): () => String @ {B} = fn() => "b"
+  > let idf[T](x: T): T = x
+  > let hf = idf(fn(d) => d)
+  > let y() = { let h = hf(???); same(h, mkB()) }
+  > let x() = { let h = hf(???); same(h, mkA()) }
+  > let l = hf(fn() => perform op())
+  > echoln((l() handle { case A.op() => resume("A") }) handle { case B.op() => resume("B") })
+  > KEL
+  $ inv opclosed_a.kel opclosed_b.kel
+  same: exit 1

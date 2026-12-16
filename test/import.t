@@ -924,3 +924,48 @@ Array、Show、Ref という名前のモジュールに、標準環境にない�
   rextra 1
   a08:
   3 peek
+
+== 修飾しない操作名と import(§13.3、§15.4)
+
+import していないエフェクトは、修飾しない操作名の候補に数えない。
+opx1 は lib3 の B を import していないので、perform ask は自分の A の操作を指す。
+opx2 のように B を import すると、同じ名前の操作を持つエフェクトが 2 つ見えるので、修飾を求める:
+
+  $ mkdir -p opn
+  $ printf 'pub effect B = { ask: () => Int32 }\npub let g(): Int32 @ {B} = 0\npub let hb[T, E](k: () => T @ {B extends E}): T @ E = k() handle { case B.ask() => resume(2) }\n' > opn/lib3.kel
+  $ printf 'pub effect Zed = { op: () => Int32 }\n' > opn/libz.kel
+  $ printf 'pub effect Abc = { op: () => Int32 }\npub let hb(): Int32 @ Abc = perform op()\n' > opn/liba.kel
+  $ printf 'from "./libz" import Zed\npub effect Xx = { op: () => Int32 }\n' > opn/libx.kel
+  $ printf 'pub effect Abc = { op: () => Int32 }\nlet h0() = perform op()\npub let hc(): Int32 = h0() handle { case op() => resume(9) }\n' > opn/libp.kel
+  $ printf 'from "./lib3" import { g, hb }\neffect A = { ask: () => Int32 }\nlet f() = { g(); let n = perform ask(); if false then perform A.ask() else 0; n }\nlet r = hb(fn() => f()) handle { case A.ask() => resume(1) }\necholn(show(r))\n' > opn/opx1.kel
+  $ printf 'from "./lib3" import { g, hb, B }\neffect A = { ask: () => Int32 }\nlet f() = { g(); let n = perform ask(); if false then perform A.ask() else 0; n }\nlet r = hb(fn() => f()) handle { case A.ask() => resume(1) }\necholn(show(r))\n' > opn/opx2.kel
+  $ (cd opn && for f in opx1 opx2; do diktor $f.kel; echo "exit: $?"; done)
+  1
+  exit: 0
+  ! opx2.kel:3:26: 型エラー: 操作 ask は複数のエフェクト(B, A)に属します。B.ask、A.ask のどれかに修飾してください
+  exit: 1
+
+opx3 は、liba の中の perform op が指す Abc を import していない。見えるのは Zed だけなので、自分の perform op は Zed の操作を指す。
+opx4 は、ライブラリの中の修飾しない perform op が、利用する側の同じ名前の操作 Mine.op の影響を受けないことを示す:
+
+  $ printf 'from "./liba" import hb\nfrom "./libz" import Zed\nlet f(): Int32 @ Zed = perform op()\necholn(show(f() handle { case op() => resume(5) }))\n' > opn/opx3.kel
+  $ printf 'from "./libp" import hc\nfrom "./libz" import Zed\neffect Mine = { op: () => Int32 }\necholn(show(hc()))\n' > opn/opx4.kel
+  $ (cd opn && for f in opx3 opx4; do diktor $f.kel; echo "exit: $?"; done)
+  5
+  exit: 0
+  9
+  exit: 0
+
+診断の候補は、宣言を処理した順に並ぶ。平らな import では import を書いた順になり、
+import 先が別のファイルを import していれば(opx7 の libx は libz を import する)、依存される側が先になる:
+
+  $ printf 'from "./libz" import Zed\nfrom "./liba" import Abc\nlet f() = perform op()\n' > opn/opx5.kel
+  $ printf 'from "./liba" import Abc\nfrom "./libz" import Zed\nlet f() = perform op()\n' > opn/opx6.kel
+  $ printf 'from "./libx" import Xx\nfrom "./libz" import Zed\nlet f() = perform op()\n' > opn/opx7.kel
+  $ (cd opn && for f in opx5 opx6 opx7; do diktor $f.kel; echo "exit: $?"; done)
+  ! opx5.kel:3:11: 型エラー: 操作 op は複数のエフェクト(Zed, Abc)に属します。Zed.op、Abc.op のどれかに修飾してください
+  exit: 1
+  ! opx6.kel:3:11: 型エラー: 操作 op は複数のエフェクト(Abc, Zed)に属します。Abc.op、Zed.op のどれかに修飾してください
+  exit: 1
+  ! opx7.kel:3:11: 型エラー: 操作 op は複数のエフェクト(Zed, Xx)に属します。Zed.op、Xx.op のどれかに修飾してください
+  exit: 1

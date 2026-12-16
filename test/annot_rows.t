@@ -1597,3 +1597,72 @@ ophead.kel は型検査に通る:
   $ diktor --type-check ophead2.kel
   ! ophead2.kel:1:41: 型エラー: 未知のエフェクト: Undeclared
   [1]
+
+標準環境の Console も操作 write を宣言しているので、write を宣言したファイルでは、行に自分のエフェクトしかない関数の中でも
+修飾を求める(opown)。Console の write のつもりで書いた perform write も同じである(opstd)。
+print と write を宣言しても、標準環境の関数は、標準環境のエフェクトの操作を指したまま動く(opprelude):
+
+  $ cat > opown.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > let g(): Unit @ File = perform write("x")
+  > g() handle { case File.write(s) => { echoln(s); resume() } }
+  > KEL
+  $ diktor opown.kel; echo "exit: $?"
+  ! opown.kel:2:24: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  exit: 1
+  $ cat > opstd.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > perform write("x\n")
+  > KEL
+  $ diktor opstd.kel; echo "exit: $?"
+  ! opstd.kel:2:1: 型エラー: 操作 write は複数のエフェクト(Console, File)に属します。Console.write、File.write のどれかに修飾してください
+  exit: 1
+  $ cat > opprelude.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > effect P2 = { print: (String) => Unit }
+  > echoln("a")
+  > println("b") handle { case Print.print(s) => { echo(s); resume() } }
+  > with_stdout { println("c") }
+  > let r = finally_(fn() => echoln("d"), fn() => 3)
+  > echoln(show(r))
+  > KEL
+  $ diktor opprelude.kel; echo "exit: $?"
+  a
+  b
+  c
+  d
+  3
+  exit: 0
+
+実引数に書いた無名関数の本体の行は、本体を調べる前に、仮引数の型の矢印の行に決まる(LangSpec §13.3)。
+そのため、その行にない Console を起こす echoln は、本体の中の echoln の位置でエラーになる。
+タプルの要素(lamrowtup)、入れ子の無名関数(lamrownest)、resume の引数(lamrowresume)でも同じである:
+
+  $ cat > lamrowtup.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > effect Reg = { reg: ((() => Unit @ File, Int32)) => Unit }
+  > let use(): Unit @ {Reg, Console} =
+  >   perform reg((fn() => { echoln("x"); perform File.write("y") }, 1i32))
+  > KEL
+  $ diktor --type-check lamrowtup.kel; echo "exit: $?"
+  ! lamrowtup.kel:4:26: 型エラー: ラベル Console がありません(行は閉じています)
+  exit: 1
+  $ cat > lamrownest.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > effect Reg2 = { reg2: (() => () => Unit @ File) => Unit }
+  > let use(): Unit @ {Reg2, Console} =
+  >   perform reg2(fn() => fn() => { echoln("x"); perform File.write("y") })
+  > KEL
+  $ diktor --type-check lamrownest.kel; echo "exit: $?"
+  ! lamrownest.kel:4:34: 型エラー: ラベル Console がありません(行は閉じています)
+  exit: 1
+  $ cat > lamrowresume.kel <<'KEL'
+  > effect File = { write: (String) => Unit }
+  > effect Get = { get: () => () => Unit @ File }
+  > let use(): Unit @ {File, Console} = { let g = perform get(); g() } handle {
+  >   case get() => resume(fn() => { echoln("x"); perform File.write("y") })
+  > }
+  > KEL
+  $ diktor --type-check lamrowresume.kel; echo "exit: $?"
+  ! lamrowresume.kel:4:34: 型エラー: ラベル Console がありません(行は閉じています)
+  exit: 1

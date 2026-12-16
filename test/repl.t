@@ -415,3 +415,34 @@ module が後ろで宣言する値と同じ名前のトップレベルの値が�
   Array.extra : (Int32) => Int32 @ {} = <fn>
   _ : Int32 = 1
   ! <stdin>:9:1: 型エラー: 型クラス Ref の get は組み込みの Ref.get と同名です(組み込みの名前は宣言できません)
+
+対話的な実行で修飾しない操作名を解決するときは、標準環境と、その入力までに受理した入力のエフェクトだけを数える(LangSpec §6.6)。
+f の入力では A だけが見えるので受理し、B を宣言した後の g の入力では修飾を求める:
+
+  $ diktor --repl <<'EOF2'
+  > effect A = { op: () => Int32 }
+  > let f() = perform op()
+  > effect B = { op: () => Int32 }
+  > let g(): Int32 @ A = perform op()
+  > let h(): Int32 @ A = perform A.op()
+  > f() handle { case A.op() => resume(4) }
+  > EOF2
+  f : () => Int32 @ {A extends R1} = <fn>
+  ! <stdin>:4:22: 型エラー: 操作 op は複数のエフェクト(A, B)に属します。A.op、B.op のどれかに修飾してください
+  h : () => Int32 @ {A} = <fn>
+  _ : Int32 = 4
+
+修飾しない操作節だけを持つハンドラの対象も、同じエフェクトから決める:
+
+  $ diktor --repl <<'EOF2'
+  > effect A = { op: () => Int32 }
+  > let f(): Int32 @ A = perform A.op()
+  > f() handle { case op() => resume(1) }
+  > effect B = { op: () => Int32 }
+  > f() handle { case op() => resume(1) }
+  > f() handle { case A.op() => resume(2) }
+  > EOF2
+  f : () => Int32 @ {A} = <fn>
+  _ : Int32 = 1
+  ! <stdin>:5:1: 型エラー: handle の対象エフェクトが曖昧です(A, B)。A.op のように修飾してください
+  _ : Int32 = 2

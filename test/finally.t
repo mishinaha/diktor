@@ -256,3 +256,14 @@ KIR を経由する実行でも同じである:
   cancel 節で例外が抑制されました: panic: C
   実行時エラー: ゼロ除算です
   exit: 3
+
+行を @ Mine と注釈した関数の中でも、見えるエフェクトが 2 つあるので修飾を求める(LangSpec §13.3):
+
+  $ cat > finrow.kel <<'KEL'
+  > effect Mine = { finally_mark: () => Unit }
+  > let f(): Unit @ Mine = perform finally_mark()
+  > f() handle { case Mine.finally_mark() => { echoln("mine"); resume() } }
+  > KEL
+  $ diktor finrow.kel; echo "exit: $?"
+  ! finrow.kel:2:24: 型エラー: 操作 finally_mark は複数のエフェクト(Finally, Mine)に属します。Finally.finally_mark、Mine.finally_mark のどれかに修飾してください
+  exit: 1

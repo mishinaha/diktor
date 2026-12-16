@@ -511,3 +511,49 @@ g の @ を省略していても、user は helper を前方参照できる:
   $ diktor --type-check fwdsig.kel
   user : () => Int32 @ {Console}
   helper : (() => {}, (Int32) => Int32 @ {}) => Int32 @ {Console extends R1}
+
+onerow の 2 つの perform も、修飾すれば受理する。同じエフェクトが行に 2 回現れてもよい:
+
+  $ cat > onerowq.kel <<'KEL'
+  > type Unit = {}
+  > effect E1 = { op: (String) => Unit }
+  > effect E2 = { op: (String) => Unit }
+  > let g(): Unit @ {E1, E1} = perform E1.op("g")
+  > let h[E](): Unit @ {E2 extends E} = perform E2.op("h")
+  > KEL
+  $ diktor --type-check --no-prelude onerowq.kel
+  g : () => {} @ {E1, E1}
+  h : () => {} @ {E2 extends R1}
+
+見えるエフェクトには、perform より後ろで宣言したものも含む(LangSpec §13.3):
+
+  $ cat > opafter.kel <<'KEL'
+  > effect A = { op: () => Int32 }
+  > let f(): Int32 @ A = perform op()
+  > echoln(show(f() handle { case A.op() => resume(1) }))
+  > effect B = { op: () => Int32 }
+  > KEL
+  $ diktor --type-check opafter.kel; echo "exit: $?"
+  ! opafter.kel:2:22: 型エラー: 操作 op は複数のエフェクト(A, B)に属します。A.op、B.op のどれかに修飾してください
+  exit: 1
+
+再開しない操作(返り値の型が Never の操作)でも同じである:
+
+  $ cat > opnever.kel <<'KEL'
+  > effect F1 = { throw: (String) => Never }
+  > effect F2 = { throw: (String) => Never }
+  > let f(): Int32 @ F1 = perform throw("x")
+  > echoln(show(f() handle { case F1.throw(e) => 7 }))
+  > KEL
+  $ diktor --type-check opnever.kel; echo "exit: $?"
+  ! opnever.kel:3:23: 型エラー: 操作 throw は複数のエフェクト(F1, F2)に属します。F1.throw、F2.throw のどれかに修飾してください
+  exit: 1
+  $ cat > opneverq.kel <<'KEL'
+  > effect F1 = { throw: (String) => Never }
+  > effect F2 = { throw: (String) => Never }
+  > let f(): Int32 @ F1 = perform F1.throw("x")
+  > echoln(show(f() handle { case F1.throw(e) => 7 }))
+  > KEL
+  $ diktor opneverq.kel; echo "exit: $?"
+  7
+  exit: 0
