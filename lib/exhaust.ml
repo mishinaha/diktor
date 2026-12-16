@@ -394,9 +394,8 @@ let align_record_pat labels fields =
    シグネチャが完全でないとき、つまり先頭列に現れていないコンストラクタの値があるかもしれないときに、
    `default_matrix` で再帰する。
    まだ現れていないコンストラクタに一致する可能性のある行は、ワイルドカードの行だけだからである。
-   §10.9 の `close_variant_rows` は、行列が空でなければ、
-   シグネチャが完全かどうかに関係なく `default_matrix` でも再帰する。
-   先頭列がすべてワイルドカードの行列でも、残りの列にあるヴァリアントの行を閉じるためである。
+   §10.9 の `close_variant_rows` は `default_matrix` を使わない。
+   ある列の行を閉じるかどうかを、ほかの列のパターンで絞り込まずに決めるからである。
 
    `specialize` は、型を受け取る第 2 引数 `_ty` を使わない。
    レコードのラベルの並びは、`CRecord ls` 自身が持っているからである。
@@ -578,9 +577,20 @@ let rebuild c ws =
    `rows <> []` のときにその列がワイルドカードになっている行がなければ、
    どの行の先頭もコンストラクタなので、`roots` は空にならない。
 
-   `close_variant_rows` は、行列を分割しながら再帰する。
-   コンストラクタごとに specialize した行列でも、
-   入れ子のヴァリアントの行を閉じる必要があるからである。
+   `close_variant_rows` は、列を 1 つずつ取り出して、その列だけで判定する。
+   ほかの列のパターンで行を絞り込むことはしない。
+   網羅性の判定(§10.10)のように左の列から順に絞り込むと、列の順序で型が変わる。
+   たとえば `case (true, #A)` と `case (false, _)` では、
+   1 番目の列の `true` で絞り込んだ行列に 2 番目の列のワイルドカードがなく、行を閉じることになる。
+   2 つの列を入れ替えた `case (#A, true)` と `case (_, false)` では閉じない。
+   レコードの列は型の行に並ぶフィールドの順なので、
+   型に書いたフィールドの順序で、受理されるかどうかが変わってしまう(LangSpec §18.3 に反する)。
+
+   1 つの列の中では、コンストラクタごとに specialize して、入れ子の位置の列をたどる。
+   その位置に来る値は、同じコンストラクタを書いた行か、
+   その位置を囲む位置がワイルドカードの行だけが受け取るからである。
+   `specialize` は、囲む位置がワイルドカードの行を、中の位置もすべてワイルドカードの行に展開する。
+   そのため、`case Some(#A)` と `case _` では、`Some` の中の行を閉じない。
 
    行を閉じる操作は型を書き換えるので、いつ実行するかで結果が変わる。
    そのため、§10.13 の検査キューが必要になる。
@@ -596,17 +606,18 @@ let close_row ty =
 let rec close_variant_rows rows tys =
   match tys with
   | [] -> ()
-  | ty0 :: tys_tail ->
+  | ty :: tys_tail ->
       if rows <> [] then (
-        let ty0 = repr ty0 in
-        let has_default = List.exists (fun r -> match r with IWild :: _ -> true | _ -> false) rows in
-        let roots =
-          List.sort_uniq compare (List.concat_map (fun r -> match r with h :: _ -> Option.to_list (ctor_of h ty0) | [] -> []) rows)
-        in
-        if (not has_default) && roots <> [] then close_row ty0;
-        let ty = repr ty0 in
-        List.iter (fun c -> close_variant_rows (specialize c ty rows) (sub_types c ty @ tys_tail)) roots;
-        close_variant_rows (default_matrix rows) tys_tail)
+        close_column (List.map List.hd rows) ty;
+        close_variant_rows (List.map List.tl rows) tys_tail)
+
+and close_column col ty0 =
+  let ty0 = repr ty0 in
+  let has_default = List.mem IWild col in
+  let roots = List.sort_uniq compare (List.filter_map (fun h -> ctor_of h ty0) col) in
+  if (not has_default) && roots <> [] then close_row ty0;
+  let ty = repr ty0 in
+  List.iter (fun c -> close_variant_rows (specialize c ty (List.map (fun h -> [ h ]) col)) (sub_types c ty)) roots
 
 (* ## 10.10 アルゴリズム I による反例の構成
 
