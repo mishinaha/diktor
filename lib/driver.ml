@@ -1789,7 +1789,15 @@ let main () =
       safe_exit 64
   | Ok options -> (
       try
-        run_with options;
+        (* 診断を書く前に stdout を flush する。
+           safe_exit も stdout を先に flush するが、それでは足りない。
+           stderr のバッファ(64 KiB)に収まらない長い診断は、書いている途中で一部が出力され、
+           まだバッファにあるプログラムの出力より前に現れるからである。
+           flush の失敗は、safe_exit と同じ理由で無視する *)
+        (try run_with options
+         with ex ->
+           (try flush stdout with Sys_error _ -> ());
+           raise ex);
         (* 正常終了も safe_exit を通す。
            通さないと、stderr に書けずに警告がバッファに残っているとき、
            at_exit の flush が失敗して、終了コードが 0 ではなく 2 になる *)
