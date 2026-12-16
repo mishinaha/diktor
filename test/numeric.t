@@ -641,3 +641,239 @@ let のパターンに書いたリテラルも、同じ検査を受ける。let 
   ! <stdin>:3:7: 型エラー: 数値リテラル 2147483648 は Int32 の範囲を超えます
   g : () => Int64 = <fn>
   _ : Int64 = 2147483648
+
+網羅漏れの反例は、どのガードなしの節にも一致しない値でなければならない(LangSpec §11.2)。
+2 進と 8 進の 0、接尾辞 f64 の付いた 0 も、反例の候補の 0 と同じ値として扱う:
+
+  $ cat > cxradix.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 0b0 => 1 }
+  > let b(x: Int32): Int32 = x match { case 0o0 => 1 }
+  > let c(x: Int32): Int32 = x match { case -0b0 => 1 }
+  > let d(x: Int64): Int32 = x match { case 0b0i64 => 1 }
+  > let e(x: Int32): Int32 = x match { case 0 => 1 case 0b1 => 2 }
+  > let f(x: Int32): Int32 = x match { case 0 => 1 case 1 => 2 case 2 => 3 case 0b11 => 4 case 0o4 => 5 }
+  > let g(x: (Int32, Boolean)): Int32 = x match { case (0b0, true) => 1 }
+  > let h(x: Option[Int32]): Int32 = x match { case Some(0o0) => 1 case None => 2 }
+  > let i(0b0: Int32): Int32 = 1
+  > let j(x: {n: Int64, s: String}): Int32 = x match { case {n = 0o0, s = ""} => 1 }
+  > let k = fn(x) => x match { case 0b0 => 1i32 }
+  > KEL
+  $ diktor --type-check cxradix.kel
+  a : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  b : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  c : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  d : (Int64) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  e : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 2 が漏れています
+  f : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 5 が漏れています
+  g : ((Int32, Boolean)) => Int32
+  ⚠ match が非網羅的です。たとえば (1, true) が漏れています
+  h : (Option[Int32]) => Int32
+  ⚠ match が非網羅的です。たとえば Some(1) が漏れています
+  i : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  j : ({n: Int64, s: String}) => Int32
+  ⚠ match が非網羅的です。たとえば {n = 1, s = _} が漏れています
+  k : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 1 が漏れています
+  $ cat > cxfloat.kel <<'KEL'
+  > let a(x: Float64): Int32 = x match { case 0f64 => 1 }
+  > let b(x: Float64): Int32 = x match { case -0f64 => 1 }
+  > let c(x: Float64): Int32 = x match { case 0.0 => 1 case 1f64 => 2 }
+  > let d = fn(x) => x match { case 0f64 => 1i32 }
+  > let e(x: Option[Float64]): Int32 = x match { case Some(0f64) => 1 case None => 2 }
+  > KEL
+  $ diktor --type-check cxfloat.kel
+  a : (Float64) => Int32
+  ⚠ match が非網羅的です。たとえば 1.0 が漏れています
+  b : (Float64) => Int32
+  ⚠ match が非網羅的です。たとえば 1.0 が漏れています
+  c : (Float64) => Int32
+  ⚠ match が非網羅的です。たとえば 2.0 が漏れています
+  d : (Float64) => Int32
+  ⚠ match が非網羅的です。たとえば 1.0 が漏れています
+  e : (Option[Float64]) => Int32
+  ⚠ match が非網羅的です。たとえば Some(1.0) が漏れています
+
+Int32 の -0xFFFFFFFF と、Int64 の -0xFFFFFFFFFFFFFFFF は 1 である。候補の 1 は飛ばして 2 を示す。
+Int64 の -0xFFFFFFFF は 1 でないので、cxneg の d では 1 も正しい反例だが、検査は列の型を見ないので 2 を示す。
+示した値を渡すと、どの節にも一致しない:
+
+  $ cat > cxneg.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 0 => 1 case -0xFFFFFFFF => 2 }
+  > let b(x: Int64): Int32 = x match { case 0 => 1 case -0xFFFFFFFFFFFFFFFF => 2 }
+  > let c(x: Int32): Int32 = x match { case 0 => 1 case 1 => 2 case -0b11111111111111111111111111111110 => 3 }
+  > let d(x: Int64): Int32 = x match { case 0 => 1 case -0xFFFFFFFF => 2 }
+  > KEL
+  $ diktor --type-check cxneg.kel
+  a : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 2 が漏れています
+  b : (Int64) => Int32
+  ⚠ match が非網羅的です。たとえば 2 が漏れています
+  c : (Int32) => Int32
+  ⚠ match が非網羅的です。たとえば 3 が漏れています
+  d : (Int64) => Int32
+  ⚠ match が非網羅的です。たとえば 2 が漏れています
+  $ cat > cxrun.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 0 => 1 case -0xFFFFFFFF => 2 }
+  > echoln(show(a(1)))
+  > echoln(show(a(2)))
+  > KEL
+  $ diktor cxrun.kel; echo "exit: $?"
+  ⚠ match が非網羅的です。たとえば 2 が漏れています
+  2
+  実行時エラー: match のどの節にも一致しません: 2
+  exit: 3
+
+同じ値を別の表記で書いた節は、到達できない節として報告する。
+0x1f64 は接尾辞の付いた浮動小数ではなく、16 進の整数 8036 である(dupsame の c):
+
+  $ cat > dupnew.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 0b0 => 1 case 0 => 2 case _ => 3 }
+  > let b(x: Int32): Int32 = x match { case 0 => 1 case 0o0 => 2 case _ => 3 }
+  > let c(x: Int32): Int32 = x match { case 0b0 => 1 case 0x0 => 2 case _ => 3 }
+  > let d(x: Int64): Int32 = x match { case 0b0i64 => 1 case 0i64 => 2 case _ => 3 }
+  > let e(x: Int32): Int32 = x match { case 0xFFFFFFFF => 1 case 0b11111111111111111111111111111111 => 2 case _ => 3 }
+  > let f(x: Float64): Int32 = x match { case 1.0 => 1 case 1f64 => 2 case _ => 3 }
+  > let g(x: Float64): Int32 = x match { case 0.0 => 1 case -0f64 => 2 case _ => 3 }
+  > let h(x: Float64): Int32 = x match { case 9007199254740993f64 => 1 case 9007199254740992f64 => 2 case _ => 3 }
+  > let i(x: (Int32, Boolean)): Int32 = x match { case (0b11, _) => 1 case (3, true) => 2 case _ => 3 }
+  > KEL
+  $ diktor --type-check dupnew.kel
+  a : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  b : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  c : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  d : (Int64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  e : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  f : (Float64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  g : (Float64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  h : (Float64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  i : ((Int32, Boolean)) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  $ cat > dupsame.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 1 => 1 case 0x1 => 2 case _ => 3 }
+  > let b(x: Int32): Int32 = x match { case 0b0 => 1 case 0o0 => 2 case _ => 3 }
+  > let c(x: Int64): Int32 = x match { case 0x1f64 => 1 case 8036 => 2 case _ => 3 }
+  > let d(x: Float64): Int32 = x match { case 0.0 => 1 case -0.0 => 2 case _ => 3 }
+  > let e(x: Float64): Int32 = x match { case 1. => 1 case 10e-1 => 2 case _ => 3 }
+  > KEL
+  $ diktor --type-check dupsame.kel
+  a : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  b : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  c : (Int64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  d : (Float64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  e : (Float64) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  $ printf 'let f(x: Int32): Int32 = x match { case 0b0 => 1 case 0 => 2 case _ => 3 }\n' > dupstrict.kel
+  $ diktor --type-check --strict-exhaustive dupstrict.kel; echo "exit: $?"
+  f : (Int32) => Int32
+  ⚠ 第 2 節は到達不能です(冗長)
+  exit: 1
+
+Int32 と Int64 の片方だけで同じ値になる表記の組は、報告しない。
+報告しない組は到達できないだけで、結果は変わらない。違う値の組では、第 2 節に届く:
+
+  $ cat > dupmiss.kel <<'KEL'
+  > let a(x: Int32): Int32 = x match { case 0xFFFFFFFF => 1 case -1 => 2 case _ => 3 }
+  > let b(x: Int64): Int32 = x match { case 4294967295 => 1 case 0xFFFFFFFF => 2 case _ => 3 }
+  > let c(x: Int64): Int32 = x match { case 0xFFFFFFFFFFFFFFFF => 1 case -1 => 2 case _ => 3 }
+  > let d(x: Int32): Int32 = x match { case 0x80000000 => 1 case -2147483648 => 2 case _ => 3 }
+  > KEL
+  $ diktor --type-check dupmiss.kel
+  a : (Int32) => Int32
+  b : (Int64) => Int32
+  c : (Int64) => Int32
+  d : (Int32) => Int32
+  $ cat > dupdistinct.kel <<'KEL'
+  > let a(x: Int64): Int32 = x match { case 0xFFFFFFFF => 1 case -1 => 2 case _ => 3 }
+  > let b(x: Int64): Int32 = x match { case 0x7FFFFFFFFFFFFFFF => 1 case -1 => 2 case _ => 3 }
+  > let c(x: Int64): Int32 = x match { case 9007199254740993 => 1 case 9007199254740992 => 2 case _ => 3 }
+  > let d(x: Int64): Int32 = x match { case 0x80000000 => 1 case -2147483648 => 2 case _ => 3 }
+  > let e(x: Float64): Int32 = x match { case 0.1 => 1 case 0.10000000000000002 => 2 case _ => 3 }
+  > let f(x: Float64): Int32 = x match { case 5e-324 => 1 case 0.0 => 2 case _ => 3 }
+  > let g(x: Int64): Int32 = x match { case 0x1f64 => 1 case 1 => 2 case _ => 3 }
+  > let h(x: Int32): Int32 = x match { case 0b0 if x < 0 => 1 case 0 => 2 case _ => 3 }
+  > let id[A](y: A): A = y
+  > let i(n: Int64): Int32 = {
+  >   let k = id(fn(x) => x match { case 0xFFFFFFFF => 1  case -1 => 2  case _ => 3 })
+  >   k(n)
+  > }
+  > echoln(show(a(-1i64)))
+  > echoln(show(b(-1i64)))
+  > echoln(show(c(9007199254740992i64)))
+  > echoln(show(d(-2147483648i64)))
+  > echoln(show(e(0.10000000000000002)))
+  > echoln(show(f(0.0)))
+  > echoln(show(g(1i64)))
+  > echoln(show(h(0)))
+  > echoln(show(i(-1i64)))
+  > KEL
+  $ diktor dupdistinct.kel
+  2
+  2
+  2
+  2
+  2
+  2
+  2
+  2
+  2
+
+反例の中の _ は、その位置の任意の値を表す。
+ただし、行の末尾が開いている構造的ヴァリアントの位置では、節がその位置に挙げていないケースの値を表す。
+(_, true) は、節に挙げた (#Click(_), true) を含まない:
+
+  $ cat > cxopen.kel <<'KEL'
+  > let f(ev, on: Boolean): Int32 = (ev, on) match { case (#Click(n), true) => n case (_, false) => 0 }
+  > echoln(show(f(#Click(7), true)))
+  > echoln(show(f(#Key, true)))
+  > KEL
+  $ diktor cxopen.kel; echo "exit: $?"
+  ⚠ match が非網羅的です。たとえば (_, true) が漏れています
+  7
+  実行時エラー: match のどの節にも一致しません: (#Key, true)
+  exit: 3
+
+行の末尾が開いているレコードの位置では、検査の時点で分かっているフィールドだけを書く。
+(1,) は、ほかのフィールドを持つ (1, 5) にも当てはまる:
+
+  $ cat > cxopenrec.kel <<'KEL'
+  > let f[R](t: {_item: Int32 extends R}): String = t match { case {_item = 0, ...r} => "z" }
+  > echoln(f((0, 5)))
+  > echoln(f((1, 5)))
+  > KEL
+  $ diktor cxopenrec.kel; echo "exit: $?"
+  ⚠ match が非網羅的です。たとえば (1,) が漏れています
+  z
+  実行時エラー: match のどの節にも一致しません: (1, 5)
+  exit: 3
+
+フィールドの型が値を持たないときは、示した形の値が存在しないことがある。
+f が受け取れる値は Ok だけなので、Err(_) の値は作れない:
+
+  $ cat > cxnever.kel <<'KEL'
+  > newtype Res[A, E] = Ok(A) | Err(E)
+  > let f(r: Res[Int32, Never]): Int32 = r match { case Ok(n) => n }
+  > echoln(show(f(Ok(1))))
+  > KEL
+  $ diktor cxnever.kel; echo "exit: $?"
+  ⚠ match が非網羅的です。たとえば Err(_) が漏れています
+  1
+  exit: 0
