@@ -648,3 +648,92 @@ module 名そのものは予約しない。組み込みにない名前を、同�
   $ diktor --prelude visbipre.kel --type-check visbiuse.kel
   ! visbipre.kel:1:14: 型エラー: module Ref の new は組み込みの Ref.new と同名です(組み込みの名前は宣言できません)
   [1]
+
+可視性は名前ごとでなく宣言ごとに決まる。
+参照が指す宣言に pub があれば、後ろに同じ名前の pub のない宣言があっても参照できる:
+
+  $ cat > visdecl1.kel <<'KEL'
+  > module M { pub let a: Int32 = 1 }
+  > echoln(show(M.a))
+  > module M { let a: Int32 = 2; pub let b(): Int32 = a }
+  > echoln(show(M.b()))
+  > KEL
+  $ diktor visdecl1.kel; echo "exit: $?"
+  1
+  2
+  exit: 0
+  $ diktor --via-ir visdecl1.kel; echo "exit: $?"
+  1
+  2
+  exit: 0
+
+pub のない宣言の後ろから参照すると、その宣言を指すので、型エラーになる:
+
+  $ cat > visdecl2.kel <<'KEL'
+  > module M { pub let a: Int32 = 1 }
+  > module M { let a: Int32 = 2 }
+  > echoln(show(M.a))
+  > KEL
+  $ diktor visdecl2.kel; echo "exit: $?"
+  ! visdecl2.kel:3:13: 型エラー: M.a は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+
+参照が指す宣言に pub がなければ、後ろに同じ名前の pub の宣言があっても参照できない。
+宣言より前からの参照は、最初の完全なシグネチャの宣言を指すので、その宣言の可視性で決まる:
+
+  $ cat > visdecl3.kel <<'KEL'
+  > module M { let a: Int32 = 1 }
+  > echoln(show(M.a))
+  > module M { pub let a: Int32 = 2 }
+  > KEL
+  $ diktor visdecl3.kel; echo "exit: $?"
+  ! visdecl3.kel:2:13: 型エラー: M.a は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+  $ cat > visdecl4.kel <<'KEL'
+  > let f(): Int32 @ {} = M.h()
+  > module M { let h(): Int32 @ {} = 5; pub let h(): Int32 = 6 }
+  > echoln(show(f()))
+  > KEL
+  $ diktor visdecl4.kel; echo "exit: $?"
+  ! visdecl4.kel:1:23: 型エラー: M.h は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+
+let rec の群と extern の宣言も、それぞれの pub の有無で決まる:
+
+  $ cat > visdecl5.kel <<'KEL'
+  > module M {
+  >   pub let rec even(n: Int32): Boolean = if n == 0 then true else odd(n - 1)
+  >   and odd(n: Int32): Boolean = if n == 0 then false else even(n - 1)
+  >   extern "C" let sqrt(x: Float64): Float64
+  > }
+  > echoln(show(M.even(4)))
+  > module M { let even: Int32 = 0; pub let odd: Int32 = 1; pub let sqrt: Int32 = 2 }
+  > echoln(show(M.odd) + " " + show(M.sqrt))
+  > KEL
+  $ diktor visdecl5.kel; echo "exit: $?"
+  true
+  1 2
+  exit: 0
+  $ sed '2s/pub let rec/let rec/; 6s/.*/let r = M.odd(1)/' visdecl5.kel > visdecl6.kel
+  $ diktor visdecl6.kel; echo "exit: $?"
+  ! visdecl6.kel:6:9: 型エラー: M.odd は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+  $ sed '6s/.*/let r = M.sqrt(1.0)/' visdecl5.kel > visdecl7.kel
+  $ diktor visdecl7.kel; echo "exit: $?"
+  ! visdecl7.kel:6:9: 型エラー: M.sqrt は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+
+対話的な実行で、失敗した入力の宣言は、前の宣言の可視性に影響しない:
+
+  $ diktor --repl <<'EOF2'
+  > module M { pub let a: Int32 = 1 }
+  > module M { let a: Int32 = 2; pub let z(): Int32 = nothere }
+  > M.a
+  > module M { let a: Int32 = 2 }
+  > M.a
+  > EOF2
+  M.a : Int32 = 1
+  ! <stdin>:2:51: 型エラー: 未束縛の変数: nothere
+  _ : Int32 = 1
+  M.a : Int32 = 2
+  ! <stdin>:5:1: 型エラー: M.a は module M の外からは参照できません(pub を付けてください)
