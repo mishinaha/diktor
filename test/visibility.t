@@ -723,6 +723,25 @@ let rec の群と extern の宣言も、それぞれの pub の有無で決ま�
   ! visdecl7.kel:6:9: 型エラー: M.sqrt は module M の外からは参照できません(pub を付けてください)
   exit: 1
 
+修飾を案内する診断も、その位置で修飾名が指す宣言に pub があるときだけ候補を挙げる:
+
+  $ cat > visdecl8.kel <<'KEL'
+  > module M { pub let a: Int32 = 1 }
+  > let y = a
+  > module M { let a: Int32 = 2 }
+  > KEL
+  $ diktor visdecl8.kel; echo "exit: $?"
+  ! visdecl8.kel:2:9: 型エラー: 未束縛の変数: a(M.a と修飾してください)
+  exit: 1
+  $ cat > visdecl9.kel <<'KEL'
+  > module M { let a: Int32 = 1 }
+  > let y = a
+  > module M { pub let a: Int32 = 2 }
+  > KEL
+  $ diktor visdecl9.kel; echo "exit: $?"
+  ! visdecl9.kel:2:9: 型エラー: 未束縛の変数: a
+  exit: 1
+
 対話的な実行で、失敗した入力の宣言は、前の宣言の可視性に影響しない:
 
   $ diktor --repl <<'EOF2'
