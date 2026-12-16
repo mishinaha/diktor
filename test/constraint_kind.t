@@ -167,10 +167,11 @@ let rec の再帰群、ブロックの中の束縛、extern:
   ! k21many.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
   exit: 1
 
-`[_]` を付けずに書いた型パラメータが、束縛の型やメソッドの型に現れず、本体の注釈でもカインドが決まらないとき、そのカインドは Type になる。
+`[_]` を付けずに書いた型パラメータを、束縛の型にもメソッドの型にも書かず、本体の注釈でもカインドが決まらないとき、そのカインドは Type になる。
 カインドが型クラスのパラメータと食い違えば、カインドの不一致を報告する(absent1、absent2)。
 一致すれば、曖昧性のエラーのままである(k35ambiguous と、`[_]` を付けた absent3、absent4)。
-本体の注釈でカインドが決まるときは、そのカインドで比べる(absent5):
+本体の注釈でカインドが決まるときは、そのカインドで比べる(absent5)。
+型エイリアスの引数にだけ書いた型パラメータは、展開した型に現れなくても、書いた位置からカインドが決まる(absent6):
 
   $ cat > absent1.kel <<'KEL'
   > type class Functor[F[_]] { val map[A, B]: (F[A], (A) => B) => F[B] }
@@ -212,6 +213,14 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > KEL
   $ diktor absent5.kel; echo "exit: $?"
   ! absent5.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  exit: 1
+  $ cat > absent6.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > type Ph[F[_]] = Int32
+  > type class P[A] { val pp[B: Fu]: (A, Ph[B]) => String }
+  > KEL
+  $ diktor absent6.kel; echo "exit: $?"
+  ! absent6.kel:3:1: 型エラー: 曖昧な制約: メソッド pp の型パラメータ B の制約 Fu をメソッドの型から決められません(メソッドの型に現れない型パラメータに制約が付いています)
   exit: 1
 
 完全なシグネチャを持つ束縛を、宣言の検査より先に使う形では、使う位置の型エラーが先に出ることがある。

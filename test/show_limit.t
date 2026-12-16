@@ -1,11 +1,12 @@
 実行時エラーの診断に書く値の表記を、32,768 バイトで打ち切ることの検査である(LangSpec §15.5、IRSpec 付録 B)。
 打ち切った表記の末尾には、17 バイトの印 …(以下省略) が付く。
-どのプログラムも照合に失敗し、後始末(cleanup)を実行してから、終了コード 3 で終わる。
 
-長い行を期待出力に書かないように、show_value は、診断から値の表記だけを取り出し、バイト数、先頭、末尾を書く:
+長い行を期待出力に書かないように、show_value は、診断から値の表記だけを取り出し、バイト数、先頭、末尾を書く。
+show_value で実行するプログラムは、どれも照合に失敗し、後始末(cleanup)を実行してから、終了コード 3 で終わる。
+表記は \ を含むので、echo ではなく printf で書く(echo が \ を解釈するシェルがある):
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
-  $ show_value() { diktor "$1.kel" 2> "$1.err"; echo "exit: $?"; sed -n 's/^実行時エラー: \(match のどの節にも\|パターンに値が\)一致しません: //p' "$1.err" | tr -d '\n' > "$1.val"; echo "$(wc -c < "$1.val") $(head -c 24 "$1.val") .. $(tail -c 35 "$1.val")"; }
+  $ show_value() { diktor "$1.kel" 2> "$1.err"; echo "exit: $?"; sed -n 's/^実行時エラー: \(match のどの節にも\|パターンに値が\)一致しません: //p' "$1.err" | tr -d '\n' > "$1.val"; printf '%s %s .. %s\n' "$(wc -c < "$1.val")" "$(head -c 24 "$1.val")" "$(tail -c 35 "$1.val")"; }
 
 可変配列を通して自分を含む値の表記には、終わりがない。
 打ち切らなければ、診断を書き終えられず、後始末も実行できない。match と let のパターンのどちらでも打ち切る。
@@ -78,7 +79,7 @@ cancel 節の中の照合の失敗は、抑制の記録になる。その中の�
   cleanup
   outer
   exit: 3
-  $ sed -n 's/^cancel 節で例外が抑制されました: match のどの節にも一致しません: //p' supp.err | tr -d '\n' > supp.val; echo "$(wc -c < supp.val) $(head -c 24 supp.val) .. $(tail -c 35 supp.val)"
+  $ sed -n 's/^cancel 節で例外が抑制されました: match のどの節にも一致しません: //p' supp.err | tr -d '\n' > supp.val; printf '%s %s .. %s\n' "$(wc -c < supp.val)" "$(head -c 24 supp.val)" "$(tail -c 35 supp.val)"
   32782 Link(<mutable [Link(<mut .. nk(<mutable [Link(…(以下省略)
   $ tail -n 1 supp.err
   実行時エラー: ゼロ除算です
@@ -307,7 +308,7 @@ Show のインスタンスが返した文字列は、プログラムの作った
   > TXT
   $ diktor --repl < repl.txt > repl.out 2>&1; echo "exit: $?"
   exit: 0
-  $ while IFS= read -r line; do n=$(printf '%s' "$line" | wc -c); if [ "$n" -lt 200 ]; then printf '%s\n' "$line"; else echo "$n $(printf '%s' "$line" | head -c 24) .. $(printf '%s' "$line" | tail -c 35)"; fi; done < repl.out
+  $ while IFS= read -r line; do n=$(printf '%s' "$line" | wc -c); if [ "$n" -lt 200 ]; then printf '%s\n' "$line"; else printf '%s %s .. %s\n' "$n" "$(printf '%s' "$line" | head -c 24)" "$(printf '%s' "$line" | tail -c 35)"; fi; done < repl.out
   mk : (Int32, T) => T = <fn>
   _ : T = N(N(N(L, L), N(L, L)), N(N(L, L), N(L, L)))
   32793 x : T = N(N(N(N(N(N(N(N( .. N(N(L, L), N(L, L)…(以下省略)
