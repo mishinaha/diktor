@@ -2108,6 +2108,7 @@ and elab_exp' env level eff node e =
    module の値の別名が指す修飾名が環境にあり、`pending_sigs` にないものがそれである。
    `pending_sigs` は、完全なシグネチャを先に登録しただけで、まだ束縛していない名前の集合である。
    パス 1c が名前を入れ、束縛の検査が終わったとき(再帰群では群の名前を束縛するとき)に除く。
+   同じ名前の extern を、完全なシグネチャの値より前に宣言したときは、extern を束縛するときに除く。
    3 番目は、module の外に書いたときに指すもの、つまり環境をそのまま引いた結果である。
    4 番目は、その module が後ろで宣言する完全なシグネチャの値である。
    3 番目で見つかったものが、プレリュードの値でもクラスのメソッドでもない宣言、
@@ -6653,6 +6654,9 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           check_tparam_constraints ~rigids dps;
           if dps <> [] then Tree.set_dict node (Tree.DAbs dps);
           emit (Binding (Type.display ex.T.ex_name ^ " : " ^ Show.show ty));
+          (* 後ろに同じ名前の完全なシグネチャの値があると、パス 1c がその名前を登録している。
+             ここから後ろの参照は、この extern を指す *)
+          Hashtbl.remove pending_sigs ex.T.ex_name;
           add_top env ex.T.ex_name ty (Tree.GDecl (Tree.oid_of node, ex.T.ex_name))
       | T.DNewtype _ -> env (* パス 1 で登録済み。フィールドの型の検査も登録のときに済んでいる *)
       | T.DEffect _ -> env (* パス 1 で登録済み *)
