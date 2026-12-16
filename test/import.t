@@ -396,6 +396,27 @@ from と import の間で改行してもよい:
   ! m3.kel:1:23: import エラー: ./lib/a の Inner は公開されていません
   [1]
 
+import M.n の M が module でない宣言の名前のときは、公開されていてもいなくても、module でないと診断する。
+同じ名前の型があっても、公開されていない module があれば、公開されていないと診断する:
+
+  $ cat > pv/lib/b.kel <<'KEL'
+  > pub type class K[A] { val km: (A) => String }
+  > pub newtype N = MkN(Int32)
+  > pub effect E = { op: () => Unit }
+  > pub type T = Int32
+  > type class H[A] { val hm: (A) => String }
+  > pub newtype Q = MkQ(Int32)
+  > module Q { pub let f: Int32 = 1 }
+  > KEL
+  $ for n in K.km N.f E.op T.x H.hm Q.f; do printf 'from "./lib/b" import %s\n' $n > pv/m4.kel; (cd pv && diktor m4.kel); done
+  ! m4.kel:1:23: import エラー: ./lib/b の K は module ではありません
+  ! m4.kel:1:23: import エラー: ./lib/b の N は module ではありません
+  ! m4.kel:1:23: import エラー: ./lib/b の E は module ではありません
+  ! m4.kel:1:23: import エラー: ./lib/b の T は module ではありません
+  ! m4.kel:1:23: import エラー: ./lib/b の H は module ではありません
+  ! m4.kel:1:23: import エラー: ./lib/b の Q は公開されていません
+  [1]
+
 名前の衝突。2 つの import が別々の宣言を同じ名前で束縛するとエラーになる。
 シンボリックリンクを通した別のパスで、同じ宣言を重ねて束縛するのはエラーにならない。
 import した名前と同じ名前をトップレベルで宣言することと、import した型のコンストラクタと同じ名前のコンストラクタを宣言することもエラーになる:
@@ -596,6 +617,27 @@ module の中に同じ名前の公開の値が 2 個以上あるときは、最�
   $ (cd blk && diktor v6.kel); echo "exit: $?"
   1
   exit: 0
+
+import M で修飾して参照したときも、同じ公開の値を指す。
+module の中の参照は、それぞれの位置で見える宣言を指す:
+
+  $ cat > blk/lib/q.kel <<'KEL'
+  > pub module P { let a: Int32 = 1; pub let g(): Int32 = a }
+  > pub module P { pub let a: Int32 = 2 }
+  > module P { let a: Int32 = 3; let b: Int32 = 4 }
+  > pub module P { pub let h(): Int32 = a }
+  > KEL
+  $ printf 'from "./lib/q" import { P, P.a }\necholn(show(P.a) + " " + show(a) + " " + show(P.g()) + " " + show(P.h()))\n' > blk/v7.kel
+  $ (cd blk && diktor v7.kel); echo "exit: $?"
+  2 2 1 3
+  exit: 0
+  $ (cd blk && diktor --via-ir v7.kel); echo "exit: $?"
+  2 2 1 3
+  exit: 0
+  $ printf 'from "./lib/q" import P\necholn(show(P.b))\n' > blk/v8.kel
+  $ (cd blk && diktor v8.kel); echo "exit: $?"
+  ! v8.kel:2:13: 型エラー: 未束縛の変数: P.b
+  exit: 1
 
 コマンド行で連結したファイルは全体で 1 個の起点になり、どのファイルの先頭に書いた import も全体から見える:
 
