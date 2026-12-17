@@ -1460,3 +1460,36 @@ q の行を共有すると、2 回の tie のレコードの行が一致し、�
   > KEL
   $ inv orderrow_a.kel orderrow_b.kel
   differ: exit 0 / 0
+
+§18.2 の文面では除かれない形。Heap の引数が、値の型を含む型 Tag[H] になる。
+Tag[H] は値の型として使わないので、§18.2 の 2 つ目の除外の文には当たらないが、a の型は q の行を共有するかどうかで変わる。
+§18.2 をどう直すかは決まっていない。この組は、いまの動作を記録する:
+
+  $ cat > orderheaparg_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > newtype Tag[A] = MkTag
+  > let tie[H](x: H, f: () => Unit @ Heap[Tag[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(2147483647, q); let b = tie(1i64, q); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaparg_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > newtype Tag[A] = MkTag
+  > let tie[H](x: H, f: () => Unit @ Heap[Tag[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(2147483647, q); let b = tie(1i64, q); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderheaparg_a.kel orderheaparg_b.kel
+  differ: exit 0 / 0
