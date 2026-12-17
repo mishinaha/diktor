@@ -240,8 +240,8 @@ let rec occurs_adjust tv lvl t =
    | `Unbound` | 制約の集合に加え、制約つき変数の一覧(`class_vars`)にも追加する |
    | `Rigid` / `Generic` | 宣言されていない制約ならエラーにし、直し方を案内する |
    | `TCon` | インスタンス表を引き、インスタンスの前提(`ii_premises`)を型引数へ伝播する |
-   | `TRecord` / `TVariant` | クラスが構造的導出を有効にしていれば、閉じた行の各フィールドへ伝播する |
-   | `TApp` | 制約を付けられないのでエラーにする |
+   | `TRecord` / `TVariant` | クラスが構造的導出を有効にしていれば、閉じた行の各フィールドへ伝播する。行の末尾が `Unbound` なら判定を保留する |
+   | `TApp` | 先頭が `Unbound` なら判定を保留する。それ以外は制約を付けられないのでエラーにする |
 
    `Generic` に制約が要求されるのは、
    宣言の型スキームの中(newtype のフィールドの型やクラスメソッドの型)で制約つきエイリアスを展開したときである。
@@ -315,10 +315,46 @@ let rec occurs_adjust tv lvl t =
    置き換えは表示のためだけのもので、セルを書き換えない(`subst_unbound`)。
    `repr` が経路圧縮を行うので、一時的に `Link` を張って表示してから戻す方法は使えない。
 
-   `TApp` に制約を付けられないのは、修飾型を持たないからである。
+   先頭がスコーレム定数の `TApp` に制約を付けられないのは、修飾型を持たないからである。
    Haskell は `Show (f a)` のような制約を残して解決を後回しにできるが、
    本実装の制約は、型変数か、具体型の先頭の型構成子にしか付けられない。
    `TApp` への制約を扱うには、制約を型と一緒に受け渡す仕組みが必要になる。
+
+   ### 判定の保留
+
+   行の末尾が `Unbound` のレコードとヴァリアント、先頭が `Unbound` の `TApp` は、
+   要求を受け取った時点では、制約を満たすかどうかが決まらない。
+   後の単一化で行が閉じるか先頭の型構成子が決まれば、判定できるようになる。
+   `#Red == c` では、左の被演算子の型 `#Red | _R1` に `Eq` が要求された後で、
+   `c` の型との単一化が行を閉じる。
+   要求を受け取った時点でエラーにすると、被演算子や型注釈のフィールドの順序を入れ替えただけで、
+   受理するかどうかが変わる。
+
+   そこで `add_class` は、この 2 つの形の要求を一覧 `deferred` に記録し、判定を先に延ばす。
+   型を分解しながら要求を伝播するので、保留するのは、型の全体ではなく、まだ決まらない部分である。
+   `settle_deferred` が一覧の要求を調べ直す。第11章は、これを束縛の終わりと宣言の終わりに呼び出す。
+
+   - 行が閉じたか、先頭が決まった要求は、ほかの要求と同じ規則で判定する。
+   - まだ決まらない要求のうち、引数 `keep` の条件を満たすものは、一覧に戻す。
+   - それ以外の、まだ決まらない要求は、エラーにする。
+
+   一般化する束縛の終わりでは、`keep` に §8.9 の `outside` を渡し、
+   その束縛で一般化する変数とその束縛の型パラメータのどちらも含まない要求だけを戻す。
+   そうした変数は、一般化の後では使うたびに別の型に置き換わるので、後で決まることがない。
+   一般化しない束縛の終わりでは、どの要求も戻す。
+   宣言の終わりでは `keep` を渡さず、まだ決まらない要求をすべてエラーにする。
+
+   保留できるのは、`deferral` が真を返す型の要求だけである。
+   第11章は、宣言を順に検査する間と、`type_of_expr` の間だけ保留を有効にする。
+   対話的な実行の結果の表示(§16.8)は、`add_class` が成功するかどうかで表示の仕方を選ぶので、
+   そこで保留すると、満たさない制約を満たすものとして扱ってしまう。
+
+   エラーの位置は、要求を生じた最も内側のノードの位置にする。
+   位置を知っているのは第11章の `at_node` だけなので、保留した要求は、はじめは位置を持たない。
+   `at_node` は、入口で `deferred_mark` の番号を取り、正常に終わるときに `locate_deferred` を呼び出して、
+   その番号より後に保留した、位置のない要求に自分の位置を付ける。
+   入口の番号を比べないと、親のノードが保留した要求に、後から調べた子のノードの位置が付く。
+   位置のない要求だけを一覧 `unlocated` に分けて持つので、1 つの要求に位置を付ける処理は 1 回で済む。
 
    ### 制約つき変数の一覧 class_vars
 
@@ -413,6 +449,55 @@ let subst_unbound v t ty =
   in
   go ty
 
+(* 保留した要求。d_seq は通し番号、d_via は add_class の via である。
+   d_loc は要求を生じたノードの位置で、at_node が付けるまでは None である *)
+type deferred = { d_seq : int; mutable d_loc : Location.span option; d_ty : ty; d_cls : oid; d_via : (ty * oid) option }
+
+(* まだ決まらない型の要求を保留してよいかどうかを返す関数。はじめは、どの型も保留しない *)
+let deferral : (ty -> bool) ref = ref (fun _ -> false)
+
+(* 保留した要求の一覧と、そのうち位置の付いていないもの。どちらも番号の大きい順に並ぶ *)
+let deferred : deferred list ref = ref []
+let unlocated : deferred list ref = ref []
+
+(* 最後に振った通し番号。reset でも戻さないので、一覧を空にしても番号は重ならない *)
+let deferred_seq = ref 0
+
+let deferred_mark () = !deferred_seq
+
+let defer_class ?via t c =
+  incr deferred_seq;
+  let d = { d_seq = !deferred_seq; d_loc = None; d_ty = t; d_cls = c; d_via = via } in
+  deferred := d :: !deferred;
+  unlocated := d :: !unlocated
+
+(* mark より後に保留した、位置のない要求に位置を付ける *)
+let locate_deferred ~mark loc =
+  let rec go = function
+    | d :: tl when d.d_seq > mark ->
+        d.d_loc <- Some loc;
+        go tl
+    | rest -> rest
+  in
+  unlocated := go !unlocated
+
+(* f を実行する間だけ、保留してよい型を can が真を返すものに変える *)
+let with_deferral can f =
+  let saved = !deferral in
+  deferral := can;
+  Fun.protect ~finally:(fun () -> deferral := saved) f
+
+(* 行の末尾か、型の適用の先頭が、まだ決まっていない単一化変数であるかどうか *)
+let undetermined t =
+  let unbound t = match repr t with TVar { contents = Unbound _ } -> true | _ -> false in
+  let rec head t = match repr t with TApp (f, _) -> head f | t -> t in
+  match repr t with
+  | TRecord row | TVariant row -> unbound (snd (row_fields row))
+  | TApp _ as t -> unbound (head t)
+  | _ -> false
+
+let can_defer t = undetermined t && !deferral t
+
 (* via は、インスタンスの前提をたどって生じた要求のときだけ値を持つ。
    値は、たどり始めた型とクラスの組(要求の出どころ)である。
    要求が満たされないときは、その組を診断に添える *)
@@ -467,15 +552,39 @@ let rec add_class ?via t c =
           List.iter (fun (i, c2) -> if i < List.length args then add_class ?via (List.nth args i) c2) ii_premises
       | None -> fail (fun _ -> display_of n ^ " は " ^ display_of c ^ " のインスタンスではありません"))
   | (TRecord row | TVariant row) when ci.ci_derive_structural ->
-      (* 閉じた行への構造的導出(sample.kel:392-396)。開いた行には適用できない *)
+      (* 閉じた行への構造的導出(sample.kel:392-396)。開いた行には適用できない。
+         末尾がまだ決まっていない行は、後で閉じることがあるので保留する *)
       let fields, tail = row_fields row in
       (match repr tail with
       | TRowEmpty -> List.iter (fun (_, f) -> add_class ?via f c) fields
+      | _ when can_defer t -> defer_class ?via t c
       | _ ->
           fail ~ty:t (fun s ->
               "行変数を含む型 " ^ s ^ " に " ^ display_of c ^ " の構造的導出は適用できません(行が閉じていません)"))
+  | TApp _ when can_defer t -> defer_class ?via t c
   | TApp _ -> fail ~ty:t (fun s -> "制約 " ^ display_of c ^ " を " ^ s ^ " に付けられません(先頭が型変数の適用には制約を貼れません)")
   | other -> fail ~ty:other (fun s -> s ^ " は " ^ display_of c ^ " のインスタンスではありません")
+
+(* since より後に保留した要求を、保留した順に調べ直す。
+   まだ決まらない要求のうち、keep が真を返す型のものは一覧に戻し、ほかはエラーにする。
+   一覧に戻した要求と、判定の途中で新しく保留した要求には、元の要求の位置を付ける。
+   一覧は番号の大きい順に並ぶので、since 以下の番号に達したらそこで止める *)
+let settle_deferred ?(keep = fun _ -> false) ~since () =
+  (* 番号の大きい順の一覧から取り出すので、mine は保留した順に並ぶ *)
+  let rec take mine = function d :: rest when d.d_seq > since -> take (d :: mine) rest | rest -> (mine, rest) in
+  let mine, older = take [] !deferred in
+  if mine <> [] then (
+    deferred := older;
+    let outer = !deferral in
+    with_deferral (fun t -> outer t && keep t) (fun () ->
+        List.iter
+          (fun d ->
+            let mark = deferred_mark () in
+            match add_class ?via:d.d_via d.d_ty d.d_cls with
+            | () -> Option.iter (locate_deferred ~mark) d.d_loc
+            | exception Type_error msg -> (
+                match d.d_loc with Some loc -> raise (Type_error_at (loc, msg)) | None -> raise (Type_error msg)))
+          mine))
 
 (* ## 8.5 代入の 4 つの手順
 
@@ -1106,6 +1215,30 @@ let rec collect_vars t (acc : (oid, unit) Hashtbl.t) =
       collect_vars f acc;
       collect_vars rest acc
 
+(* 一般化する束縛の終わりに、判定を保留した要求(§8.4)を外側へ残してよい型かどうかを返す。
+   level は束縛の外側のレベル、tys は一般化する型である。
+   残せないのは、次のどちらかを含む型である。
+   - この束縛のスコーレム定数。型パラメータの辞書で作る証拠は、束縛の終わりまでに決める
+   - tys から到達できる、level より深い単一化変数。generalize が Generic に変える
+   tys から到達できない深い変数は、一般化されないので残してよい。
+   予約述語の付いた変数も、generalize が既定の型に決めるので残してよい *)
+let outside ~level tys =
+  let reach = lazy (let h = Hashtbl.create 32 in List.iter (fun t -> collect_vars t h) tys; h) in
+  let rec ok t =
+    match repr t with
+    | TVar { contents = Unbound i } ->
+        i.vlevel <= level || List.exists is_predicate i.vcls || not (Hashtbl.mem (Lazy.force reach) i.vid)
+    | TVar { contents = Rigid i } -> i.vlevel <= level
+    | TVar _ -> false
+    | TRowEmpty -> true
+    | TCon (_, args) -> List.for_all ok args
+    | TApp (f, a) -> ok f && ok a
+    | TArrow (p, r, e) -> ok p && ok r && ok e
+    | TRecord row | TVariant row -> ok row
+    | TRowExtend (_, f, rest) -> ok f && ok rest
+  in
+  ok
+
 (* 制約つき変数のうち、型スキームの型から到達できないものを曖昧として報告する。
    調べるのは level より深い変数、つまりこれから一般化する変数である。
    all が真なら、宣言の終わりまで残った変数をレベルによらず調べる。
@@ -1348,11 +1481,14 @@ let subst_params level args t =
    | `Rigid` でキーが `params` にある | `EvParam` |
    | `Rigid` でキーが `params` にないもの、`Unbound` | 新しい穴 |
    | `TCon` | `EvInst`。前提の証拠は `ii_premises` の順 |
+   | 行の末尾か先頭がまだ決まっていないもの(`undetermined`) | 新しい穴 |
    | 構造的導出を持つクラスの `TRecord` / `TVariant` | `EvRecord` / `EvVariant`。閉じた行の各フィールドの証拠を、正準順と同じくラベル名の昇順に並べたもの |
 
    インスタンスがあることと、行が閉じていることは、ここでは確かめない。
    制約の付いた変数が具体的な型に束縛された時点で、
    `bind` が `add_class` を呼んで確かめているからである。
+   判定を保留した制約(§8.4)も、第11章が穴を解く前に `settle_deferred` で確かめる。
+   この順序を守らないと、制約を満たさない型が証拠の作成まで進み、処理系のバグの報告になる。
    それでも `TCon` のインスタンスが見つからない場合と、表のどれにも該当しない形は、
    処理系のバグなので `bug` で報告する。 *)
 
@@ -1436,10 +1572,13 @@ let rec evidence_of ~loc ~params ~(origin : TT.hole) c t =
       | Some { ii_premises; _ } ->
           TT.EvInst (c, n, List.map (fun (i, c2) -> evidence_of ~loc ~params ~origin c2 (List.nth args i)) ii_premises)
       | None -> bug ("証拠: インスタンスがありません: " ^ display_of c ^ "[" ^ display_of n ^ "]"))
+  | t' when undetermined t' -> TT.EvHole (new_hole ~loc c t')
   | (TRecord row | TVariant row) as t' ->
       let structural = match Decls.find_class c with Some ci -> ci.Decls.ci_derive_structural | None -> false in
       if not structural then bug ("証拠: 構造的導出のないクラスの構造的な型です: " ^ display_of c);
-      let fields = sort_row_fields (fst (row_fields row)) in
+      let fields, tail = row_fields row in
+      if repr tail <> TRowEmpty then bug ("証拠: 行が閉じていません: " ^ show t);
+      let fields = sort_row_fields fields in
       let evs = List.map (fun (l, f) -> (l, evidence_of ~loc ~params ~origin c f)) fields in
       (match t' with TRecord _ -> TT.EvRecord evs | _ -> TT.EvVariant evs)
   | _ -> bug ("証拠: 解けない型 " ^ show t)
@@ -1451,16 +1590,25 @@ let rec evidence_of ~loc ~params ~(origin : TT.hole) c t =
 let rec solve_holes ~since ~params = solve_holes_range ~lo:since ~hi:max_int ~params
 
 and solve_holes_range ~lo ~hi ~params =
-  let mine, older = List.partition (fun (n, _) -> n > lo && n <= hi) !holes in
-  holes := older;
+  (* 一覧は番号の大きい順に並ぶので、lo 以下の番号に達したらそこで止める。
+     全体をたどると、型の決まらない穴を多く持つ本体で、束縛の数の 2 乗に比例する時間がかかる。
+     mine は番号の小さい順に並ぶ *)
+  let rec split newer mine = function
+    | ((n, _) as e) :: rest when n > hi -> split (e :: newer) mine rest
+    | ((n, _) as e) :: rest when n > lo -> split newer (e :: mine) rest
+    | older -> (newer, mine, older)
+  in
+  let newer, mine, older = split [] [] !holes in
+  holes := List.rev_append newer older;
   List.iter
     (fun (_, (h : TT.hole)) ->
       if h.h_sol = None then
         match repr h.h_ty with
         | TVar { contents = Unbound _ } -> note_hole h
+        | t when undetermined t -> note_hole h
         | TVar { contents = Rigid i } when not (List.mem (i.vid, h.h_cls) params) -> note_hole h
         | _ -> h.h_sol <- Some (evidence_of ~loc:h.h_loc ~params ~origin:h h.h_cls h.h_ty))
-    (List.rev mine)
+    mine
 
 (* 対話的な実行で結果を表示するための証拠を作る。
    穴は一覧に追加せず、型の決まっていない部分は解けていない穴のまま返す *)
@@ -1483,4 +1631,6 @@ let reset () =
   literal_origins := [];
   decl_hole_floor := new_oid ();
   Hashtbl.reset premise_origins;
+  deferred := [];
+  unlocated := [];
   holes := []

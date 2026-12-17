@@ -183,11 +183,17 @@ let closed_item_row tys = List.fold_right (fun t acc -> TRowExtend (l_item, t, a
    位置つきの Type_error_at は捕捉せずにそのまま通すので、
    外側の at_node が位置を上書きすることはない。
    最後に訪れたノードをグローバル変数に持つ方法は採らない。
-   eff と level を引数で渡すのと同じく、診断でもグローバルな状態を持たないためである *)
+   eff と level を引数で渡すのと同じく、診断でもグローバルな状態を持たないためである。
+   f が正常に終われば、f の中で判定を保留した制約のうち、まだ位置のないものに span を付ける(§8.4)。
+   後で制約が満たされないと分かったとき、その位置でエラーを報告する *)
 let at_node node f =
-  try f () with
-  | Type_error msg -> raise (Type_error_at (Tree.loc_of node, msg))
-  | NotImplemented feat -> raise (NotImplemented_at (Tree.loc_of node, feat))
+  let mark = Unify.deferred_mark () in
+  match f () with
+  | r ->
+      Unify.locate_deferred ~mark (Tree.loc_of node);
+      r
+  | exception Type_error msg -> raise (Type_error_at (Tree.loc_of node, msg))
+  | exception NotImplemented feat -> raise (NotImplemented_at (Tree.loc_of node, feat))
 
 (* ## 11.2 数値リテラルの型
 
@@ -3892,7 +3898,21 @@ and release_rigids rigids =
    パターン束縛(`let (a, b) = ...`)は、節が 1 つだけの match と同じように扱う。
    単相に束縛し、網羅性検査のキューに追加する。
    この経路には一般化がないので、キューに追加した直後に `drain` を呼び、
-   一般化しない束縛として渡す。 *)
+   一般化しない束縛として渡す。
+
+   ### 保留した制約を判定する時点
+
+   束縛の本体で判定を保留した制約(§8.4)は、束縛の終わりに `settle_deferred` で調べ直す。
+   その時点は、型を決める処理がすべて済んだ後で、穴を解く `finish_binding_dicts` より前である。
+   型を決める処理には、`match` の照合対象の行を閉じる `drain` と、
+   使用のために開いたエフェクト行を閉じ直す `reclose_opened_tail` がある。
+   行変数はエフェクト行とヴァリアントの行で共有できるので、
+   閉じ直すエフェクト行の末尾が、比較したヴァリアントの行の末尾でもあることがある。
+   先に調べて「まだ決まらない」として残した制約の行が後で閉じると、
+   判定していない型の証拠を `finish_binding_dicts` が作り、処理系のバグの報告になる。
+
+   一般化する束縛では、一般化する変数か型パラメータを含む制約がまだ決まらなければ、エラーにする。
+   一般化しない束縛では、決まらない制約をすべて外側に残す。 *)
 
 and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding) : env =
   at_node node @@ fun () ->
@@ -3909,6 +3929,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
   let lvl = level + 1 in
   let mark = Unify.class_mark () in
   let hmark = Unify.hole_mark () in
+  let dmark = Unify.deferred_mark () in
   let rigids = make_rigids lvl b.T.lb_tparams in
   let env_ty = { env with types = List.fold_left (fun m (n, t, _) -> SMap.add n t m) env.types rigids } in
   let fn_ty =
@@ -3961,11 +3982,18 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
         vty
   in
   Tree.set_ty node fn_ty;
+  (* 保留した制約の判定。一般化しない束縛では、判定が型変数に付けた制約も lower_levels の対象にする *)
+  let settle_gen () = Unify.settle_deferred ~keep:(Unify.outside ~level [ fn_ty ]) ~since:dmark () in
+  let settle_mono () =
+    Unify.settle_deferred ~keep:(fun _ -> true) ~since:dmark ();
+    Unify.lower_levels ~since:mark level fn_ty
+  in
   (* 網羅性検査の遅延キューは、generalize の直前に drain で処理する *)
   match snd b.T.lb_name with
   | T.PVar x ->
       List.iter warn (Exhaust.drain ~level:level ~tys:[ fn_ty ] ~gen ());
       if gen then (
+        settle_gen ();
         (* 一般化の直前に曖昧性を調べる。
            generalize より前でなければならない。
            後では Unbound が Generic に変わっていて判定できない *)
@@ -3973,7 +4001,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
         Unify.generalize level fn_ty)
       else (
         reclose_opened_tail lvl fn_ty;
-        Unify.lower_levels ~since:mark level fn_ty);
+        settle_mono ());
       release_rigids rigids;
       check_tparam_kinds rigids;
       finish_binding_dicts node ~gen ~rigids hmark fn_ty;
@@ -3981,11 +4009,12 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
   | T.PWildcard ->
       List.iter warn (Exhaust.drain ~level:level ~tys:[ fn_ty ] ~gen ());
       if gen then (
+        settle_gen ();
         Unify.check_ambiguity ~all:false ~level [ fn_ty ];
         Unify.generalize level fn_ty)
       else (
         reclose_opened_tail lvl fn_ty;
-        Unify.lower_levels ~since:mark level fn_ty);
+        settle_mono ());
       release_rigids rigids;
       check_tparam_kinds rigids;
       finish_binding_dicts node ~gen ~rigids hmark fn_ty;
@@ -4005,6 +4034,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
       let env' = elab_pat env level seen fn_ty b.T.lb_name in
       Exhaust.queue [ (b.T.lb_name, false) ] fn_ty;
       List.iter warn (Exhaust.drain ~level:level ~tys:[ fn_ty ] ~gen:false ());
+      settle_mono ();
       release_rigids rigids;
       check_tparam_kinds rigids;
       finish_binding_dicts node ~gen:false ~rigids hmark fn_ty;
@@ -4245,6 +4275,7 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    `test/annot_rows.t` の recandtp が前者を、recandpoly / recandeff が後者を確かめる。 *)
 
 and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env level eff bs : env =
+  let dmark = Unify.deferred_mark () in
   (* 再帰群の束縛は同時に束縛するので、同じ名前を 2 回束縛できない。
      位置は、2 回目の束縛の名前にする *)
   ignore
@@ -4542,6 +4573,8 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
       List.iter2 (fun p t -> if not (irrefutable_pat p) then Exhaust.queue [ (p, false) ] t) params param_tys)
     (List.rev !rec_arg_queue);
   List.iter warn (Exhaust.drain ~level:level ~tys:(List.map snd names) ());
+  (* 保留した制約も、再帰群の全体について一度に調べる *)
+  Unify.settle_deferred ~keep:(Unify.outside ~level (List.map snd names)) ~since:dmark ();
   (* 曖昧性は、再帰群の全体について一度に調べる。
      相互再帰の制約は、再帰群のどれかの束縛の型から到達できればよい *)
   Unify.check_ambiguity ~all:false ~level (List.map snd names);
@@ -5891,6 +5924,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
   let cls, con, _holes = instance_head i in
   let ci = match Decls.find_class cls with Some ci -> ci | None -> bug "instance: class 未登録" in
   let imark = Unify.hole_mark () in
+  let dmark = Unify.deferred_mark () in
   (* 前提付きインスタンスの対象の型は、型構成子を束縛子に適用した形である。
      束縛子はスコーレム定数にし、前提をその vcls に入れる。
      束縛子が 0 個なら、対象の型は TCon (con, []) である。
@@ -5948,8 +5982,10 @@ let check_instance_bodies env inode (i : T.instance_decl') =
         (Unify.constraints_of expected)
     in
     let amark = Unify.hole_mark () in
+    let dmark = Unify.deferred_mark () in
     let inf, adapter = Unify.instantiate_ev ~loc:(Tree.loc_of bnode) lvl inferred in
     let finish_adapter () =
+      Unify.settle_deferred ~since:dmark ();
       solve_holes_at ~since:amark ~params:(mk @ pk);
       let own = match Tree.get_dict bnode with Tree.DAbs ks -> ks | _ -> [] in
       Tree.set_dict bnode (Tree.DMethod (own, mk, adapter))
@@ -6036,6 +6072,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
           close_row rho
       | _ -> type_error "インスタンス本体には let だけが書けます")
     i.T.ins_body;
+  Unify.settle_deferred ~since:dmark ();
   (* 本体の穴のうち、型が束縛子のスコーレム定数であるものは、前提の辞書パラメータで解く *)
   solve_holes_at ~since:imark ~params:pk;
   release_rigids head_rigids
@@ -6466,7 +6503,13 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
   in
 (* ## 11.40 パス 2 の宣言 1 つ分の処理
 
-   ### 穴を解く時点
+   ### 保留した制約と穴を処理する時点
+
+   宣言の終わりに、判定を保留したまま残っている制約(§8.4)をすべて判定する。
+   行が閉じていないか、型の適用の先頭が決まっていなければ、ここでエラーにする。
+   判定が型変数に新しい制約を付けることがあるので、曖昧性検査と既定化より前に行う。
+   型を表示するのは、その後である。
+   後に回すと、新しく付いた制約が曖昧性検査を受けず、後の宣言の位置で報告される。
 
    各宣言の終わりに、穴の一覧に残っているすべての穴を解き直す。
    前の宣言で型の決まらなかった穴(一般化しない束縛の弱い型変数の穴)も、
@@ -6569,12 +6612,14 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
              既定化の直前に行う。
              順序を逆にすると、予約述語の付いた変数が先になくなるので、
              それを対象外にする判定は不要になるが、Eq や Show だけが付いた変数の検出が遅れる *)
+          Unify.settle_deferred ~since:0 ();
           Unify.check_ambiguity ~all:true ~level:0 [ Tree.get_ty b ];
           Unify.default_numerics () (* 表示の前に、予約述語の付いた弱い型変数を既定化する *);
           show_binding env' b;
           env'
       | T.DLetRec bs ->
           let env' = elab_rec_bindings ~top:true env 0 eff0 bs in
+          Unify.settle_deferred ~since:0 ();
           Unify.check_ambiguity ~all:true ~level:0 (List.map Tree.get_ty bs);
           Unify.default_numerics ();
           List.iter (show_binding env') bs;
@@ -6590,6 +6635,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           let value = is_value e in
           let t = elab_exp env (if value then 1 else 0) eff0 e in
           List.iter warn (Exhaust.drain ~level:0 ~tys:[ t ] ());
+          Unify.settle_deferred ~since:0 ();
           if value && has_constrained_unbound t then (
             Unify.check_ambiguity ~all:false ~level:0 [ t ];
             Unify.generalize 0 t;
@@ -6723,6 +6769,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       (* 既定化も、宣言の at_node の中で行う。
          DInstance の本体で作った数値リテラルの予約述語は、ここで初めてエラーになることがある。
          at_node の外で行うと、位置のない型エラーになる *)
+      Unify.settle_deferred ~since:0 ();
       Unify.default_numerics ();
       check_number_ranges ();
       (* 宣言の終わりに、穴の一覧に残っている穴をすべて解き直す。
@@ -6745,7 +6792,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
      インスタンスの対象の型やシグネチャを具体化したときに作った変数である。
      Unify.reset で制約つき変数や穴などの一覧を空にしてから、宣言を順に処理する *)
   Unify.reset ();
-  let env = List.fold_left step env decls in
+  let env = Unify.with_deferral (fun _ -> true) (fun () -> List.fold_left step env decls) in
   (* 単位(ソースファイル、対話的な実行では 1 入力)の終わりまでに型の決まらない制約は、
      曖昧性エラーにする。
      エラーの位置は、最も古い穴の位置にする *)
@@ -7257,10 +7304,12 @@ let check_input ?(toplevel_extra = []) ?(unit = Decls.root_unit) env decls =
 let type_of_expr ?(toplevel_extra = []) env (e : T.exp) =
   start_input ();
   catch_input_errors (fun () ->
+      Unify.with_deferral (fun _ -> true) @@ fun () ->
       let eff0 = toplevel_eff ~extra:toplevel_extra () in
       let mark = Unify.class_mark () in
       let t = elab_exp env 1 eff0 e in
       List.iter warn (Exhaust.drain ~level:0 ~tys:[ t ] ());
+      Unify.settle_deferred ~since:0 ();
       if is_value e then (
         Unify.check_ambiguity ~all:false ~level:0 [ t ];
         Unify.generalize 0 t)
