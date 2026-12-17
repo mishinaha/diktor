@@ -1333,3 +1333,100 @@ aliasclue は newtype のパラメータのカインドが変わり、aliasid �
   same: exit 0
   $ inv aliastail_a.kel aliastail_b.kel
   same: exit 0
+
+§18.2 の例外。Heap の引数が、リージョン変数でも型パラメータでもない型に決まる形である。
+s1 と s2 は互いを参照しないが、先に検査した文によって、q の行を使うたびに開くかどうか(§13.2)が変わる。
+q の行を共有すると、2 回の tie の Heap の引数が一致し、a の型が Int64 に決まる:
+
+  $ cat > orderheap_a.kel <<'KEL'
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[H](x: H, f: () => Unit @ Heap[H]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(1, q); let b = tie(1i64, q); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheap_b.kel <<'KEL'
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[H](x: H, f: () => Unit @ Heap[H]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(1, q); let b = tie(1i64, q); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderheap_a.kel orderheap_b.kel
+  differ: exit 0 / 0
+
+§18.3 の例外。行変数で終わるヴァリアント型のエイリアスは、最後の要素にだけ書ける(§9):
+
+  $ cat > labelopen_a.kel <<'KEL'
+  > type O[R] = #A | R
+  > let f[R](x: #B | O[R]): Int32 = 1
+  > echoln(show(f(#A)))
+  > KEL
+  $ cat > labelopen_b.kel <<'KEL'
+  > type O[R] = #A | R
+  > let f[R](x: O[R] | #B): Int32 = 1
+  > echoln(show(f(#A)))
+  > KEL
+  $ inv labelopen_a.kel labelopen_b.kel
+  differ: exit 0 / 1
+
+§18.4 の例外。注釈を省略したエイリアスは、行のカインドに決まっていても、行の要素には書けない(§3.3):
+
+  $ cat > aliaselem_a.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Cb[E] = Cb(() => Unit @ E)
+  > newtype N0[X] = MkN0(Cb[Id[X]])
+  > type W[E]: EffectRow = {Console extends E}
+  > type P: EffectRow = {Console}
+  > let f(x: () => Unit @ {Print, P}): Int32 = 1
+  > echoln(show(1))
+  > KEL
+  $ cat > aliaselem_b.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Cb[E] = Cb(() => Unit @ E)
+  > newtype N0[X] = MkN0(Cb[Id[X]])
+  > type W[E]: EffectRow = {Console extends E}
+  > type P: EffectRow = {Console}
+  > let f(x: () => Unit @ {Print, Id[P]}): Int32 = 1
+  > echoln(show(1))
+  > KEL
+  $ inv aliaselem_a.kel aliaselem_b.kel
+  differ: exit 0 / 1
+
+カインドがまだ決まっていないパラメータへの型引数の {} は、空レコード型と読む(§3.2)。
+型クラスの宣言は書いた順に読むので、D を読む時点では Id のパラメータのカインドが決まっておらず、Id[{}] は空の行を指さない:
+
+  $ cat > aliasorder_a.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > type class D[A] { val n: (A, Callback[{}]) => Int32 }
+  > type class C[A] { val m[X]: (A, Callback[Id[X]]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliasorder_b.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > type class D[A] { val n: (A, Callback[Id[{}]]) => Int32 }
+  > type class C[A] { val m[X]: (A, Callback[Id[X]]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ inv aliasorder_a.kel aliasorder_b.kel
+  differ: exit 0 / 1

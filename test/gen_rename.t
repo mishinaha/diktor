@@ -32,8 +32,8 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >         self.name = ('h' if region else 'T' if sort == 't' else 'z') + str(len(B.all))
   >         B.all.append(self)
   > 
-  > STD = {'v': {'show', 'echoln', 'id', 'map', 'filter', 'head'}, 't': {'Int32', 'String', 'Option', 'Ref', 'Heap', 'Console', 'Ask', 'Sz'}}
-  > POOL = {'v': ['a', 'b', 'x', 'f', 'show', 'id', 'head'], 't': ['A', 'T', 'e', 'Option', 'Console']}
+  > STD = {'v': {'show', 'echoln', 'echo'}, 't': {'Int32', 'String', 'Option', 'Ref', 'Heap', 'Console', 'Ask', 'Sz'}}
+  > POOL = {'v': ['a', 'b', 'x', 'f', 'id', 'show', 'echo'], 't': ['A', 'T', 'e', 'Option', 'Console']}
   > 
   > # 見える束縛。local は内側から順に並べる。top はトップレベル、mod はモジュールの、宣言の済んだものと後ろのもの
   > class Env:
@@ -296,11 +296,11 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >   done
   >   echo "種 $s: $(grep -c . ren0.out) 行"
   > done
-  束縛 135 個、使い回した名前 390 個
+  束縛 135 個、使い回した名前 392 個
   種 1: 10 行
   束縛 185 個、使い回した名前 537 個
   種 2: 12 行
-  束縛 117 個、使い回した名前 337 個
+  束縛 117 個、使い回した名前 336 個
   種 3: 10 行
-  束縛 151 個、使い回した名前 439 個
+  束縛 151 個、使い回した名前 436 個
   種 4: 12 行

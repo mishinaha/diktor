@@ -114,21 +114,34 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   >     return WEAK + 'module Q {\n  ' + indent(body, '  ') + '\n' + vals + '  pub let out(): String = ' + ' + "|" + '.join(f'u{i}' for i in range(len(uses))) + '\n}\necholn(Q.out())\n'
   > CTX = [top, block, param, module]
   > 
+  > # p と q の行を共有するかどうかが順序で変わり、Heap の引数を通して a の型が変わる組
+  > HEAP = '''let tie[H](x: H, f: () => Unit @ Heap[H]): H = x
+  > let mk0(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > '''
+  > SHARE, CLOSE = 'let s1() = same(p, q)', 'let s2() = same(Some(mk0()), Some(p))'
+  > 
+  > def shares(texts):
+  >     # 2 つ以上の文か束縛が、同じ束縛を使うか
+  >     return any(sum(bool(re.search(rf'\b{w}\b', t)) for t in texts) > 1 for w in ('r', 'r2', 'o'))
+  > 
   > def adjacent(r, i, drop):
   >     ctx = CTX[i % 4]
   >     if drop:
-  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)を外す
+  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)、Heap の引数の除外を外す
   >         first = 'let n0(): Int32 = 1\n'
   >         pairs = [(first + 'let n1(): Int32 = n0()\nlet n0(): Int32 = 2', first + 'let n0(): Int32 = 2\nlet n1(): Int32 = n0()', ['show(n1())']),
   >                  ('let n0 = 1\nlet n0 = 2', 'let n0 = 2\nlet n0 = 1', ['show(n0)']),
-  >                  ('echoln("a")\necholn("b")', 'echoln("b")\necholn("a")', [])]
-  >         a, b, uses = pairs[i % 3]
+  >                  ('echoln("a")\necholn("b")', 'echoln("b")\necholn("a")', []),
+  >                  (HEAP + SHARE + '\n' + CLOSE, HEAP + CLOSE + '\n' + SHARE, ['show({ let a = tie(1, q); let b = tie(1i64, q); sz(a) })'])]
+  >         a, b, uses = pairs[i % 4]
   >         return [PRE + top(x, uses) for x in (a, b)]
-  >     x, y = r.pick(F), r.pick(r.pick([F, V]))
+  >     while True:
+  >         # 2 つに 1 つは、評価する文どうしを許す。どちらも純粋なので、条件 3 を満たす
+  >         x, y = r.pick(r.pick([F, V])), r.pick(r.pick([F, V]))
+  >         if shares([x[0], y[0]]): break
   >     if i == 0: x, y, ctx = V[1], ('let N = r(1)', 'show(N)'), top  # §18.2 の、順序で受理が変わる例
-  >     # 2 つに 1 つは、評価する文どうしにする。どちらも純粋なので、条件 3 を満たす
-  >     elif r.below(2): x = r.pick(V)
-  >     if r.below(2): x, y = y, x
   >     body = [re.sub(r'\bN\b', f'n{j}', t) for j, (t, _) in enumerate((x, y))]
   >     uses = [re.sub(r'\bN\b', f'n{j}', u) for j, (_, u) in enumerate((x, y))]
   >     return [PRE + ctx('\n'.join(b), uses) for b in (body, body[::-1])]
@@ -139,8 +152,10 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   >         # 完全なシグネチャを持たない g を、f が 2 つの型で参照する(除外 4)
   >         ms = [('N[T](x: T): T = x', 'show(N(1))'), ('N(w, v) = { n0(w); n0(v) }', 'show(N(1i64, 2147483647) + 1)')]
   >     else:
-  >         # 1 つは必ず完全なシグネチャを持つ (Int32) => Int32 の束縛にし、残りは r、r2、o を共有する
-  >         ms = [BASE] + [r.pick(r.pick([C, I])) for _ in range(1 + r.below(3))]
+  >         # 1 つは必ず完全なシグネチャを持つ (Int32) => Int32 の束縛にし、残りの 2 つ以上は r、r2、o のどれかを共有する
+  >         while True:
+  >             ms = [BASE] + [r.pick(r.pick([C, I])) for _ in range(2 + r.below(2))]
+  >             if shares([t for t, _ in ms]): break
   >         if i == 0: ms = [BASE, PURE, EFFECT]  # 順序で受理が変わる例
   >     body = [re.sub(r'\bM\b', 'n0', re.sub(r'\bN\b', f'n{j}', t)) for j, (t, _) in enumerate(ms)]
   >     uses = [re.sub(r'\bN\b', f'n{j}', u) for j, (_, u) in enumerate(ms)]
@@ -188,9 +203,9 @@ run KIND SEED N は、組ごとに、受理された出力がすべて同じこ�
 隣り合う文:
 
   $ run adj 1 14
-  adj 1: すべて 9、一部 3、なし 2
+  adj 1: すべて 10、一部 3、なし 1
 
 再帰群:
 
-  $ run rec 1 12
-  rec 1: すべて 10、一部 1、なし 1
+  $ run rec 1 10
+  rec 1: すべて 7、一部 1、なし 2
