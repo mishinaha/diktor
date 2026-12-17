@@ -459,3 +459,29 @@ f は Int32 の show を、g は Boolean の show を使い、f を後でもう�
   > KEL
   $ diktor capdict.kel
   1!true!1!
+
+レコードの比較は、ラベルの名前のバイト列の昇順に進み、等しくないフィールドが見つかったら残りを比べない
+(LangSpec §12.5)。Y の eq は実行時エラーになるので、Y のフィールドを比べたかどうかが分かる。
+1 つ目は a が等しくないので z を比べない。2 つ目は a を先に比べるので、b が等しくなくてもエラーになる:
+
+  $ cat > eqorder.kel <<'KEL'
+  > newtype Y = Y(Int32)
+  > type instance Eq[Y] { let eq(a, b) = ??? }
+  > echoln(show({a = 1, z = Y(0)} == {a = 2, z = Y(0)}))
+  > echoln(show({b = 1, a = Y(0)} == {b = 2, a = Y(0)}))
+  > KEL
+  $ diktor eqorder.kel
+  false
+  実行時エラー: ??? に到達しました
+  [3]
+
+同じラベルが 2 つあるときは、外側のものから比べる。p と q は外側の a が違うので、内側の a の Y は比べない:
+
+  $ cat > eqdup.kel <<'KEL'
+  > newtype Y = Y(Int32)
+  > type instance Eq[Y] { let eq(a, b) = ??? }
+  > let put[R](n: Int32, r: {extends R}) = {a = n extends r}
+  > echoln(show(put(1, {a = Y(0)}) == put(2, {a = Y(0)})))
+  > KEL
+  $ diktor eqdup.kel
+  false
