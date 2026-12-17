@@ -970,3 +970,100 @@ import 先が別のファイルを import していれば(opx7 の libx は libz
   exit: 1
   ! opx7.kel:3:11: 型エラー: 操作 op は複数のエフェクト(Zed, Xx)に属します。Zed.op、Xx.op のどれかに修飾してください
   exit: 1
+
+標準環境の型、型エイリアス、エフェクト、基本型と同じ名前の型は、import で束縛できない(LangSpec §15.4)。
+モジュールの中ではその名前を宣言できるので、束縛を許すと、Int32 や Never の意味がファイルによって変わる。
+名前を 1 つずつ import して確かめる。Eq と Show は型クラスの名前で、型の名前とは種類が違うので通る:
+
+  $ mkdir -p std
+  $ for n in Int32 Float64 String Boolean Never Unit Option List Ref Array MutableArray Eq Show Foo; do
+  >   printf 'pub module M {\n  pub type %s = Int64\n}\n' $n > std/$n.kel
+  > done
+  $ printf 'pub module M {\n  pub type Int64 = Int32\n}\n' > std/Int64.kel
+  $ for n in Console Print Finally Blocking Heap; do
+  >   printf 'pub module M {\n  pub type %s: EffectRow = {}\n}\n' $n > std/$n.kel
+  > done
+  $ for n in Int32 Int64 Float64 String Boolean Never Unit Option List Ref Array MutableArray \
+  >          Console Print Finally Blocking Heap Eq Show Foo; do
+  >   printf 'from "./%s" import M.%s\necholn("ok %s")\n' $n $n $n > std/use.kel
+  >   (cd std && diktor use.kel)
+  > done
+  ! use.kel:1:23: import エラー: 標準環境の型 Int32 と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:23: import エラー: 標準環境の型 Int64 と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:25: import エラー: 標準環境の型 Float64 と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:24: import エラー: 標準環境の型 String と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:25: import エラー: 標準環境の型 Boolean と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:23: import エラー: 標準環境の型 Never と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:22: import エラー: 標準環境の型 Unit と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:24: import エラー: 標準環境の型 Option と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:22: import エラー: 標準環境の型 List と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:21: import エラー: 標準環境の型 Ref と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:23: import エラー: 標準環境の型 Array と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:30: import エラー: 標準環境の型 MutableArray と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:25: import エラー: 標準環境の型 Console と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:23: import エラー: 標準環境の型 Print と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:25: import エラー: 標準環境の型 Finally と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:26: import エラー: 標準環境の型 Blocking と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ! use.kel:1:22: import エラー: 標準環境の型 Heap と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  ok Eq
+  ok Show
+  ok Foo
+
+モジュールを import すれば、修飾名で使える。修飾しない名前は標準環境のものを指す。
+標準環境と同じ名前の値は import でき、標準環境の値を隠す:
+
+  $ cat > std/lib.kel <<'KEL'
+  > pub module M {
+  >   pub type Int32 = String
+  >   pub type Console: EffectRow = {}
+  >   pub let s: String = "s"
+  >   pub let g(x: () => Int64 @ Console): Int64 = x()
+  > }
+  > pub let echoln(s: String): Int32 = 7
+  > KEL
+  $ cat > std/qual.kel <<'KEL'
+  > from "./lib" import M
+  > let f(x: M.Int32, n: Int32): M.Int32 = x + show(n + 1)
+  > echoln(f(M.s, 1))
+  > let pure(): Int64 @ M.Console = 2i64
+  > echoln(show(M.g(pure)))
+  > let out(): Unit @ Console = perform Console.write("w\n")
+  > out()
+  > KEL
+  $ (cd std && diktor qual.kel)
+  s2
+  2
+  w
+  $ printf 'from "./lib" import echoln\nperform Console.write(show(echoln("x")))\n' > std/val.kel
+  $ (cd std && diktor val.kel)
+  7
+
+波括弧の形と、import したファイルの中の import でも、同じ検査をする。位置は、その名前を書いた所である:
+
+  $ printf 'from "./lib" import { M,\n  M.Console }\necholn("ok")\n' > std/brace.kel
+  $ (cd std && diktor brace.kel)
+  ! brace.kel:2:3: import エラー: 標準環境の型 Console と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  [1]
+  $ printf 'from "./lib" import M.Int32\npub let h(x: Int32): Int32 = x\n' > std/mid.kel
+  $ printf 'from "./mid" import h\necholn("ok")\n' > std/top.kel
+  $ (cd std && diktor top.kel)
+  ! mid.kel:1:21: import エラー: 標準環境の型 Int32 と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  [1]
+
+標準環境の名前は、その時点の標準環境から求める。--no-prelude では、組み込みの型だけが残る。
+--prelude で替えた標準環境では、それが宣言した名前を拒否する:
+
+  $ printf 'pub module M {\n  pub type Widget = Int32\n  pub type Int32 = Int64\n}\n' > std/w.kel
+  $ printf 'from "./w" import M.Widget\n' > std/usew.kel
+  $ printf 'from "./w" import M.Int32\n' > std/usei.kel
+  $ printf 'newtype Widget = Widget(Int32)\n' > std/pre.kel
+  $ printf 'module Widget {\n  type Widget = Int32\n}\n' > std/pre2.kel
+  $ (cd std && diktor --no-prelude usew.kel; echo "exit: $?"; diktor --no-prelude usei.kel; echo "exit: $?")
+  exit: 0
+  ! usei.kel:1:19: import エラー: 標準環境の型 Int32 と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  exit: 1
+  $ (cd std && for p in pre pre2; do diktor --prelude $p.kel usew.kel; echo "exit: $?"; done)
+  ! usew.kel:1:19: import エラー: 標準環境の型 Widget と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  exit: 1
+  ! usew.kel:1:19: import エラー: 標準環境の型 Widget と同じ名前の型は import できません(module を import し、修飾名で書いてください)
+  exit: 1
