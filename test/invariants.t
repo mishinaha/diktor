@@ -1072,3 +1072,264 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   > KEL
   $ inv opclosed_a.kel opclosed_b.kel
   same: exit 1
+
+§18.1 の改名は、宣言より前にある参照も守る。use の本体の b は、後ろで宣言する b を指す(§6.4)。
+間にある関数を b に改名すると、b はその関数を指すようになる。名前が重ならない c への改名なら、結果は変わらない:
+
+  $ cat > renfwd_a.kel <<'KEL'
+  > let use(): Int32 @ {} = b(1)
+  > let show(x: Int32): Int32 @ {} = 2
+  > let b(x: Int32): Int32 @ {} = 1
+  > echoln(Show.show(use()))
+  > KEL
+  $ cat > renfwd_b.kel <<'KEL'
+  > let use(): Int32 @ {} = b(1)
+  > let b(x: Int32): Int32 @ {} = 2
+  > let b(x: Int32): Int32 @ {} = 1
+  > echoln(Show.show(use()))
+  > KEL
+  $ cat > renfwd_c.kel <<'KEL'
+  > let use(): Int32 @ {} = b(1)
+  > let c(x: Int32): Int32 @ {} = 2
+  > let b(x: Int32): Int32 @ {} = 1
+  > echoln(Show.show(use()))
+  > KEL
+  $ inv renfwd_a.kel renfwd_b.kel
+  differ: exit 0 / 0
+  $ inv renfwd_a.kel renfwd_c.kel
+  same: exit 0
+
+§18.1 の保証は、受理されるプログラムについてのものである。同じ引数の並びで重なった名前を別の名前に変えると、拒否から受理に変わる:
+
+  $ cat > rendup_a.kel <<'KEL'
+  > let f(x: Int32, x: Int32): Int32 = 1
+  > echoln(show(f(1, 2)))
+  > KEL
+  $ cat > rendup_b.kel <<'KEL'
+  > let f(x: Int32, y: Int32): Int32 = 1
+  > echoln(show(f(1, 2)))
+  > KEL
+  $ inv rendup_a.kel rendup_b.kel
+  differ: exit 1 / 0
+
+どの束縛も指していない名前へ、別の束縛を改名する形も、拒否から受理に変わる:
+
+  $ cat > renfree_a.kel <<'KEL'
+  > let f(x: Int32): Int32 = y
+  > echoln(show(f(1)))
+  > KEL
+  $ cat > renfree_b.kel <<'KEL'
+  > let f(y: Int32): Int32 = y
+  > echoln(show(f(1)))
+  > KEL
+  $ inv renfree_a.kel renfree_b.kel
+  differ: exit 1 / 0
+
+§18.3 では、行やヴァリアント型の要素に書いた型エイリアスを、展開して現れるラベルの並びとして数える。
+次の 2 組は、展開すると同じラベルになる要素を入れ替えるので、§18.3 の変換ではなく、受理が変わる:
+
+  $ cat > labelheap_a.kel <<'KEL'
+  > type H[h]: EffectRow = {Heap[h]}
+  > let f[a, b](r: Ref[a, Int32], s: Ref[b, Int32]): Int32 @ {H[a], Heap[b]} = Ref.get(r)
+  > echoln("k")
+  > KEL
+  $ cat > labelheap_b.kel <<'KEL'
+  > type H[h]: EffectRow = {Heap[h]}
+  > let f[a, b](r: Ref[a, Int32], s: Ref[b, Int32]): Int32 @ {Heap[b], H[a]} = Ref.get(r)
+  > echoln("k")
+  > KEL
+  $ cat > labelcase_a.kel <<'KEL'
+  > type X = #A(Int32)
+  > let f(v: X | #B | #A(String)): Int32 = v match { case #A(n) => n + 1 case _ => 0 }
+  > echoln(show(f(#A(1))))
+  > KEL
+  $ cat > labelcase_b.kel <<'KEL'
+  > type X = #A(Int32)
+  > let f(v: #A(String) | #B | X): Int32 = v match { case #A(n) => n + 1 case _ => 0 }
+  > echoln(show(f(#A(1))))
+  > KEL
+  $ inv labelheap_a.kel labelheap_b.kel
+  differ: exit 0 / 1
+  $ inv labelcase_a.kel labelcase_b.kel
+  differ: exit 0 / 1
+
+§18.4 の例外。宣言の右辺をそのエイリアス自身に置き換えると、エイリアスが再帰する(§3.3)。ほかのエイリアスを通す形も同じである:
+
+  $ cat > aliasself_a.kel <<'KEL'
+  > type P = Int32
+  > let f(x: P): Int32 = x
+  > echoln(show(f(1)))
+  > KEL
+  $ cat > aliasself_b.kel <<'KEL'
+  > type P = P
+  > let f(x: P): Int32 = x
+  > echoln(show(f(1)))
+  > KEL
+  $ cat > aliasloop_a.kel <<'KEL'
+  > type P = Int32
+  > type Q = P
+  > let f(x: Q): Int32 = x
+  > echoln(show(f(1)))
+  > KEL
+  $ cat > aliasloop_b.kel <<'KEL'
+  > type P = Q
+  > type Q = P
+  > let f(x: Q): Int32 = x
+  > echoln(show(f(1)))
+  > KEL
+  $ inv aliasself_a.kel aliasself_b.kel
+  differ: exit 0 / 1
+  $ inv aliasloop_a.kel aliasloop_b.kel
+  differ: exit 0 / 1
+
+§18.4 の例外。型引数に書けないもの(§3.2)を渡す形である。
+順に、カインドの違う型パラメータ、型引数を付けない型構成子の名前、フィールドを並べた行を渡す:
+
+  $ cat > aliasarg_a.kel <<'KEL'
+  > type K[A] = Int32
+  > let g[F[_]](y: F[Int32], x: Int32): Int32 = x
+  > echoln(show(g(Some(1), 2)))
+  > KEL
+  $ cat > aliasarg_b.kel <<'KEL'
+  > type K[A] = Int32
+  > let g[F[_]](y: F[Int32], x: K[F]): Int32 = x
+  > echoln(show(g(Some(1), 2)))
+  > KEL
+  $ cat > aliasctor_a.kel <<'KEL'
+  > type App[F[_], A] = F[A]
+  > let x: Option[Int32] = Some(1)
+  > echoln(show(x))
+  > KEL
+  $ cat > aliasctor_b.kel <<'KEL'
+  > type App[F[_], A] = F[A]
+  > let x: App[Option, Int32] = Some(1)
+  > echoln(show(x))
+  > KEL
+  $ cat > aliasrec_a.kel <<'KEL'
+  > type R[Q] = {x: Int32 extends Q}
+  > let f(p: {x: Int32, y: Int32}): Int32 = p.x + p.y
+  > echoln(show(f({x = 1, y = 2})))
+  > KEL
+  $ cat > aliasrec_b.kel <<'KEL'
+  > type R[Q] = {x: Int32 extends Q}
+  > let f(p: R[{y: Int32}]): Int32 = p.x + p.y
+  > echoln(show(f({x = 1, y = 2})))
+  > KEL
+  $ inv aliasarg_a.kel aliasarg_b.kel
+  differ: exit 0 / 1
+  $ inv aliasctor_a.kel aliasctor_b.kel
+  differ: exit 0 / 1
+  $ inv aliasrec_a.kel aliasrec_b.kel
+  differ: exit 0 / 1
+
+§18.4 の例外。カインドの手がかり(§3.2、§3.3)が変わる形である。
+aliasclue は newtype のパラメータのカインドが変わり、aliasid と aliascls は Id のパラメータのカインドが変わって、書き換えていない Id[E] が拒否される:
+
+  $ cat > aliasclue_a.kel <<'KEL'
+  > type Ph[F[_]] = Int32
+  > newtype N[G] = MkN(Ph[G])
+  > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
+  > echoln(show(f(MkN(3), Some(1))))
+  > KEL
+  $ cat > aliasclue_b.kel <<'KEL'
+  > type Ph[F[_]] = Int32
+  > newtype N[G] = MkN(Int32)
+  > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
+  > echoln(show(f(MkN(3), Some(1))))
+  > KEL
+  $ cat > aliasid_a.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > newtype N[X] = MkN(Callback[Id[X]])
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliasid_b.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > newtype N[X] = MkN(Callback[X])
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliascls_a.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type class C[A] { val m[E]: (A, Callback[Id[E]]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliascls_b.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type class C[A] { val m[E]: (A, Callback[E]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ inv aliasclue_a.kel aliasclue_b.kel
+  differ: exit 0 / 1
+  $ inv aliasid_a.kel aliasid_b.kel
+  differ: exit 0 / 1
+  $ inv aliascls_a.kel aliascls_b.kel
+  differ: exit 0 / 1
+
+§18.4 の例外。pub の宣言の注釈で使うエイリアスの右辺を、@ を省略した矢印を持つエイリアスに置き換える形(§15.2)と、
+行を取る型引数の位置の空の行 {} を、カインドが Type のエイリアス Unit に置き換える形(§3.3)である:
+
+  $ cat > aliasrhs_a.kel <<'KEL'
+  > type F = (Int32) => Int32
+  > type H = (Int32) => Int32 @ {}
+  > pub let f(g: H): Int32 = g(1)
+  > echoln(show(f(fn(x) => x)))
+  > KEL
+  $ cat > aliasrhs_b.kel <<'KEL'
+  > type F = (Int32) => Int32
+  > type H = F
+  > pub let f(g: H): Int32 = g(1)
+  > echoln(show(f(fn(x) => x)))
+  > KEL
+  $ cat > aliasunit_a.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > let c: Callback[{}] = Callback(fn() => 1)
+  > echoln(c match { case Callback(g) => show(g()) })
+  > KEL
+  $ cat > aliasunit_b.kel <<'KEL'
+  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > let c: Callback[Unit] = Callback(fn() => 1)
+  > echoln(c match { case Callback(g) => show(g()) })
+  > KEL
+  $ inv aliasrhs_a.kel aliasrhs_b.kel
+  differ: exit 0 / 1
+  $ inv aliasunit_a.kel aliasunit_b.kel
+  differ: exit 0 / 1
+
+展開した型の式は、意図した構文になるように書く。
+矢印を返り値の型に展開するときは括弧で囲み、行の要素のエイリアスは波括弧を外して末尾の行変数を extends の右に移す:
+
+  $ cat > aliasparen_a.kel <<'KEL'
+  > type F = (Int32) => Int32
+  > let k(x: Int32): F @ {Console} = { echoln("in"); fn(y) => x + y }
+  > let t = (k(1), 1)
+  > let u: ((Int32) => Int32, Int32) = t
+  > echoln(show((u._0)(1)))
+  > KEL
+  $ cat > aliasparen_b.kel <<'KEL'
+  > type F = (Int32) => Int32
+  > let k(x: Int32): ((Int32) => Int32) @ {Console} = { echoln("in"); fn(y) => x + y }
+  > let t = (k(1), 1)
+  > let u: ((Int32) => Int32, Int32) = t
+  > echoln(show((u._0)(1)))
+  > KEL
+  $ cat > aliastail_a.kel <<'KEL'
+  > type V[E]: EffectRow = E
+  > let f[E](g: () => Int32 @ {V[E], Console}): Int32 @ {V[E], Console} = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliastail_b.kel <<'KEL'
+  > type V[E]: EffectRow = E
+  > let f[E](g: () => Int32 @ {Console extends E}): Int32 @ {Console extends E} = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ inv aliasparen_a.kel aliasparen_b.kel
+  same: exit 0
+  $ inv aliastail_a.kel aliastail_b.kel
+  same: exit 0
