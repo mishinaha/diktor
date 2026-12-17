@@ -236,8 +236,8 @@ rowkeys.kel は 20 個のエフェクトの部分集合がすべて別の型に�
   0
   [1]
 
-粗い規則が値を持つと誤るのは、同じ名前に戻る型だけである。D14 は値を持ち、Emp は値を持たないので、
-W1 と W2 は、粗い規則で判定し直しても、フィールドの順序によらず値を持たない。
+粗い規則が値を持つと誤るのは、同じ名前に戻る型と、粗い規則の上限(下の double.kel)を超える型だけである。
+D14 は値を持ち、Emp は値を持たないので、この大きさでは、W1 と W2 は粗い規則で判定し直しても値を持たない。
 C を 31,000 段つないだ形でも同じである:
 
   $ python3 - > many.kel <<'PY'
@@ -290,7 +290,7 @@ C を 31,000 段つないだ形でも同じである:
   f : (R[Int32]) => Int32
 
 粗い規則にも、調べる量の上限がある。many.kel の D14 で粗い規則に切り替わった後で、段ごとに型引数が倍になる列を
-たどっても、判定は短い時間で終わる。上限を超えた型は、値を持つとみなす:
+たどっても、判定は短い時間で終わる。上限を超えた型は値を持つとみなすので、Emp があっても漏れを警告する:
 
   $ python3 - > double.kel <<'PY'
   > n, m = 14, 40
@@ -301,11 +301,13 @@ C を 31,000 段つないだ形でも同じである:
   > print('newtype Q0[A] = MkQ0(Int32)')
   > for k in range(1, m + 1): print(f'newtype Q{k}[A] = MkQ{k}(Q{k-1}[(A, A)])')
   > i = ', '.join(['Int32'] * n)
-  > print(f'newtype W = MkW(D{n}[{i}], Q{m}[Int32])')
-  > print('let f(MkW(_, _)) = 0')
+  > print('newtype Emp = MkEmp(Never)')
+  > print(f'newtype W = MkW(D{n}[{i}], Q{m}[Int32], Emp, Boolean)')
+  > print('let f(MkW(_, _, _, true)) = 0')
   > PY
   $ timeout 20 diktor --type-check double.kel
   f : (W) => Int32
+  ⚠ match が非網羅的です。たとえば MkW(MkD14(_, _), MkQ40(_), MkEmp(_), false) が漏れています
 
 型構成子を取る型引数は縮めずに区別する。F が大きな型を含む型構成子に決まっても、その後ろの型引数の違う型を
 混同しない。H[F, Int32] は値を持つので、H[F, Never] が値を持たなくても、漏れを警告する:
@@ -321,3 +323,19 @@ C を 31,000 段つないだ形でも同じである:
   > PY
   $ timeout 60 diktor --type-check bigctor.kel | grep '⚠'
   ⚠ match が非網羅的です。たとえば (Some(_), MkH(_, _)) が漏れています
+
+キーの大きさも上限に数えるので、大きな型構成子を型引数に渡した再帰型でも、判定は短い時間で終わる:
+
+  $ python3 - > hkrec.kel <<'PY'
+  > m, n = 14, 10
+  > ps = [f'A{i}' for i in range(n)]
+  > print('newtype P2[A, B] = P2(A, B)')
+  > print('type T0 = Int32')
+  > for i in range(1, m + 1): print(f'type T{i} = (T{i-1}, T{i-1})')
+  > rest = ', '.join(ps[1:])
+  > print(f'newtype N[F[_], {", ".join(ps)}] = MkN(N[F, {rest}, Never], N[F, {rest}, Int32]) | Ni(F[Int32])')
+  > print(f'let f[F[_]](p: N[F, {", ".join(["Int32"] * n)}], q: F[Boolean]): Int32 = 0')
+  > print(f'let g(q: P2[T{m}, Boolean]) = fn(p) => {{ let r = f(p, q); p match {{ case Ni(_) => r }} }}')
+  > PY
+  $ timeout 20 diktor --type-check hkrec.kel | grep '⚠'
+  ⚠ match が非網羅的です。たとえば MkN(_, _) が漏れています
