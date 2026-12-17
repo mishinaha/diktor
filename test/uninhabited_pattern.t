@@ -162,3 +162,107 @@ T0 から T31 は、2 つのコンストラクタがどちらも次の番号の�
   >   echo 'let f(A0(x)) = 1'; } > deep.kel
   $ diktor --type-check --no-prelude deep.kel
   f : (T0) => Int32
+
+データ型の型引数は、値を持つかどうかだけを区別して調べるので、入れ子の順序や深さによらずに判定できる。
+Box[Box[Never]] と、値を持たない要素を必ず 1 個持つ NE[NE[Never]] は値を持たない。
+Alt のコンストラクタ Bad は値を持たないので、フィールドの順序によらず、#Good だけの match は網羅的である:
+
+  $ cat > nested.kel <<'KEL'
+  > newtype Box[A] = MkBox(A)
+  > let b1(MkBox(MkBox(_)): Box[Box[Never]]) = 1
+  > let b2({x = MkBox(MkBox(_)), y = true}: {x: Box[Box[Never]], y: Boolean}) = 2
+  > newtype NE[A] = One(A) | More(A, NE[A])
+  > let n1({x = One(_)}: {x: NE[NE[Never]]}) = 1
+  > newtype W = MkW(Box[Never])
+  > newtype Alt = Bad(Box[W]) | Good
+  > let w1(p: {a: Alt, w: W}) = p match { case {a = Good} => 0 }
+  > let w2(p: {w: W, a: Alt}) = p match { case {a = Good} => 0 }
+  > newtype V[R] = MkV(#A(Never) | R)
+  > let v1(p: {v: V[{}], y: #L | #M}) = p match { case {y = #M} => 0 }
+  > let ok(p: {v: Box[Box[Int32]], y: #L | #M}) = p match { case {y = #M} => 0 }
+  > KEL
+  $ diktor --type-check nested.kel
+  b1 : (Box[Box[Never]]) => Int32
+  b2 : ({x: Box[Box[Never]], y: Boolean}) => Int32
+  n1 : ({x: NE[NE[Never]]}) => Int32
+  w1 : ({a: Alt, w: W}) => Int32
+  w2 : ({w: W, a: Alt}) => Int32
+  v1 : ({v: V[{}], y: #L | #M}) => Int32
+  ok : ({v: Box[Box[Int32]], y: #L | #M}) => Int32
+  ⚠ match が非網羅的です。たとえば {v = MkBox(_), y = #L(_)} が漏れています
+
+再帰のたびに行が伸びる型でも、判定は終わる。同じラベルの重なりは、値の有無を決める部分だけを残す。
+End を持つ N は値を持ち、ほかは値を持つことがないが、再帰する型は値を持つとみなしてよい(LangSpec §11.2):
+
+  $ cat > growrow.kel <<'KEL'
+  > newtype N1[E] = MkN1(N1[{Print extends E}], () => {} @ E) | End
+  > let f1(x: N1[{}]) = x match { case End => 1 }
+  > newtype N3[E] = MkN3(N3[{Print extends E}], () => {} @ E)
+  > let f3(MkN3(_, y): N3[{}]) = 1
+  > newtype N7[E] = MkN7(M7[{Print extends E}], () => {} @ E)
+  > newtype M7[E] = MkM7(N7[E], () => {} @ E)
+  > let f7(MkN7(_, _): N7[{}]) = 1
+  > KEL
+  $ timeout 20 diktor --type-check growrow.kel
+  f1 : (N1[{}]) => Int32
+  ⚠ match が非網羅的です。たとえば MkN1(_, _) が漏れています
+  f3 : (N3[{}]) => Int32
+  f7 : (N7[{}]) => Int32
+
+調べる型の種類は、型引数の個数やラベルの個数の指数になりうる。1 回の判定で調べる型が多すぎれば、
+同じ名前の型に戻ったら値を持つとみなす粗い規則で判定し直すので、判定は短い時間で終わる。
+rowkeys.kel は 20 個のエフェクトの部分集合がすべて別の型になる形、rotate.kel は 23 個の引数を
+長さ 3、5、7、8 の組ごとに回す形で、どちらも timeout にかからない:
+
+  $ python3 - > rowkeys.kel <<'PY'
+  > n = 20
+  > for i in range(n): print(f'effect E{i} = {{ o{i}: () => Int32 }}')
+  > print('newtype N[E] = MkN(' + ', '.join(f'N[{{E{i} extends E}}]' for i in range(n)) + ', () => {} @ E)')
+  > print('let f(MkN(' + ', '.join(['_'] * (n + 1)) + '): N[{}]) = 1')
+  > PY
+  $ timeout 20 diktor --type-check rowkeys.kel
+  f : (N[{}]) => Int32
+  $ python3 - > rotate.kel <<'PY'
+  > ls = [3, 5, 7, 8]
+  > g = [[f'A{i}_{j}' for j in range(l)] for i, l in enumerate(ls)]
+  > flat = lambda x: ', '.join(a for r in x for a in r)
+  > up, dn = flat([r[1:] + r[:1] for r in g]), flat([r[-1:] + r[:-1] for r in g])
+  > heads = ' | '.join(f'#C{i}({r[0]})' for i, r in enumerate(g))
+  > args = ', '.join('Never' if j == 0 else 'Int32' for l in ls for j in range(l))
+  > print(f'newtype N[{flat(g)}] = V(N[{up}], Never) | K(N[{dn}], ({heads}))')
+  > for k in range(3): print(f'let f{k}(K(_, _): N[{args}]) = 1')
+  > PY
+  $ timeout 20 diktor --type-check rotate.kel > rotate.out; echo "exit: $?"; grep -c '⚠' rotate.out
+  exit: 0
+  0
+  [1]
+
+粗い規則で判定し直しても、再帰しない型の答えは正しい。D14 は値を持ち、Emp は値を持たないので、
+W1 と W2 はフィールドの順序によらず値を持たない。C を 12,000 段つないだ形でも同じである:
+
+  $ python3 - > many.kel <<'PY'
+  > n = 14
+  > ps = ', '.join(f'A{i}' for i in range(n))
+  > rest = ', '.join(f'A{i}' for i in range(1, n))
+  > print('newtype Emp = MkEmp(Never)')
+  > print(f'newtype D0[{ps}] = MkD0(Int32)')
+  > for k in range(1, n + 1): print(f'newtype D{k}[{ps}] = MkD{k}(D{k-1}[{rest}, Never], D{k-1}[{rest}, Int32])')
+  > i = ', '.join(['Int32'] * n)
+  > print(f'newtype W1 = MkW1(Emp, D{n}[{i}], Boolean)')
+  > print(f'newtype W2 = MkW2(D{n}[{i}], Emp, Boolean)')
+  > print('let g1(MkW1(_, _, true)) = 0')
+  > print('let g2(MkW2(_, _, true)) = 0')
+  > PY
+  $ timeout 20 diktor --type-check many.kel
+  g1 : (W1) => Int32
+  g2 : (W2) => Int32
+  $ python3 - > long.kel <<'PY'
+  > n = 12000
+  > print('newtype Emp = MkEmp(Never)')
+  > print('newtype C0 = K0(Int32)')
+  > for i in range(1, n): print(f'newtype C{i} = K{i}(C{i-1})')
+  > print(f'newtype W = MkW(C{n-1}, Emp, Boolean)')
+  > print('let g(MkW(_, _, true)) = 0')
+  > PY
+  $ timeout 60 diktor --type-check long.kel
+  g : (W) => Int32
