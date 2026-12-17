@@ -1084,6 +1084,7 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
         match ext with
         | None -> TRowEmpty
         | Some t -> (
+            if is_row_alias env t then type_error "extends の右に EffectRow の型エイリアスは書けません";
             let tt = elab_type env level ~expanding t in
             match repr tt with
             | TRecord row -> row (* {x: T extends Point}: レコード型の行を後ろにつなぐ *)
@@ -1127,6 +1128,7 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
                 in
                 TRowExtend (intern s, pty, TRowEmpty)
             | _ -> (
+                if is_row_alias env t then type_error "ヴァリアント型の要素に EffectRow の型エイリアスは書けません";
                 let tt = elab_type env level ~expanding t in
                 match repr tt with
                 | TVariant row ->
@@ -1359,6 +1361,34 @@ and find_alias n =
       info)
     found
 
+(* 型の位置に書いた式の先頭が EffectRow エイリアスの名前であるかどうかを調べる。
+   ヴァリアント型の要素と、レコード型の extends の右には、行を取る型パラメータを書けるが、
+   エフェクト行のエイリアスは書けない(LangSpec §3.3)。
+   展開した型からはどちらの行かを区別できないので、書かれた名前の宣言で判定する。
+   名前は、エフェクト位置用の find_row_alias ではなく、elab_type と同じ resolve_con だけで引く。
+   find_row_alias はグローバルな名前を引き直すので、
+   module の中の型と同じ名前の EffectRow エイリアスがトップレベルにあると、取り違える *)
+and is_row_alias env ((_, te) : T.type_exp) =
+  match te with
+  | T.EIdent li | T.EApply ((_, T.EIdent li), _) -> (
+      let n = show_long_id li in
+      (not (SMap.mem n env.types))
+      &&
+      match Hashtbl.find_opt Decls.aliases (Decls.resolve_con (intern n)) with
+      | Some info -> info.Decls.al_kind = Some "EffectRow"
+      | None -> false)
+  | _ -> false
+
+(* エフェクトのラベル n の引数を読む。
+   引数を取るのは Heap だけで、リージョンを表すカインド Type の型を 1 個取る(LangSpec §13.1、§14.1)。
+   エフェクトの宣言には型パラメータを書けないので、ほかのエフェクトは引数を取らない *)
+and elab_label_arg env level ~expanding n args =
+  match args with
+  | [ a ] when Decls.resolve_unit (intern n) = eff_heap -> elab_value_type env level ~expanding ("エフェクト " ^ n ^ " の型引数") a
+  | _ when Decls.resolve_unit (intern n) = eff_heap -> type_error ("エフェクト " ^ n ^ " には型引数が 1 個必要です")
+  | [] -> t_unit
+  | _ -> type_error ("エフェクト " ^ n ^ " は型引数を取りません")
+
 (* 未知のエフェクトを報告する診断メッセージを作る。
    名前が型として登録されていれば、名前の書き間違いではなく書く位置の間違いなので、そう報告する。
    resolve_con は module の別名をたどるので、
@@ -1524,7 +1554,7 @@ and expand_alias env level ~expanding info args =
    どれも、`same_kind` が `KVar` を決めると未確定のカインドが固定されてしまう位置で、
    構造で比べてよい理由をそれぞれの箇所に書いてある。
 
-   ラベルの引数は 1 つまでである(`Heap[h]` のように)。
+   引数を取るラベルは `Heap[h]` だけで、ほかのラベルに引数を付けるとエラーにする(`elab_label_arg`)。
    行のラベルが持つ型がそのままエフェクトのパラメータで、
    パラメータを持たないエフェクトではそれを `Unit` にする。
    行変数をラベルと並べて書く合成(`{E1, Print}` の `E1`)は拒否する。
@@ -1659,7 +1689,8 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
       | None ->
           (* @ Print は @ {Print} の略記である *)
           let e = Decls.resolve_unit (intern n) in
-          if Hashtbl.mem Decls.effects e then TRowExtend (e, t_unit, TRowEmpty) else type_error (unknown_effect n))
+          if Hashtbl.mem Decls.effects e then TRowExtend (e, elab_label_arg env level ~expanding n [], TRowEmpty)
+          else type_error (unknown_effect n))
   | T.EApply ((_, T.EIdent (LongId [ n ])), args)
     when (not (SMap.mem n env.types)) && Option.is_some (find_row_alias n) ->
       (* EffectRow エイリアスの適用(@ W[E])。
@@ -1674,9 +1705,7 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
          sample.kel:469 の略記の規則は、引数つきのラベルを除外していない *)
       TRowExtend
         ( Decls.resolve_unit (intern n),
-          (match args with
-          | [ a ] -> elab_type env level ~expanding a
-          | _ -> type_error "エフェクトラベルの引数は1個までです"),
+          elab_label_arg env level ~expanding n args,
           TRowEmpty )
   | T.EApply ((_, T.EIdent (LongId [ n ])), _)
     when (not (SMap.mem n env.types))
@@ -1734,10 +1763,7 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
                     if Hashtbl.mem Decls.effects (Decls.resolve_unit (intern n)) then
                       TRowExtend
                         ( Decls.resolve_unit (intern n),
-                          (match args with
-                          | [] -> t_unit
-                          | [ a ] -> elab_type env level ~expanding a
-                          | _ -> type_error "エフェクトラベルの引数は1個までです"),
+                          elab_label_arg env level ~expanding n args,
                           acc )
                     else type_error (unknown_effect n))
           | T.BField (l, _) -> type_error ("エフェクト行にフィールド " ^ l ^ " は書けません"))

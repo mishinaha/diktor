@@ -21,7 +21,7 @@
       リージョンの位置に現れる変数は `h, h1…` と書く
    3. 矢印のエフェクト行が行変数だけのときは、`@` ごと省く。
       閉じた空の行は `@ {}` と書く(§9.6)
-   4. エフェクトラベルの引数がユニットなら、ラベル名だけを書く
+   4. エフェクトラベルの引数がユニットなら、ラベル名だけを書く。引数を省略できない Heap だけは `Heap[{}]` と書く
    5. 制約の付いた変数があれば、その制約を型の前に角括弧で書く(§9.7)
 
    さらに、記号は表層構文に合わせる。
@@ -494,7 +494,7 @@ let show_all ts =
 
   and eff_row row =
     let fields, tail = row_fields row in
-    let label (l, t) = if is_unit t then con_name l else con_name l ^ "[" ^ go t ^ "]" in
+    let label (l, t) = if is_unit t && l <> eff_heap then con_name l else con_name l ^ "[" ^ go t ^ "]" in
     let parts = map_ordered label fields in
     let ext = match repr tail with TRowEmpty -> "" | tail -> (if parts = [] then "extends " else " extends ") ^ go tail in
     "{" ^ String.concat ", " parts ^ ext ^ "}"
