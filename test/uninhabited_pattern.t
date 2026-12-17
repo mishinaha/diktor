@@ -238,7 +238,7 @@ rowkeys.kel は 20 個のエフェクトの部分集合がすべて別の型に�
 
 粗い規則が値を持つと誤るのは、同じ名前に戻る型だけである。D14 は値を持ち、Emp は値を持たないので、
 W1 と W2 は、粗い規則で判定し直しても、フィールドの順序によらず値を持たない。
-C を 12,000 段つないだ形でも同じである:
+C を 31,000 段つないだ形でも同じである:
 
   $ python3 - > many.kel <<'PY'
   > n = 14
@@ -257,7 +257,7 @@ C を 12,000 段つないだ形でも同じである:
   g1 : (W1) => Int32
   g2 : (W2) => Int32
   $ python3 - > long.kel <<'PY'
-  > n = 12000
+  > n = 31000
   > print('newtype Emp = MkEmp(Never)')
   > print('newtype C0 = K0(Int32)')
   > for i in range(1, n): print(f'newtype C{i} = K{i}(C{i-1})')
@@ -288,3 +288,21 @@ C を 12,000 段つないだ形でも同じである:
   > KEL
   $ diktor --type-check backnever.kel
   f : (R[Int32]) => Int32
+
+粗い規則にも、調べる量の上限がある。many.kel の D14 で粗い規則に切り替わった後で、段ごとに型引数が倍になる列を
+たどっても、判定は短い時間で終わる。上限を超えた型は、値を持つとみなす:
+
+  $ python3 - > double.kel <<'PY'
+  > n, m = 14, 40
+  > ps = ', '.join(f'A{i}' for i in range(n))
+  > rest = ', '.join(f'A{i}' for i in range(1, n))
+  > print(f'newtype D0[{ps}] = MkD0(Int32)')
+  > for k in range(1, n + 1): print(f'newtype D{k}[{ps}] = MkD{k}(D{k-1}[{rest}, Never], D{k-1}[{rest}, Int32])')
+  > print('newtype Q0[A] = MkQ0(Int32)')
+  > for k in range(1, m + 1): print(f'newtype Q{k}[A] = MkQ{k}(Q{k-1}[(A, A)])')
+  > i = ', '.join(['Int32'] * n)
+  > print(f'newtype W = MkW(D{n}[{i}], Q{m}[Int32])')
+  > print('let f(MkW(_, _)) = 0')
+  > PY
+  $ timeout 20 diktor --type-check double.kel
+  f : (W) => Int32
