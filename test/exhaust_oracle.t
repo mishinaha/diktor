@@ -12,7 +12,8 @@ oracle.py は、数値、文字列、Boolean、タプル、レコード、newtyp
 同じ match に最後の節 case _ => -1 を足したプログラムの実行結果とも比べる。
 Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 の 0xFFFFFFFF と -1 など)を含む match だけは、
 到達できない節を報告しなくてもよいとする。
-行の末尾が開いた型、再帰型、Never、省略したフィールドは作らない。
+行の末尾が開いた型、再帰型、省略したフィールドは作らない。
+Never は、最後の組だけで使う。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
@@ -22,6 +23,8 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   > #   oracle.py plan SEED N FILE   FILE(diktor --type-check warn.kel の出力)を読み、
   > #                             警告を確かめ、反例と標本の値を照合し直すプログラムを書く
   > #   oracle.py check SEED N FILE RUN  RUN(そのプログラムの出力)を、期待する節の番号と比べる
+  > #   oracle.py cx SEED N FILE     FILE の反例を case に書き戻したプログラムを書く
+  > # 最後に never を付けると、Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype を作る。
   > # 同じ SEED と N からは、いつも同じ match ができる(乱数は自前の線形合同法)。
   > import math, sys
   > from itertools import product
@@ -36,20 +39,54 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   > # ---- 型 ----
   > # 型は ('i32',)、('i64',)、('f64',)、('str',)、('bool',)、('tup', 型の並び)、
   > # ('rec', (ラベル, 型) の並び)、('data', 名前, (コンストラクタ, 型の並び) の並び)、
-  > # ('var', (ラベル, 型か None) の並び) のどれかである
+  > # ('var', (ラベル, 型か None) の並び) のどれかである。never を付けると、次の 2 つも作る。
+  > # ('never',) と、('row', ヴァリアント)。後者は newtype V の値で、V の行の引数はヴァリアントから決まる。
+  > # 行の引数は型に書けないので、関数の引数はヴァリアントの型で受け取り、照合の前に MkV で包む
   > I32, I64, F64, STR, BOOL = ('i32',), ('i64',), ('f64',), ('str',), ('bool',)
   > def opt(t): return ('data', 'Option', (('None', ()), ('Some', (t,))))
   > W = ('data', 'W', (('WI', (I32,)), ('WP', (F64, BOOL)), ('WN', ())))
   > DECLS = 'newtype W = WI(Int32) | WP(Float64, Boolean) | WN\n'
   > SCALARS = [I32, I32, I64, I64, F64, F64, STR, BOOL]
+  > NEVER = ('never',)
+  > EMPTY = sys.argv[-1] == 'never'
+  > def box(t): return ('data', 'Box', (('Box', (t,)),))
+  > def wrap2(t): return ('data', 'Wr', (('Wr', (box(t), BOOL)),))
+  > def two(t, u): return ('data', 'Two', (('L', (t,)), ('R', (u, t))))
+  > if EMPTY:
+  >     DECLS = ('newtype Box[A] = Box(A)\nnewtype Wr[A] = Wr(Box[A], Boolean)\n'
+  >              'newtype Two[A, B] = L(A) | R(B, A)\nnewtype V[E] = MkV(#N(Never) | E)\n')
   > 
   > def show_ty(t):
   >     k = t[0]
   >     if k == 'tup': return '(' + ', '.join(map(show_ty, t[1])) + (',)' if len(t[1]) == 1 else ')')
   >     if k == 'rec': return '{' + ', '.join(f'{l}: {show_ty(u)}' for l, u in t[1]) + '}'
-  >     if k == 'data': return 'W' if t[1] == 'W' else f'Option[{show_ty(t[2][1][1][0])}]'
+  >     if k == 'row': return show_ty(t[1])
+  >     if k == 'data':
+  >         args = {'W': [], 'Option': [1], 'Box': [0], 'Wr': [0], 'Two': [0, 1]}[t[1]]
+  >         us = [t[2][i][1][0] for i in args]
+  >         if t[1] == 'Wr': us = [us[0][2][0][1][0]]
+  >         return t[1] + ('[' + ', '.join(map(show_ty, us)) + ']' if us else '')
   >     if k == 'var': return ' | '.join(f'#{l}' + (f'({show_ty(u)})' if u else '') for l, u in t[1])
-  >     return {'i32': 'Int32', 'i64': 'Int64', 'f64': 'Float64', 'str': 'String', 'bool': 'Boolean'}[k]
+  >     return {'i32': 'Int32', 'i64': 'Int64', 'f64': 'Float64', 'str': 'String', 'bool': 'Boolean', 'never': 'Never'}[k]
+  > 
+  > def rand_empty(r, depth):
+  >     if depth == 0 or r.below(5) == 0: return r.pick([NEVER, NEVER, NEVER, BOOL, I32])
+  >     sub = lambda: rand_empty(r, depth - 1)
+  >     k = r.below(8)
+  >     if k == 0: return ('tup', (sub(), sub()))
+  >     if k == 1: return ('rec', (('a', sub()), ('b', sub())))
+  >     if k == 2: return opt(sub())
+  >     if k in (3, 4): return box(sub())
+  >     if k == 5: return wrap2(sub())
+  >     if k == 6: return two(sub(), sub())
+  >     return ('var', (('A', sub()), ('B', None)))
+  > 
+  > def rand_case_ty(r):
+  >     if not EMPTY: return rand_ty(r, 2)
+  >     t = rand_empty(r, 3)
+  >     if r.below(4): return t
+  >     v = ('row', ('var', (('N', NEVER), ('A', rand_empty(r, 2)), ('B', None))))
+  >     return ('tup', (v, rand_empty(r, 1))) if r.below(2) else v
   > 
   > def rand_ty(r, depth):
   >     if depth == 0 or r.below(3) == 0: return r.pick(SCALARS)
@@ -78,8 +115,9 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   > }
   > 
   > def rand_pat(r, t):
-  >     if r.below(5) == 0: return '_'
+  >     if r.below(5) == 0 or t == NEVER: return '_'
   >     k = t[0]
+  >     if k == 'row': return ('con', 'MkV', (rand_pat(r, t[1]),))
   >     if k in LITS:
   >         # 同じ値の別の表記が重なりやすいように、半分は最初の 8 個から選ぶ
   >         ls = LITS[k]
@@ -105,11 +143,18 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >     r = Rng(seed)
   >     out = []
   >     for _ in range(n):
-  >         t = rand_ty(r, 2)
-  >         out.append((t, [(rand_pat(r, t), r.below(6) == 0) for _ in range(1 + r.below(5))]))
+  >         t = rand_case_ty(r)
+  >         out.append((t, [(rand_pat(r, t), r.below(6) == 0) for _ in range(1 if EMPTY and r.below(2) else 1 + r.below(5))]))
   >     return out
   > 
   > def clauses(cs): return '\n'.join(f'  case {show_pat(p)}{" if b" if g else ""} => {i}' for i, (p, g) in enumerate(cs))
+  > 
+  > # 照合対象の式。newtype V の部分は、引数で受け取ったヴァリアントを MkV で包む
+  > def subject(t):
+  >     if t[0] == 'row': return 'MkV(x)'
+  >     if t[0] == 'tup' and any(u[0] == 'row' for u in t[1]):
+  >         return '(' + commas([f'MkV(x._{i})' if u[0] == 'row' else f'x._{i}' for i, u in enumerate(t[1])])
+  >     return 'x'
   > 
   > # ---- 値と照合(LangSpec §4.2、§4.3、§11.1)----
   > def read_int(s, bits):
@@ -134,6 +179,7 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   > def matches(p, v, t):
   >     if p == '_': return True
   >     k = t[0]
+  >     if k == 'row': return matches(p[2][0], v, t[1])
   >     if p[0] == 'lit': return read_lit(p[1], t) == v
   >     if k == 'tup': return all(matches(q, x, u) for q, x, u in zip(p[1], v, t[1]))
   >     if k == 'rec': return all(matches(q, x, u) for (_, q), x, (_, u) in zip(p[1], v, t[1]))
@@ -149,6 +195,7 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   > 
   > def show_val(v, t):
   >     k = t[0]
+  >     if k == 'row': return show_val(v, t[1])
   >     if k in ('i32', 'i64'): return f'{v}{k}'
   >     if k == 'f64': return '(0.0 / 0.0)' if math.isnan(v) else repr(v)
   >     if k == 'str': return f'"{v}"'
@@ -170,6 +217,8 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >         if k == 'str': return uniq(vs + ['', 'zz'])
   >         if k == 'f64': return uniq(vs + [777.25, 0.0, -0.0, math.nan])
   >         return uniq(vs + [0, 777])
+  >     if k == 'never': return []
+  >     if k == 'row': return domain(t[1], [p[2][0] for p in ps])
   >     if k == 'tup': return list(product(*[domain(u, [p[1][i] for p in ps]) for i, u in enumerate(t[1])]))
   >     if k == 'rec': return list(product(*[domain(u, [p[1][i][1] for p in ps]) for i, (_, u) in enumerate(t[1])]))
   >     out = []
@@ -212,6 +261,10 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >         return list(product(*parts)), s.removeprefix('}')
   >     e = next((i for i, c in enumerate(s) if c in '(,)}'), len(s))
   >     c, s = s[:e], s[e:]
+  >     if k == 'row':
+  >         assert c == 'MkV', c
+  >         vs, s = parse_cx(s[1:], t[1], [p[2][0] for p in ps])
+  >         return vs, s.removeprefix(')')
   >     us = field_tys(t, c)[1]
   >     # ペイロードのないヴァリアントは空のレコードを持つので、反例は #B とも #B(_) とも出る
   >     if not us: return [(c, ())], s.removeprefix('(_)')
@@ -234,12 +287,21 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >         if line.startswith('f') and ' : ' in line: cur = int(line[1:line.index(' ')])
   >         elif line.startswith('⚠ ' + CX): rep[cur][0] = line[len('⚠ ' + CX):-len(' が漏れています')]
   >         elif line.startswith('⚠ 第 ') and line.endswith(UNREACH): rep[cur][1].add(int(line[4:-len(UNREACH)]) - 1)
+  >         elif line == '⚠ このパターンには一致する値がありません': rep[cur][1].add(0)
   >         elif line.startswith(('⚠', '!')): sys.exit('予期しない行: ' + line)
   >     return rep
   > 
   > # 見逃してよい冗長な節。LangSpec の範囲で同じ値でも、Int32 と Int64 の片方でしか同じにならない
-  > # 整数の表記の組があるときだけ、報告がなくてもよい
+  > # 整数の表記の組があるときと、値を持たない部分があるときだけ、報告がなくてもよい
+  > def has_empty(t):
+  >     if t == NEVER: return True
+  >     if t[0] in ('tup',): return any(map(has_empty, t[1]))
+  >     if t[0] in ('rec', 'var'): return any(u and has_empty(u) for _, u in t[1])
+  >     if t[0] == 'data': return any(has_empty(u) for _, us in t[2] for u in us)
+  >     return t[0] == 'row'
+  > 
   > def may_miss(t, ps):
+  >     if has_empty(t): return True
   >     ps = [p for p in ps if p != '_']
   >     k = t[0]
   >     if k in ('i32', 'i64'):
@@ -283,6 +345,10 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >         if i in dead and i in reached: err.append(f'第 {i + 1} 節には到達できるのに、到達不能と報告した')
   >         if i not in dead and i not in reached and len(cs) > 1 and not may_miss(t, ps):
   >             err.append(f'第 {i + 1} 節の冗長を見逃した')
+  >     # 節が 1 つの match で、照合する型が値を持たなければ、何も報告しない。
+  >     # ほかの場合は、値を持たない部分があれば、反例に当てはまる値がなくてもよい(§11.2)
+  >     if len(cs) == 1 and not dom and (cx is not None or dead): err.append('値を持たない型を受ける 1 つの節に、警告を出した')
+  >     if cx is not None and not probe and not has_empty(t): err.append(f'反例 {cx} に当てはまる値がない')
   >     step = max(1, len(probe) // 3)
   >     step2 = max(1, len(dom) // 4)
   >     return err, uniq(probe[::step][:3] + dom[::step2][:4])
@@ -292,7 +358,7 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >     cs = cases(seed, n)
   >     if cmd == 'gen':
   >         print(DECLS, end='')
-  >         for i, (t, c) in enumerate(cs): print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = x match {{\n{clauses(c)}\n}}')
+  >         for i, (t, c) in enumerate(cs): print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = {subject(t)} match {{\n{clauses(c)}\n}}')
   >         return
   >     rep = read_report(open(argv[3]).read(), n)
   >     probes = []
@@ -302,11 +368,17 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   >         for e in err: print(f'誤り f{i}: {e}\n{clauses(c)}', file=sys.stderr)
   >         bad += len(err)
   >         probes += [(i, v, b, chosen(c, v, b, t)) for v in vs for b in (False, True)]
+  >     if cmd == 'cx':
+  >         print(DECLS, end='')
+  >         for i, (t, c) in enumerate(cs):
+  >             if rep[i][0] is not None:
+  >                 print(f'let g{i}(x: {show_ty(t)}): Int32 = {subject(t)} match {{\n  case {rep[i][0]} => 0\n  case _ => 1\n}}')
+  >         return
   >     if cmd == 'plan':
   >         # 最後に、どの値も受け取る節 -1 を足して、どの節にも一致しないことを値で表す
   >         print(DECLS, end='')
   >         for i, (t, c) in enumerate(cs):
-  >             print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = x match {{\n{clauses(c)}\n  case _ => -1\n}}')
+  >             print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = {subject(t)} match {{\n{clauses(c)}\n  case _ => -1\n}}')
   >         for i, v, b, _ in probes: print(f'echoln(show(f{i}({show_val(v, cs[i][0])}, {str(b).lower()})))')
   >         return
   >     got = [l for l in open(argv[4]).read().split('\n') if l and not l.startswith('⚠')]
@@ -325,3 +397,26 @@ Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 
   $ diktor run.kel > run.out 2> /dev/null
   $ python3 oracle.py check 7 60 warn.out run.out
   警告の誤り 0 件
+
+反例を case に書き戻したプログラムも、型検査に通る:
+
+  $ python3 oracle.py cx 7 60 warn.out > cx.kel
+  $ diktor --type-check cx.kel > cx.out
+  $ grep -c '^let' cx.kel
+  33
+
+Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype でも、同じことを確かめる。
+節が 1 つの match では、照合する型が値を持たなければ、警告が 1 つも出ないことも確かめる。
+ほかの場合は、値を持たない部分があれば、反例に当てはまる値がなくてもよく、
+到達できない節を報告しなくてもよい(§11.2)とする:
+
+  $ python3 oracle.py gen 2 80 never > warn.kel
+  $ diktor --type-check warn.kel > warn.out
+  $ python3 oracle.py plan 2 80 warn.out never > run.kel
+  $ diktor run.kel > run.out 2> /dev/null
+  $ python3 oracle.py check 2 80 warn.out run.out never
+  警告の誤り 0 件
+  $ python3 oracle.py cx 2 80 warn.out never > cx.kel
+  $ diktor --type-check cx.kel > cx.out
+  $ grep -c '^let' cx.kel
+  25
