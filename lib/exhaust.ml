@@ -999,11 +999,24 @@ let rec show_ipat = function
    完全シグネチャ(§10.7)のどれかのコンストラクタについて、引数の型がすべて値を持てば、
    その型は値を持つ。
    シグネチャが `None` の型は、値を持つとみなす。
-   再帰するデータ型をたどって同じ名前に戻ったときも、値を持つとみなして打ち切る。
-   どちらの場合も、判定を誤るとすれば、警告を出すほうに誤る。
-   1 回の判定の中で調べ終えたデータ型は、型引数まで含めたキーで結果を記録し、たどり直さない。
-   データ型が連鎖していて、どのデータ型にも次のデータ型を引数に持つコンストラクタが 2 つあるとする。
-   結果を記録せずにたどり直すと、この形では連鎖の長さに対して指数的な時間がかかる。
+
+   データ型の型引数が値の有無に関わるのは、その引数の型が値を持つかどうかだけである。
+   そこで、データ型を調べる前に、型引数を `Unit` か `Never` に置き換える(`shrink`)。
+   行を取る型引数では、各フィールドの型を置き換えて、ラベルの順に並べる。
+   こうすると、`N[A]` の定義の中に `N[Option[A]]` や `N[{Print extends E}]` が現れる再帰でも、
+   調べる型の種類は有限になる。
+
+   再帰するデータ型があるので、答えは最大不動点として求める。
+   はじめはどの型も値を持つと仮定し、調べた結果が仮定と違えば記録して、変わらなくなるまで調べ直す。
+   答えは「持つ」から「持たない」へ 1 回変わるだけなので、必ず終わる。
+   `newtype L = C(L)` のように、仮定と矛盾しないだけで実際には値を持たない型は、値を持つと判定する。
+   判定を誤るとすれば、警告を出すほうに誤る。
+
+   型の種類は、型引数の個数やラベルの個数に対して指数的に増えることがあり、
+   調べ直す回数も型の種類と同じだけかかることがある。
+   1 回の判定で調べる型の延べ数が `max_steps` を超えたら打ち切り、
+   たどっている途中の同じ名前に戻ったら値を持つとみなす、粗い規則で判定し直す(`inhabited_coarse`)。
+   打ち切ったときに値を持つと答えると、再帰しない型の大きな組み合わせで誤った警告が出る。
    `close_variant_rows` は行を閉じて型を決めるので、`inhabited` はその後で呼ぶ。
    開いたままのヴァリアント行はシグネチャが `None` なので、`inhabited` は値を持つとみなす。
 
@@ -1106,36 +1119,93 @@ let ty_key ty =
   go ty;
   Buffer.contents b
 
-(* 型が値を持てば真を返す。
+(* 型が値を持つかどうかを、型の構造に従って調べる。
    完全シグネチャのどれかのコンストラクタについて、引数の型がすべて値を持てば、その型は値を持つ。
    シグネチャが None の型(Int32、型変数、開いたヴァリアント行、不透明な型)は、値を持つとみなす。
+   データ型は呼び出し元の data が調べる *)
+let has_value ~data ty =
+  match complete_sig ty with
+  | None -> true
+  | Some cs -> List.exists (fun c -> List.for_all data (sub_types c ty)) cs
+
+(* 粗い規則による判定。
    seen は、たどっている途中のデータ型の名前である。
    同じ名前に戻ったら、値を持つとみなして打ち切る。
-   そのため、newtype L = C(L) のように実際には値を持たない型も、値を持つと判定する。
-   memo は、1 回の判定の中で調べ終えたデータ型の結果を、型引数まで含めたキーで記録する。
-   同じ型のコンストラクタを 2 度は調べない *)
-let inhabited ty =
+   memo は、調べ終えたデータ型の結果を、型引数まで含めたキーで記録する *)
+let inhabited_coarse ty =
   let memo = Hashtbl.create 16 in
   let rec go seen ty =
-    let ty = repr ty in
-    match ty with
-    | TCon (n, _) when Hashtbl.mem Decls.datas n -> (
+    match repr ty with
+    | TCon (n, _) as ty when Hashtbl.mem Decls.datas n -> (
         let k = ty_key ty in
         match Hashtbl.find_opt memo k with
         | Some r -> r
         | None ->
-            if List.mem n seen then true
-            else
-              let r = expand (n :: seen) ty in
-              Hashtbl.replace memo k r;
-              r)
-    | _ -> expand seen ty
-  and expand seen ty =
-    match complete_sig ty with
-    | None -> true
-    | Some cs -> List.exists (fun c -> List.for_all (go seen) (sub_types c ty)) cs
+            List.mem n seen
+            ||
+            let r = has_value ~data:(go (n :: seen)) ty in
+            Hashtbl.replace memo k r;
+            r)
+    | ty -> has_value ~data:(go seen) ty
   in
   go [] ty
+
+(* 1 回の判定で調べるデータ型の延べ数の上限 *)
+let max_steps = 10000
+
+exception Too_many_steps
+
+(* 型が値を持てば真を返す。
+   empty は、値を持たないと分かったデータ型のキーの集合で、入っていない型は値を持つと仮定する。
+   visited は、いまの巡で調べたデータ型のキーで、巡ごとに空に戻す *)
+let inhabited ty =
+  let empty = Hashtbl.create 16 and visited = Hashtbl.create 16 in
+  let changed = ref true and steps = ref 0 in
+  let rec go ty =
+    match repr ty with
+    | TCon (n, args) when Hashtbl.mem Decls.datas n ->
+        let ty = TCon (n, List.map shrink args) in
+        let k = ty_key ty in
+        if not (Hashtbl.mem visited k || Hashtbl.mem empty k) then (
+          incr steps;
+          if !steps > max_steps then raise Too_many_steps;
+          Hashtbl.replace visited k ();
+          if not (has_value ~data:go ty) then (
+            Hashtbl.replace empty k ();
+            changed := true));
+        not (Hashtbl.mem empty k)
+    | ty -> has_value ~data:go ty
+  (* 型引数を、値の有無だけを残した型に置き換える。
+     型構成子を取る引数と、行の末尾の行変数は、そのまま残す *)
+  and shrink a =
+    let unit_or_never v = if v then t_unit else t_never in
+    match kind_repr (Unify.kind_of a) with
+    | KArrow _ -> a
+    | KRow ->
+        (* 同じラベルの重なりは、最初のフィールドと、残りに値を持たない型があるかどうかだけを残す。
+           レコードはすべてのフィールドが、ヴァリアントはラベルごとの最初のペイロードが、値の有無を決める *)
+        let fields, tail = row_fields a in
+        let fields = List.map (fun (l, f) -> (l, go f)) fields in
+        let labels = List.sort_uniq compare (List.map fst fields) in
+        let one l row =
+          match List.filter_map (fun (l', v) -> if l' = l then Some v else None) fields with
+          | first :: rest ->
+              let row = if List.mem false rest then TRowExtend (l, t_never, row) else row in
+              TRowExtend (l, unit_or_never first, row)
+          | [] -> row
+        in
+        List.fold_right one labels (repr tail)
+    | _ -> unit_or_never (go a)
+  in
+  try
+    let result = ref true in
+    while !changed do
+      changed := false;
+      Hashtbl.reset visited;
+      result := go ty
+    done;
+    !result
+  with Too_many_steps -> inhabited_coarse ty
 
 let check_entry { qe_rows; qe_ty } =
   let out = ref [] in
