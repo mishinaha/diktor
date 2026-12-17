@@ -306,3 +306,18 @@ C を 31,000 段つないだ形でも同じである:
   > PY
   $ timeout 20 diktor --type-check double.kel
   f : (W) => Int32
+
+型構成子を取る型引数は縮めずに区別する。F が大きな型を含む型構成子に決まっても、その後ろの型引数の違う型を
+混同しない。H[F, Int32] は値を持つので、H[F, Never] が値を持たなくても、漏れを警告する:
+
+  $ python3 - > bigctor.kel <<'PY'
+  > m = 18
+  > print('newtype P2[A, B] = P2(A, B)')
+  > print('type T0 = Int32')
+  > for i in range(1, m + 1): print(f'type T{i} = (T{i-1}, T{i-1})')
+  > print('newtype H[F[_], A] = MkH(A, F[Int32])')
+  > print('let f[F[_]](p: (Option[H[F, Never]], H[F, Int32]), q: F[Boolean]): Int32 = 0')
+  > print(f'let g(q: P2[T{m}, Boolean]) = fn(p) => {{ let r = f(p, q); p match {{ case (None, MkH(1, _)) => r }} }}')
+  > PY
+  $ timeout 60 diktor --type-check bigctor.kel | grep '⚠'
+  ⚠ match が非網羅的です。たとえば (Some(_), MkH(_, _)) が漏れています
