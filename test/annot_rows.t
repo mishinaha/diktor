@@ -1666,3 +1666,111 @@ print と write を宣言しても、標準環境の関数は、標準環境の�
   $ diktor --type-check lamrowresume.kel; echo "exit: $?"
   ! lamrowresume.kel:4:34: 型エラー: ラベル Console がありません(行は閉じています)
   exit: 1
+
+診断が勧める修飾名のとおりに書き直すと、型検査に通る。
+操作名が曖昧なとき:
+
+  $ cat > adviceop.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let q(): Int32 @ {A, B} = perform ask()
+  > KEL
+  $ diktor adviceop.kel
+  ! adviceop.kel:3:27: 型エラー: 操作 ask は複数のエフェクト(A, B)に属します。A.ask、B.ask のどれかに修飾してください
+  [1]
+  $ cat > adviceop2.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let q(): Int32 @ {A, B} = perform A.ask()
+  > echoln(show((q() handle { case A.ask() => resume(1) }) handle { case B.ask() => resume(2) }))
+  > KEL
+  $ diktor adviceop2.kel
+  1
+
+handle の対象エフェクトが曖昧なとき:
+
+  $ cat > advicehandle.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let q(): Int32 @ A = perform A.ask()
+  > echoln(show(q() handle { case ask() => resume(1) }))
+  > KEL
+  $ diktor advicehandle.kel
+  ! advicehandle.kel:4:13: 型エラー: handle の対象エフェクトが曖昧です(A, B)。A.ask のように修飾してください
+  [1]
+  $ cat > advicehandle2.kel <<'KEL'
+  > effect A = { ask: () => Int32 }
+  > effect B = { ask: () => Int32 }
+  > let q(): Int32 @ A = perform A.ask()
+  > echoln(show(q() handle { case A.ask() => resume(1) }))
+  > KEL
+  $ diktor advicehandle2.kel
+  1
+
+module の中の値と型を、修飾せずに書いたとき:
+
+  $ cat > adviceval.kel <<'KEL'
+  > module M {
+  >   pub let f(x: Int32): Int32 = x + 1
+  >   pub newtype T = T(Int32)
+  > }
+  > echoln(show(f(1)))
+  > KEL
+  $ diktor adviceval.kel
+  ! adviceval.kel:5:13: 型エラー: 未束縛の変数: f(M.f と修飾してください)
+  [1]
+  $ cat > adviceval2.kel <<'KEL'
+  > module M {
+  >   pub let f(x: Int32): Int32 = x + 1
+  >   pub newtype T = T(Int32)
+  > }
+  > echoln(show(M.f(1)))
+  > KEL
+  $ diktor adviceval2.kel
+  2
+  $ cat > advicetype.kel <<'KEL'
+  > module M {
+  >   pub let f(x: Int32): Int32 = x + 1
+  >   pub newtype T = T(Int32)
+  > }
+  > let h(x: T): Int32 = 1
+  > KEL
+  $ diktor advicetype.kel
+  ! advicetype.kel:5:10: 型エラー: 未知の型: T(M.T と修飾してください)
+  [1]
+  $ cat > advicetype2.kel <<'KEL'
+  > module M {
+  >   pub let f(x: Int32): Int32 = x + 1
+  >   pub newtype T = T(Int32)
+  > }
+  > let h(x: M.T): Int32 = x match { case T(n) => n }
+  > echoln(show(h(T(3))))
+  > KEL
+  $ diktor advicetype2.kel
+  3
+
+module の後ろの宣言とも、トップレベルの宣言とも読めるとき。完全なシグネチャには、エフェクト行も要る:
+
+  $ cat > adviceboth.kel <<'KEL'
+  > let f(x: Int32): Int32 = x
+  > module M {
+  >   let k(x: Int32): Int32 = f(x)
+  >   let f(x: Int32): Int32 = x + 10
+  >   pub let g(x: Int32): Int32 = k(x)
+  > }
+  > echoln(show(M.g(1)))
+  > KEL
+  $ diktor adviceboth.kel
+  ! adviceboth.kel:3:28: 型エラー: f は、module M がこの後ろで宣言する f とも、トップレベルの f とも読めます(module M の f を指すなら f の宣言をここより前に移すか、f に完全なシグネチャを付けて M.f と書いてください)
+  [1]
+  $ cat > adviceboth2.kel <<'KEL'
+  > let f(x: Int32): Int32 = x
+  > module M {
+  >   let k(x: Int32): Int32 = M.f(x)
+  >   let f(x: Int32): Int32 @ {} = x + 10
+  >   pub let g(x: Int32): Int32 = k(x)
+  > }
+  > echoln(show(M.g(1)))
+  > KEL
+  $ diktor adviceboth2.kel
+  11
