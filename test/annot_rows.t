@@ -1,7 +1,7 @@
 注釈に書いたエフェクト行の読み方をテストする(sample.kel §9、LangSpec §13.2)。入れ子の矢印で省略した @ は @ {} と読む。
 最も外側の矢印に書いた閉じた行は、@ {} も含めて、そのまま束縛の型になる。@ を省略した let が推論した閉じた行も同じである。
 閉じた行を持つ関数は、呼び出すとき、名前で参照するとき、関数型を要求する位置に置くときに、行の末尾を開く
-(LangSpec §13.2 の、使用時に行を開く規則)。閉じた空の行は @ {} と表示され、行変数だけの行は表示されないので、型の表示だけでは区別できない性質は、
+(LangSpec §13.2 の、使用時に行を開く規則)。閉じた空の行は @ {} と表示され、1 回しか現れない行変数だけの行は表示されないので、型の表示だけでは区別できない性質は、
 型検査に通るかどうかでも固定する。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
@@ -17,7 +17,7 @@
   > KEL
   $ diktor --type-check --no-prelude nested1.kel
   call_pure : (() => {} @ {}) => {}
-  call_a : (() => {}) => {}
+  call_a : (() => {} @ R1) => {} @ R1
   mk_a : () => {} @ {A}
 
   $ cat > nested2.kel <<'KEL'
@@ -224,8 +224,8 @@ f の行 Async2 が、操作の返り値の型にある矢印の行(@ を省略�
   > fire(make(fn() => echo("fired\n")))
   > KEL
   $ diktor --type-check spec9.kel
-  make : (() => {}) => Callback[R1]
-  fire : (Callback[R1]) => {}
+  make : (() => {} @ R1) => Callback[R1]
+  fire : (Callback[R1]) => {} @ R1
   _ : {}
   $ diktor spec9.kel
   fired
@@ -682,7 +682,7 @@ String にも使える。recandeff の b は、a より広い行を型注釈に�
   > KEL
   $ diktor --type-check usecallnested.kel
   a : () => {} @ {}
-  app : (() => (() => {}) @ {}) => {}
+  app : (() => (() => {} @ R1) @ {}) => {} @ R1
   use : () => {} @ {Console}
 
 行の末尾を開いても、ラベルが消えるわけではない。@ {} の仮引数にエフェクトのある無名関数を
@@ -736,7 +736,7 @@ String にも使える。recandeff の b は、a より広い行を型注釈に�
   > let t(): Unit @ Console = twice2(pure_fn, printer)
   > KEL
   $ diktor --type-check passtwice.kel
-  twice2 : (() => {}, () => {}) => {}
+  twice2 : (() => {} @ R1, () => {} @ R1) => {} @ R1
   pure_fn : () => {} @ {}
   printer : () => {} @ {Console}
   t : () => {} @ {Console}
@@ -758,7 +758,7 @@ String にも使える。recandeff の b は、a より広い行を型注釈に�
   > }
   > KEL
   $ diktor --type-check passmethod.kel
-  map_l : (List[A], (A) => B) => List[B]
+  map_l : (List[A], (A) => B @ R1) => List[B] @ R1
   t : () => {} @ {Console}
   $ cat > passpub.kel <<'KEL'
   > pub let inc(x: Int32): Int32 = x + 1
@@ -774,7 +774,7 @@ String にも使える。recandeff の b は、a より広い行を型注釈に�
   $ diktor --type-check passpub.kel
   inc : (Int32) => Int32 @ {}
   t : (Array[Int32]) => {} @ {Console}
-  map_l : (List[A], (A) => B) => List[B]
+  map_l : (List[A], (A) => B @ R1) => List[B] @ R1
   u : () => List[Int32] @ {Console}
 
 ユーザが宣言した型クラスのメソッドも、先頭の矢印で省略した @ は @ {} と読む。高階関数に
@@ -788,7 +788,7 @@ String にも使える。recandeff の b は、a より広い行を型注釈に�
   > let use(b: Box): Int32 @ Console = { echo("x"); app(sz, b) + sz(b) }
   > KEL
   $ diktor --type-check passumeth.kel
-  app : ((A) => B, A) => B
+  app : ((A) => B @ R1, A) => B @ R1
   use : (Box) => Int32 @ {Console}
 
 名前で参照した関数は、関数型を要求しない位置に置いても行の末尾を開く。@ {} の関数を名前で

@@ -23,8 +23,8 @@ sample.kel §6 は、型パラメータのカインドを、同じ型宣言の�
   > let print_cb(): Callback[{Print}] = Callback(fn() => println("x"))
   > EOF
   $ diktor --type-check --no-prelude cb.kel
-  mk : (() => {}) => Callback[R1]
-  run_cb : (Callback[R1]) => {}
+  mk : (() => {} @ R1) => Callback[R1]
+  run_cb : (Callback[R1]) => {} @ R1
   println : (String) => {} @ {Print}
   pure_cb : () => Callback[{}]
   print_cb : () => Callback[{Print}]
@@ -38,8 +38,8 @@ sample.kel §6 は、型パラメータのカインドを、同じ型宣言の�
   > let with_ext[E](c: Callback[{Print extends E}]): Callback[{Print extends E}] = c
   > EOF
   $ diktor --type-check cbext.kel
-  mk : (() => {}) => Callback[R1] @ {}
-  open_ : (Callback[R1]) => (() => {}) @ {}
+  mk : (() => {} @ R1) => Callback[R1] @ {}
+  open_ : (Callback[R1]) => (() => {} @ R1) @ {}
   with_ext : (Callback[{Print extends R1}]) => Callback[{Print extends R1}]
 
 実行もできる(値の構築、分解、handle を挟んだ呼び出し):
@@ -442,7 +442,7 @@ B14 の第 2 フィールドの C14[Y] が、Y のカインドを C14 のパラ�
   > let h(g: D21): Unit = g(2)
   > EOF
   $ diktor --type-check --no-prelude aliasunit3.kel
-  f : ((Int32) => {}) => {}
+  f : ((Int32) => {} @ R1) => {} @ R1
   h : ((Int32) => {} @ {}) => {}
 
 A26 は本体でパラメータを使わず、C26 はその型引数に {extends R} を渡す。
@@ -525,7 +525,7 @@ module の中の newtype も同じように扱う(パス 1b の後の処理は�
   > let g(c: Cb.Callback[{Print}]): Int32 = 0
   > EOF
   $ diktor --type-check modcb.kel
-  Cb.mk : (() => {}) => Cb.Callback[R1] @ {}
+  Cb.mk : (() => {} @ R1) => Cb.Callback[R1] @ {}
   g : (Cb.Callback[{Print}]) => Int32
 
 行カインドのパラメータを持つ型は、Functor のインスタンスにできない。

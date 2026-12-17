@@ -22,7 +22,7 @@ newtype の宣言と構築(sample.kel §6)、let rec とデータ型の宣言:
   > EOF
   $ diktor --type-check --no-prelude data.kel
   length : (List[A]) => Int32
-  map2 : ((A) => B, List[A]) => List[B]
+  map2 : ((A) => B @ R1, List[A]) => List[B] @ R1
   lst : List[Int32]
   opt : Option[Int32]
   uid : UserId

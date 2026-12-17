@@ -60,7 +60,7 @@ Async は標準環境にない。ユーザが宣言した Async は通常のエ�
   >   }
   > KEL
   $ diktor --type-check --no-prelude ownconsole.kel
-  quiet : (() => A @ {Console extends R1}) => A
+  quiet : (() => A @ {Console extends R1}) => A @ R1
 
 Console は、節を修飾しない handle が対象のエフェクトを決めるときの候補からも外れる。そのため、
 File のつもりで case write(s) だけを書いた handle は Console に決まらず、File の read の節がないことを報告する型エラーになる:
@@ -115,7 +115,7 @@ write の型と違って、実装と照合しない(test/builtin_sig.t)。名前
   > let n = quiet(fn() => { perform write("x"); 7 })
   > KEL
   $ diktor --type-check --no-prelude npok.kel
-  quiet : (() => A @ {Console extends R1}) => A
+  quiet : (() => A @ {Console extends R1}) => A @ R1
   n : Int32
 
 Fs は処理系の一覧にない通常の名前なので、操作を持つエフェクトとして宣言し、ユーザが
@@ -131,5 +131,5 @@ Fs は処理系の一覧にない通常の名前なので、操作を持つエ�
   > let n = with_fs(fn() => perform touch("x"))
   > KEL
   $ diktor --type-check ownfs.kel
-  with_fs : (() => A @ {Fs extends R1}) => A
+  with_fs : (() => A @ {Fs extends R1}) => A @ R1
   n : Int32

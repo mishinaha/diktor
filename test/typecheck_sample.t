@@ -6,7 +6,7 @@ stubs.kel を前に置いた無改変の sample.kel の全体が、警告なし�
   $ diktor --type-check sample/stubs.kel sample/sample.kel
   Db.query : (String) => Resp @ {}
   sqrt : (Float64) => Float64
-  each : (List[A], (A) => {}) => {}
+  each : (List[A], (A) => {} @ R1) => {} @ R1
   heavy : (Int32) => Int32
   audit_log : ({query: String}, Resp) => {}
   handle_client : (Conn) => {} @ {Async}
@@ -31,7 +31,7 @@ stubs.kel を前に置いた無改変の sample.kel の全体が、警告なし�
   dist : ({x: Float64, y: Float64}) => Float64
   head_and_rest : ({_item: A extends R1}) => A
   inc_all : (List[Int32]) => List[Int32]
-  count_if : (List[A], (A) => Boolean) => Int32
+  count_if : (List[A], (A) => Boolean @ R1) => Int32 @ R1
   is_even : (Int32) => Boolean
   is_odd : (Int32) => Boolean
   fma : [A: Add + Mul] (A, A, A) => A
@@ -40,15 +40,15 @@ stubs.kel を前に置いた無改変の sample.kel の全体が、警告なし�
   user_names : (List[{id: String, name: String}]) => List[String] @ {Print extends R1}
   println : (String) => {} @ {Print}
   _ : {}
-  capture : (() => A @ {Print extends R1}) => {value: A, output: String}
-  try_ : (() => A @ {Fail extends R1}) => #Ok(A) | #Err(String)
+  capture : (() => A @ {Print extends R1}) => {value: A, output: String} @ R1
+  try_ : (() => A @ {Fail extends R1}) => #Ok(A) | #Err(String) @ R1
   file_open : (String) => Int32 @ {Blocking}
   file_read : (Int32) => String @ {Blocking}
   file_write : (Int32, String) => {} @ {Blocking}
   file_close : (Int32) => {} @ {Blocking}
   with_file : (String, () => A @ {File, Blocking extends R1}) => A @ {Blocking extends R1}
   copy : (String, String) => {} @ {Console, Blocking}
-  Parser.bind : (Parser.Parser[A], (A) => Parser.Parser[B]) => Parser.Parser[B]
+  Parser.bind : (Parser.Parser[A], (A) => Parser.Parser[B] @ R1) => Parser.Parser[B] @ R1
   Parser.pure : (A) => Parser.Parser[A] @ {}
   Parser.token : (String) => Parser.Parser[String] @ {}
   parens : () => Parser.Parser[(String, String)]
@@ -68,7 +68,7 @@ stubs.kel を前に置いた無改変の sample.kel の全体が、警告なし�
   recv : (Chan[A]) => A @ {Async}
   sin : (Float64) => Float64 @ {}
   sqlite_step : (Stmt) => Int32 @ {Blocking}
-  pinned : (() => A @ {Blocking extends R1}) => A
+  pinned : (() => A @ {Blocking extends R1}) => A @ R1
   BigInt.parse : (String) => BigInt.BigInt @ {}
   BigInt.normalize : (BigInt.BigInt) => BigInt.BigInt
   big_sum : () => BigInt.BigInt

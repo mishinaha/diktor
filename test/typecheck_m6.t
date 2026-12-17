@@ -60,8 +60,8 @@ perform の write は、行によらず File.write か Console.write と修飾�
   > EOF
   $ diktor --type-check --no-prelude eff9.kel
   println : (String) => {} @ {Print}
-  capture : (() => A @ {Print extends R1}) => {value: A, output: String}
-  try_ : (() => A @ {Fail extends R1}) => #Ok(A) | #Err(String)
+  capture : (() => A @ {Print extends R1}) => {value: A, output: String} @ R1
+  try_ : (() => A @ {Fail extends R1}) => #Ok(A) | #Err(String) @ R1
   __open : (String) => Int32 @ {Fs}
   __read : (Int32) => String @ {Fs}
   __write : (Int32, String) => {} @ {Fs}
@@ -510,7 +510,7 @@ g の @ を省略していても、user は helper を前方参照できる:
   > KEL
   $ diktor --type-check fwdsig.kel
   user : () => Int32 @ {Console}
-  helper : (() => {}, (Int32) => Int32 @ {}) => Int32 @ {Console extends R1}
+  helper : (() => {} @ R1, (Int32) => Int32 @ {}) => Int32 @ {Console extends R1}
 
 onerow の 2 つの perform も、修飾すれば受理する。同じエフェクトが行に 2 回現れてもよい:
 

@@ -169,12 +169,12 @@ Finally は、finally_ を呼んだ式の行に残らない。finally_ の型と
   > let direct(): Int32 @ {} = finally_(fn() => (), fn() => 1)
   > KEL
   $ diktor --type-check fin12.kel; echo "exit: $?"
-  wrap : (() => {}, () => A @ {Finally extends R1}) => A
+  wrap : (() => {} @ R1, () => A @ {Finally extends R1}) => A @ R1
   use : () => Int32 @ {Console}
   direct : () => Int32 @ {}
   exit: 0
   $ printf 'finally_\n' | diktor --repl
-  _ : (() => {}, () => _A @ {Finally extends _R1}) => _A = <fn>
+  _ : (() => {} @ _R1, () => _A @ {Finally extends _R1}) => _A @ _R1 = <fn>
 
 名前の取り合い。Finally は、トップレベルのエフェクト、newtype、型エイリアスとして宣言できない:
 

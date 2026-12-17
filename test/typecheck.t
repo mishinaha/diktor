@@ -151,7 +151,7 @@ let rec と前方参照。引数と返り値の型を注釈し、最も外側の
   > let pure_fn(x: Int32): Int32 @ {} = x + 1
   > EOF
   $ diktor --type-check --no-prelude eff.kel
-  compose : ((A) => B, (B) => C) => (A) => C
+  compose : ((A) => B @ R1, (B) => C @ R1) => (A) => C @ R1
   pure_fn : (Int32) => Int32 @ {}
 
 構造的な Eq の導出(sample.kel:392-396)。閉じた行の型にだけ適用できる:

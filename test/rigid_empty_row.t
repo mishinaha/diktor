@@ -18,7 +18,7 @@
   > let h[E](g: () => Int32 @ E): () => Int32 @ E = g
   > KEL
   $ diktor --type-check fnrigidok.kel
-  h : (() => Int32) => () => Int32
+  h : (() => Int32 @ R1) => () => Int32 @ R1
 
 valrigid は、ローカルの値束縛の注釈の空の行が、外側の型パラメータの行変数と衝突する形で、
 報告は原因だけを述べる。valrigidomit は同じ束縛の注釈を省いた形で、通る:
@@ -39,7 +39,7 @@ valrigid は、ローカルの値束縛の注釈の空の行が、外側の型�
   > }
   > KEL
   $ diktor --type-check valrigidomit.kel
-  f : (() => Int32) => Int32
+  f : (() => Int32 @ R1) => Int32 @ R1
 
 valinitrigid は、空の行が初期化式の関数 ap の仮引数の側にある形で、valrigid と同じメッセージに
 なる。k の注釈には行変数 E がすでに書かれている。valinitrigidok は ap に型パラメータ R を
@@ -64,8 +64,8 @@ valinitrigid は、空の行が初期化式の関数 ap の仮引数の側にあ
   > }
   > KEL
   $ diktor --type-check valinitrigidok.kel
-  ap : (() => Int32) => Int32
-  f : (() => Int32) => Int32
+  ap : (() => Int32 @ R1) => Int32 @ R1
+  f : (() => Int32 @ R1) => Int32 @ R1
 
 clsfnrigid は、宣言が行変数 E を取るメソッドの実装を、型パラメータを取らない関数束縛で書き、
 引数の関数の行を省いた(空の行)形で、報告は原因だけを述べる。clsfnrigidtp は関数束縛に型パラメータ E を

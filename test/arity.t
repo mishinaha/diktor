@@ -43,7 +43,7 @@ perform の引数の個数も同じように検査する:
   > let b(): Int32 = one(fn() => 2)
   > KEL
   $ diktor --type-check lam.kel
-  one : ((Int32) => A) => A
+  one : ((Int32) => A @ R1) => A @ R1
   ! lam.kel:2:22: 型エラー: 引数の個数が一致しません: () => _A と (Int32) => _B(引数は 0 個と 1 個です)
   [1]
   $ cat > withw.kel <<'KEL'
@@ -54,7 +54,7 @@ perform の引数の個数も同じように検査する:
   > }
   > KEL
   $ diktor --type-check withw.kel
-  one : ((Int32) => A) => A
+  one : ((Int32) => A @ R1) => A @ R1
   ! withw.kel:3:3: 型エラー: 引数の個数が一致しません: () => _A と (Int32) => _B(引数は 0 個と 1 個です)
   [1]
 

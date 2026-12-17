@@ -345,7 +345,7 @@ match の節の並びの波括弧の中でも、改行はブロックの中と�
   > }
   > EOF
   $ diktor --type-check resume.kel
-  call0 : (() => A) => A
+  call0 : (() => A @ R1) => A @ R1
   ! resume.kel:4:25: 型エラー: resume は second-class です(クロージャに閉じ込める・節の外へ持ち出すことはできません)
   [1]
   $ cat > resume2.kel <<'EOF'
@@ -383,7 +383,7 @@ match の節の並びの波括弧の中でも、改行はブロックの中と�
   > }
   > EOF
   $ diktor --type-check run2.kel
-  call0 : (() => A) => A
+  call0 : (() => A @ R1) => A @ R1
   ! run2.kel:4:27: 型エラー: ほかのリージョンの Ref を使おうとしています(スコープ付きの型が一致しません: ς1 と ς2)
   [1]
 

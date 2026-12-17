@@ -851,7 +851,7 @@ sample.kel の全文をトークンに分ける(コピー元のリビジョン�
      5  }
      6  <EOF>
   $ diktor --type-check guardfn.kel
-  ! guardfn.kel:1:12: 型エラー: 型が一致しません: ((_A) => _B) => _B と Boolean
+  ! guardfn.kel:1:12: 型エラー: 型が一致しません: ((_A) => _B @ _R1) => _B @ _R1 と Boolean
   [1]
 
 fn の矢印が来ないまま節が終わる壊れた入力でも、閉じ括弧が RClause を
