@@ -1016,7 +1016,10 @@ let rec show_ipat = function
    調べ直す回数も型の種類と同じだけかかることがある。
    1 回の判定で調べる型の延べ数が `max_steps` を超えたら打ち切り、
    たどっている途中の同じ名前に戻ったら値を持つとみなす、粗い規則で判定し直す(`inhabited_coarse`)。
-   打ち切ったときに値を持つと答えると、再帰しない型の大きな組み合わせで誤った警告が出る。
+   延べ数には、データ型の型引数、行のフィールドの型、コンストラクタの引数の型も数える。
+   データ型だけを数えると、ラベルの多い行を型引数に取る再帰で、1 つの型にかかる時間が長くなる。
+   打ち切ったときに値を持つと答えると、同じ名前に戻らない型の大きな組み合わせで余分な警告が出る。
+   粗い規則では、`Box[Box[Never]]` のように型引数の中で同じ名前に戻る型を、値を持つとみなす。
    `close_variant_rows` は行を閉じて型を決めるので、`inhabited` はその後で呼ぶ。
    開いたままのヴァリアント行はシグネチャが `None` なので、`inhabited` は値を持つとみなす。
 
@@ -1150,8 +1153,9 @@ let inhabited_coarse ty =
   in
   go [] ty
 
-(* 1 回の判定で調べるデータ型の延べ数の上限 *)
-let max_steps = 10000
+(* 1 回の判定で調べる型の延べ数の上限。
+   データ型のほかに、その型引数、行のフィールドの型、コンストラクタの引数の型も数えるので、判定の時間に比例する *)
+let max_steps = 30000
 
 exception Too_many_steps
 
@@ -1162,13 +1166,13 @@ let inhabited ty =
   let empty = Hashtbl.create 16 and visited = Hashtbl.create 16 in
   let changed = ref true and steps = ref 0 in
   let rec go ty =
+    incr steps;
+    if !steps > max_steps then raise Too_many_steps;
     match repr ty with
     | TCon (n, args) when Hashtbl.mem Decls.datas n ->
         let ty = TCon (n, List.map shrink args) in
         let k = ty_key ty in
         if not (Hashtbl.mem visited k || Hashtbl.mem empty k) then (
-          incr steps;
-          if !steps > max_steps then raise Too_many_steps;
           Hashtbl.replace visited k ();
           if not (has_value ~data:go ty) then (
             Hashtbl.replace empty k ();
