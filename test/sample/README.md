@@ -2,7 +2,8 @@
 
 - コピー元: 親リポジトリ `keleut` の `doc/sample.kel`(2026-09-12 に旧 `reference/` から `doc/` へ移動し、
   追跡対象になった。移動コミットは親の 2fd2d2e)
-- コピー元リビジョン: 0d75d48(親の `spec: sample.kel の perform の操作名の規則を、常に修飾を求める形に直す`。
+- コピー元リビジョン: 39b4d68(親の `spec: sample.kel のカインドの手がかりの注釈に、型クラスとエフェクトの宣言を足す`。
+  246 行と 248 行のコメントだけを改めた。881 行のまま)。その前の 0d75d48 は(親の `spec: sample.kel の perform の操作名の規則を、常に修飾を求める形に直す`。
   522〜526 行、532 行、534 行、836 行のコメントと、551 行、662 行の `perform Console.write` を改めた。
   881 行のまま)。その前の 70c92d3 は(親の `spec: sample.kel の型の表現を隠す手段の記述を直す`。
   834 行と 865 行のコメントだけを改めた。881 行のまま)。その前の 0bfca15 は(親の `spec: sample.kel のコメントを自然な日本語に書き直す`。
@@ -18,7 +19,7 @@
   (標準環境の名前を再宣言していた行、`derive structural`、`newtype X = ???`、`Fs` と `__open` などの
   ファイルのプリミティブを除き、ファイルの例を `extern "C"` の `file_open` などで書き直し、
   `extern "C"` の `sin` の型を `[E] … @ E` に書き換えた)
-- コピー元 blob: 81bf4512ea70e29776752f863873c64cf6dc8eda(md5: 3d4b89f06a5c9f7e3596bd25a3f163af)
+- コピー元 blob: 46a5bc126f076dcf578c340ebbd18d4164facac9(md5: 8ac0fda9cbde779aa174af43b469857d)
 - 同期手順:
 
       git -C .. show <親のリビジョン>:doc/sample.kel > test/sample/sample.kel
