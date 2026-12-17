@@ -114,12 +114,13 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   >     return WEAK + 'module Q {\n  ' + indent(body, '  ') + '\n' + vals + '  pub let out(): String = ' + ' + "|" + '.join(f'u{i}' for i in range(len(uses))) + '\n}\necholn(Q.out())\n'
   > CTX = [top, block, param, module]
   > 
-  > # p と q の行を共有するかどうかが順序で変わり、Heap の引数を通して a の型が変わる組
+  > # p と q の行を共有するかどうかが順序で変わり、Heap の引数かレコードの行を通して a の型が変わる組
   > HEAP = '''let tie[H](x: H, f: () => Unit @ Heap[H]): H = x
   > let mk0(): () => Unit @ {} = fn() => ()
   > let p = idf(fn() => ())
   > let q = idf(fn() => ())
   > '''
+  > ROW = HEAP.replace('tie[H](x: H, f: () => Unit @ Heap[H]): H', 'tie[E](x: {extends E}, f: () => Unit @ E): {extends E}')
   > SHARE, CLOSE = 'let s1() = same(p, q)', 'let s2() = same(Some(mk0()), Some(p))'
   > 
   > def shares(texts):
@@ -129,13 +130,14 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   > def adjacent(r, i, drop):
   >     ctx = CTX[i % 4]
   >     if drop:
-  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)、Heap の引数の除外を外す
+  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)と、エフェクト行に値の型が含まれる 2 つの形の除外を外す
   >         first = 'let n0(): Int32 = 1\n'
   >         pairs = [(first + 'let n1(): Int32 = n0()\nlet n0(): Int32 = 2', first + 'let n0(): Int32 = 2\nlet n1(): Int32 = n0()', ['show(n1())']),
   >                  ('let n0 = 1\nlet n0 = 2', 'let n0 = 2\nlet n0 = 1', ['show(n0)']),
   >                  ('echoln("a")\necholn("b")', 'echoln("b")\necholn("a")', []),
-  >                  (HEAP + SHARE + '\n' + CLOSE, HEAP + CLOSE + '\n' + SHARE, ['show({ let a = tie(1, q); let b = tie(1i64, q); sz(a) })'])]
-  >         a, b, uses = pairs[i % 4]
+  >                  (HEAP + SHARE + '\n' + CLOSE, HEAP + CLOSE + '\n' + SHARE, ['show({ let a = tie(1, q); let b = tie(1i64, q); sz(a) })']),
+  >                  (ROW + SHARE + '\n' + CLOSE, ROW + CLOSE + '\n' + SHARE, ['show({ let a = tie({x = 1}, q); let b = tie({x = 1i64}, q); sz(a.x) })'])]
+  >         a, b, uses = pairs[i % 5]
   >         return [PRE + top(x, uses) for x in (a, b)]
   >     while True:
   >         # 2 つに 1 つは、評価する文どうしを許す。どちらも純粋なので、条件 3 を満たす

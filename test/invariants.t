@@ -1334,7 +1334,7 @@ aliasclue は newtype のパラメータのカインドが変わり、aliasid �
   $ inv aliastail_a.kel aliastail_b.kel
   same: exit 0
 
-§18.2 の例外。Heap の引数が、リージョン変数でも型パラメータでもない型に決まる形である。
+§18.2 の例外。Heap の引数に使う型を、値の型としても使う形である。
 s1 と s2 は互いを参照しないが、先に検査した文によって、q の行を使うたびに開くかどうか(§13.2)が変わる。
 q の行を共有すると、2 回の tie の Heap の引数が一致し、a の型が Int64 に決まる:
 
@@ -1430,3 +1430,33 @@ q の行を共有すると、2 回の tie の Heap の引数が一致し、a の
   > KEL
   $ inv aliasorder_a.kel aliasorder_b.kel
   differ: exit 0 / 1
+
+§18.2 の例外。同じ行変数を、エフェクト行とレコード型の行の両方に使う形である。
+q の行を共有すると、2 回の tie のレコードの行が一致し、フィールド x の型が Int64 に決まる:
+
+  $ cat > orderrow_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[E](r: {extends E}, f: () => Unit @ E): {extends E} = r
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie({x = 2147483647}, q); let b = tie({x = 1i64}, q); a.x + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderrow_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[E](r: {extends E}, f: () => Unit @ E): {extends E} = r
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie({x = 2147483647}, q); let b = tie({x = 1i64}, q); a.x + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderrow_a.kel orderrow_b.kel
+  differ: exit 0 / 0
