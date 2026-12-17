@@ -23,6 +23,7 @@
    | `generalize` | 第11章の let 束縛と、宣言から作る型スキーム |
    | `check_ambiguity` / `default_numerics` | 第11章の let 束縛と宣言の終わり |
    | `lower_levels` / `class_mark` | 第11章の一般化しない let 束縛 |
+   | `with_deferral` / `deferred_mark` / `locate_deferred` / `settle_deferred` / `outside` | 第11章で、型クラスの制約の判定を、行や型が決まるまで待つ箇所 |
    | `reset` | 第11章の検査の開始時と、パス 2 の直前 |
    | `instantiate` | 第11章の型スキームの使用箇所のうち、制約を持たない操作の型スキーム(perform と操作節) |
    | `instantiate_ev` / `constraints_of` / `dkeys_of` | 第11章の型スキームの使用箇所(変数参照、演算子、前置の `-`、インスタンス本体の包摂検査)と、束縛の辞書パラメータ |
@@ -561,7 +562,8 @@ let rec add_class ?via t c =
       | _ ->
           fail ~ty:t (fun s ->
               "行変数を含む型 " ^ s ^ " に " ^ display_of c ^ " の構造的導出は適用できません(行が閉じていません)"))
-  | TApp _ when can_defer t -> defer_class ?via t c
+  (* 数値型は型の適用の形にならないので、数値リテラルの制約は待たずにエラーにする *)
+  | TApp _ when (not (is_predicate c)) && can_defer t -> defer_class ?via t c
   | TApp _ -> fail ~ty:t (fun s -> "制約 " ^ display_of c ^ " を " ^ s ^ " に付けられません(先頭が型変数の適用には制約を貼れません)")
   | other -> fail ~ty:other (fun s -> s ^ " は " ^ display_of c ^ " のインスタンスではありません")
 

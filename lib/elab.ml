@@ -1084,8 +1084,9 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
         match ext with
         | None -> TRowEmpty
         | Some t -> (
-            if is_row_alias env t then type_error "extends の右に EffectRow の型エイリアスは書けません";
+            (* 名前の解決と可視性の誤りを先に報告するので、型を読んだ後で調べる *)
             let tt = elab_type env level ~expanding t in
+            if is_row_alias env t then type_error "extends の右に EffectRow の型エイリアスは書けません";
             match repr tt with
             | TRecord row -> row (* {x: T extends Point}: レコード型の行を後ろにつなぐ *)
             | TApp _ as t' when unresolved_kind t' ->
@@ -1128,8 +1129,8 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
                 in
                 TRowExtend (intern s, pty, TRowEmpty)
             | _ -> (
-                if is_row_alias env t then type_error "ヴァリアント型の要素に EffectRow の型エイリアスは書けません";
                 let tt = elab_type env level ~expanding t in
+                if is_row_alias env t then type_error "ヴァリアント型の要素に EffectRow の型エイリアスは書けません";
                 match repr tt with
                 | TVariant row ->
                     let _, tail = row_fields row in
