@@ -1098,10 +1098,12 @@ let undetermined_msg =
 (* 型から、inhabited の表のキーにする文字列を作る。
    型が値を持つかどうかを決める部分だけを書き出す。
    シグネチャが None になる型(関数型、型変数、型適用)は区別しない。
-   どれも値を持つとみなすからである *)
-let ty_key ty =
+   どれも値を持つとみなすからである。
+   visit は、型のノードを 1 つ調べるたびに呼ぶ *)
+let ty_key ?(visit = ignore) ty =
   let b = Buffer.create 32 in
   let rec go ty =
+    visit ();
     match repr ty with
     | TCon (n, args) ->
         Buffer.add_string b (string_of_int n);
@@ -1134,13 +1136,23 @@ let has_value ~data ty =
 (* 粗い規則による判定。
    seen は、たどっている途中のデータ型の名前である。
    同じ名前に戻ったら、値を持つとみなして打ち切る。
-   memo は、調べ終えたデータ型の結果を、型引数まで含めたキーで記録する *)
+   memo は、調べ終えたデータ型の結果を、型引数まで含めたキーで記録する。
+   粗い規則は型引数を縮めないので、宣言の列に沿って型引数が倍に増える型では、キーの長さが列の長さの指数になる。
+   キーを作るために調べた型のノードの延べ数が max_key_nodes を超えたら、値を持つとみなす *)
+let max_key_nodes = 1000000
+
+exception Too_many_nodes
+
 let inhabited_coarse ty =
-  let memo = Hashtbl.create 16 in
+  let memo = Hashtbl.create 16 and nodes = ref 0 in
+  let visit () =
+    incr nodes;
+    if !nodes > max_key_nodes then raise Too_many_nodes
+  in
   let rec go seen ty =
     match repr ty with
     | TCon (n, _) as ty when Hashtbl.mem Decls.datas n -> (
-        let k = ty_key ty in
+        let k = ty_key ~visit ty in
         match Hashtbl.find_opt memo k with
         | Some r -> r
         | None ->
@@ -1151,10 +1163,10 @@ let inhabited_coarse ty =
             r)
     | ty -> has_value ~data:(go seen) ty
   in
-  go [] ty
+  try go [] ty with Too_many_nodes -> true
 
 (* 1 回の判定で調べる型の延べ数の上限。
-   データ型のほかに、その型引数、行のフィールドの型、コンストラクタの引数の型も数えるので、判定の時間に比例する *)
+   データ型のほかに、その型引数、行のフィールドの型、コンストラクタの引数の型も数えるので、判定の時間の目安になる *)
 let max_steps = 30000
 
 exception Too_many_steps
