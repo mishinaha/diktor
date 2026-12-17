@@ -964,6 +964,13 @@ let class_rank c = Option.value ~default:max_int (Hashtbl.find_opt class_ranks c
    型の表示で同名の型に添えるファイルのパス(show.ml の unit_label)が使う *)
 let std_type c = Hashtbl.mem reserved_type_names c || prelude_owned "data" c || prelude_owned "alias" c
 
+(* 標準環境が型の名前空間に持つ名前であるかどうか。
+   組み込み型、データ型、型エイリアス、エフェクトと、コンパニオン型を数える。
+   module M のコンパニオン型は M.M という名前で登録してあるが、M とだけ書いて参照できる *)
+let std_type_name n =
+  let known c = std_type c || prelude_owned "effect" c in
+  known (Type.intern n) || known (Type.intern (n ^ "." ^ n))
+
 let std_class c = match Hashtbl.find_opt classes c with Some ci -> ci.ci_builtin || prelude_owned "class" c | None -> false
 
 let entity_unit oid =

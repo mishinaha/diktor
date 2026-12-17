@@ -7499,10 +7499,18 @@ let gref_key = function
 (* import した名前を種類ごとに記録し、import どうしの衝突を検査する。
    表は、(種類, 名前) から (宣言のキー, import 元, 所属) を引く。
    所属は、コンストラクタでは型の名前、クラスのメソッドの非修飾名では method、
-   修飾名では class か module で、それ以外は空である *)
+   修飾名では class か module で、それ以外は空である。
+   標準環境の型、型エイリアス、エフェクトと同じ名前の型は、import を拒否する(LangSpec §15.4)。
+   モジュールの中ではその名前を宣言できるので、ここで調べないと、
+   import したファイルの中で Int32 や Console が標準環境と違うものを指す *)
 let import_claims binds =
   let seen : (import_kind * string, string * string * string) Hashtbl.t = Hashtbl.create 16 in
   let claim loc src kind name key owner =
+    if kind = KType && Decls.std_type_name name then
+      raise
+        (Import_error
+           ( loc,
+             "標準環境の型 " ^ name ^ " と同じ名前の型は import できません(module を import し、修飾名で書いてください)" ));
     match Hashtbl.find_opt seen (kind, name) with
     | Some (k, _, _) when k = key -> ()
     | Some (_, src0, _) -> raise (Import_error (loc, name ^ " は " ^ src0 ^ " からも import しています(別の宣言です)"))
