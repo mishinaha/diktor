@@ -202,3 +202,16 @@ module の中の型が、トップレベルの EffectRow のエイリアスと�
   > KEL
   $ diktor once.kel
   true
+
+module の外から見えないエイリアスを書いたときは、位置の規則より先に、見えないことを報告する:
+
+  $ cat > rowhidden.kel <<'KEL'
+  > module M {
+  >   type O: EffectRow = {Print}
+  >   pub type V = Int32
+  > }
+  > type X = #A | M.O
+  > KEL
+  $ diktor rowhidden.kel
+  ! rowhidden.kel:5:15: 型エラー: 型 M.O は module M の外からは参照できません(pub を付けてください)
+  [1]

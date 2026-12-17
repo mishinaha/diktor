@@ -208,6 +208,8 @@ Never は、最後の組だけで使う。
   > # 位置ごとに、どのリテラルの組み合わせも区別できるだけの値を集める。
   > # その位置に現れるリテラルの値と、どれとも違う値 1 つである。
   > # Float64 では NaN を足し、String では空文字列を足す
+  > # never の値は 1 つもない。DUMMY に仮の値を入れると、値が 1 つある型として扱う
+  > DUMMY = []
   > def domain(t, ps):
   >     k = t[0]
   >     ps = [p for p in ps if p != '_']
@@ -217,7 +219,7 @@ Never は、最後の組だけで使う。
   >         if k == 'str': return uniq(vs + ['', 'zz'])
   >         if k == 'f64': return uniq(vs + [777.25, 0.0, -0.0, math.nan])
   >         return uniq(vs + [0, 777])
-  >     if k == 'never': return []
+  >     if k == 'never': return DUMMY
   >     if k == 'row': return domain(t[1], [p[2][0] for p in ps])
   >     if k == 'tup': return list(product(*[domain(u, [p[1][i] for p in ps]) for i, u in enumerate(t[1])]))
   >     if k == 'rec': return list(product(*[domain(u, [p[1][i][1] for p in ps]) for i, (_, u) in enumerate(t[1])]))
@@ -292,7 +294,7 @@ Never は、最後の組だけで使う。
   >     return rep
   > 
   > # 見逃してよい冗長な節。LangSpec の範囲で同じ値でも、Int32 と Int64 の片方でしか同じにならない
-  > # 整数の表記の組があるときと、値を持たない部分があるときだけ、報告がなくてもよい
+  > # 整数の表記の組があるときだけ、報告がなくてもよい
   > def has_empty(t):
   >     if t == NEVER: return True
   >     if t[0] in ('tup',): return any(map(has_empty, t[1]))
@@ -301,9 +303,10 @@ Never は、最後の組だけで使う。
   >     return t[0] == 'row'
   > 
   > def may_miss(t, ps):
-  >     if has_empty(t): return True
   >     ps = [p for p in ps if p != '_']
   >     k = t[0]
+  >     if k == 'never': return False
+  >     if k == 'row': return may_miss(t[1], [p[2][0] for p in ps])
   >     if k in ('i32', 'i64'):
   >         bits, other = (32, 64) if k == 'i32' else (64, 32)
   >         def rd(s, b):
@@ -330,6 +333,14 @@ Never は、最後の組だけで使う。
   >     # ガードは節ごとに独立とみなす。前の節のうち、覆うのはガードのないものだけである
   >     reached = {i for i, p in enumerate(ps) for v in dom
   >                if matches(p, v, t) and not any(not g and matches(q, v, t) for q, g in cs[:i])}
+  >     # 値を持たない部分に仮の値が 1 つあるとしても、到達できない節。値を持たない部分のために
+  >     # 到達できない節は報告しなくてもよい(§11.2)ので、こちらの節だけ、報告を求める
+  >     must = set(range(len(cs))) - reached
+  >     if has_empty(t):
+  >         DUMMY.append(None)
+  >         must -= {i for i, p in enumerate(ps) for v in domain(t, ps)
+  >                  if matches(p, v, t) and not any(not g and matches(q, v, t) for q, g in cs[:i])}
+  >         DUMMY.clear()
   >     probe = []
   >     if cx is None:
   >         if uncovered: err.append(f'網羅的とみなしたが {show_val(uncovered[0], t)} が漏れる')
@@ -343,7 +354,7 @@ Never は、最後の組だけで使う。
   >     # パターンが 1 つの項目には、節の番号の付いた報告がない
   >     for i in range(len(cs)):
   >         if i in dead and i in reached: err.append(f'第 {i + 1} 節には到達できるのに、到達不能と報告した')
-  >         if i not in dead and i not in reached and len(cs) > 1 and not may_miss(t, ps):
+  >         if i not in dead and i in must and len(cs) > 1 and not may_miss(t, ps):
   >             err.append(f'第 {i + 1} 節の冗長を見逃した')
   >     # 節が 1 つの match で、照合する型が値を持たなければ、何も報告しない。
   >     # ほかの場合は、値を持たない部分があれば、反例に当てはまる値がなくてもよい(§11.2)
@@ -408,7 +419,7 @@ Never は、最後の組だけで使う。
 Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype でも、同じことを確かめる。
 節が 1 つの match では、照合する型が値を持たなければ、警告が 1 つも出ないことも確かめる。
 ほかの場合は、値を持たない部分があれば、反例に当てはまる値がなくてもよく、
-到達できない節を報告しなくてもよい(§11.2)とする:
+値を持たない部分のために到達できない節は、報告しなくてもよい(§11.2)とする:
 
   $ python3 oracle.py gen 2 80 never > warn.kel
   $ diktor --type-check warn.kel > warn.out

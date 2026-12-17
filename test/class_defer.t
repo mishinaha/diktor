@@ -585,3 +585,41 @@ import したファイルの宣言も、同じ規則で判定する:
   ! <stdin>:14:43: 型エラー: N は Eq のインスタンスではありません
   ! <stdin>:15:51: 型エラー: N は Eq のインスタンスではありません
   _ : Int32 = 2
+
+let rec の束縛の型パラメータを含む行が閉じないときも、型エラーになる。再帰群は、束縛ごとに型パラメータの
+固定を解いてから制約を判定するので、診断は型パラメータを型の表示と同じ名前で書く:
+
+  $ cat > recparam.kel <<'KEL'
+  > let rec f[T: Eq](k: T, h) = h(0) == #A(k)
+  > KEL
+  $ diktor recparam.kel
+  ! recparam.kel:1:29: 型エラー: 行変数を含む型 [A: Eq] #A(A) | _R1 に Eq の構造的導出は適用できません(行が閉じていません)
+  [1]
+
+数値リテラルの制約は、先頭が型変数の適用に対しては待たない。数値型は型の適用の形にならないので、
+先頭が何に決まっても満たされないからである:
+
+  $ cat > litapp.kel <<'KEL'
+  > type class Pur[F[_]] { val pu[A]: (A) => F[A] }
+  > let f() = { let l = Cons(1, Cons(pu(true), Nil)); 2 }
+  > KEL
+  $ diktor litapp.kel
+  ! litapp.kel:2:21: 型エラー: 制約 Integral を [_F: Pur] _F[Boolean] に付けられません(先頭が型変数の適用には制約を貼れません)
+  [1]
+
+1 つの宣言の中に、長い列でつながったエフェクト行と、一般化しない束縛が多くあっても、型検査は短い時間で終わる:
+
+  $ python3 - > chain.kel <<'PY'
+  > n = 4000
+  > print('let idd[A](x: A): A = x')
+  > print('let pure0(): Int32 @ {} = 0')
+  > print('let f(): Int32 = {')
+  > print('  let a = ' + 'Cons(pure0, ' * n + 'Nil' + ')' * n)
+  > for i in range(n): print(f'  let b{i} = idd(fn() => 1)')
+  > print('  1')
+  > print('}')
+  > PY
+  $ timeout 20 diktor --type-check chain.kel
+  idd : (A) => A
+  pure0 : () => Int32 @ {}
+  f : () => Int32
