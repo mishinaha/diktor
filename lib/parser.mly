@@ -255,8 +255,11 @@ let positional_args sloc what args =
    呼び出しの `(` を読んだ時点で、それが何であるかは 3 通りある。
 
    - `#Foo(...)` はヴァリアントの構築である。
-     `atom` の `HASH_IDENT` が作った空のペイロードの `Variant` を、
+     `atom` の `HASH_IDENT` が作った、引数のない `Variant` のペイロードを、
      ここで実際のペイロードに差し替える。
+     引数のないペイロードは `RecordEmpty` で、書かれた `()` と同じ形なので、位置で見分ける。
+     `atom` はラベルの終わりを指す幅 0 の位置を付け、書かれた `()` の位置は必ず幅を持つ。
+     見分けないと、`#V(())(42)` が、ヴァリアントの呼び出しのエラーにならずに `#V(42)` と読まれる。
      `atom` の側に引数リストを持たせると shift/reduce の conflict になるので、
      後置の呼び出しとして読む
    - `Parser.Parser(...)` は、パスの最後の要素が大文字なので `Construct` になる
@@ -281,9 +284,13 @@ let positional_args sloc what args =
    ラベル付きの引数を、宣言したフィールドの位置に対応づけるには宣言表が必要だからである。
    対応づけは第11章(elab.ml)が行い、結果を第5章(tree.ml)の `resolved` に `RCtor` として書く。
    パーサは知らないことを推測せず、読んだ形のまま渡す。 *)
+let is_bare_payload ((d, e) : exp) =
+  let { Location.start; finish } = Data.loc d in
+  e = RecordEmpty && start.Lexing.pos_cnum = finish.Lexing.pos_cnum
+
 let call sloc callee args =
   match callee with
-  | (_, Variant (s, (_, RecordEmpty))) -> mk sloc (Variant (s, variant_payload sloc args))
+  | (_, Variant (s, payload)) when is_bare_payload payload -> mk sloc (Variant (s, variant_payload sloc args))
   | (_, Ident (LongId comps)) when is_upper (List.nth comps (List.length comps - 1)) ->
       mk sloc (Construct (LongId comps, List.map (fun (l, e) -> { ca_label = l; ca_exp = e }) args))
   | _ -> mk sloc (Apply (callee, positional_args sloc "関数の呼び出し" args))
@@ -1151,7 +1158,7 @@ atom:
   | HOLE   { mk $sloc Hole }
   | lower_id                                   { mk $sloc (Ident (LongId [ $1 ])) }
   | upper_id                                   { mk $sloc (Ident (LongId [ $1 ])) }
-  | HASH_IDENT                                 { mk $sloc (Variant ($1, mk $sloc RecordEmpty)) }
+  | HASH_IDENT                                 { mk $sloc (Variant ($1, mk ($endpos, $endpos) RecordEmpty)) }
   | PERFORM perform_op LPAREN call_args RPAREN { mk $sloc (Perform ($2, positional_args $sloc "perform " $4)) }
   | RESUME LPAREN call_args RPAREN
       { (* 引数を record_of_args に通さない。ペイロードは操作の返り値である *)
