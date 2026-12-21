@@ -229,14 +229,25 @@ module Type = struct
    高カインドの型変数ではこの前提が成り立たない。
    そのため、制約は §1.4 で述べるように型変数そのものに付ける。
 
-   `KRow` は、レコード、ヴァリアント、エフェクトで分けない。
-   分けると、第8章の `rewrite_row` を 3 回書くことになる。
+   行のカインドは 2 つある。
+   `KEffRow` はエフェクト行のカインドで、`KRow` はレコード型とヴァリアント型の行のカインドである。
+   2 つは別のカインドなので、1 つの行変数を、エフェクト行とレコード型の行の両方に使うことはできない(LangSpec §3.2)。
+   レコード型の行とヴァリアント型の行は分けない。
+   行の型(`TRowEmpty` と `TRowExtend`)は 3 つに共通で、第8章の `rewrite_row` も 1 つである。
    行のラベルが何を意味するかは、
    その行を包むノード(`TRecord`、`TVariant`、`TArrow` の 3 番目の要素)が決める。
+   行がどちらのカインドを持つかは、末尾の行変数のカインドで決まる。
+   行変数で終わらない行(閉じた行)は、型の形からはどちらとも決まらない。
+   そのカインドは、内部の定数 `KAnyRow` で表す。
+   `KAnyRow` は `KEffRow` とも `KRow` とも合う(§1.6)。
+   言語のカインドではないので、型パラメータや型構成子のパラメータが持つことはなく、行変数のカインドにもならない。
+
+   `KRegion` はリージョンのカインドである。
+   `run h` が導入する `h`、`Heap` の引数、`Ref` と `MutableArray` の第 1 引数が持つ(LangSpec §14.1)。
 
    ### カインド変数
 
-   カインドは `KStar` / `KArrow` / `KRow` のほかに、カインド変数 `KVar` を持つ。
+   カインドは `KStar` / `KEffRow` / `KRow` / `KRegion` / `KArrow` のほかに、カインド変数 `KVar` を持つ。
    理由は Keleut の表層構文にある。
 
    ```keleut
@@ -245,8 +256,8 @@ module Type = struct
    ```
 
    `let` の束縛子は、`[A]` も `[R]` も `[E]` も、同じ書き方で書ける。
-   `R` が行だと分かるのは `extends` の右に現れるからで、
-   `E` が行だと分かるのは `@` の右に現れるからである。
+   `R` がレコード型の行だと分かるのは `extends` の右に現れるからで、
+   `E` がエフェクト行だと分かるのは `@` の右に現れるからである。
    つまり、何も付けない束縛子のカインドは、使われた位置から決まる。
    束縛子の書き方でカインドが決まるのは、`F[_]`(sample.kel:439)と、
    カインドの注釈(`[E: EffectRow]`、`[R: Row]`、`[h: Region]`)である。
@@ -260,7 +271,7 @@ module Type = struct
    カインドの推論は、カインドの単一化と、残ったカインド変数の既定化だけで行う。
    カインド多相(PolyKinds)は扱わない。
 
-   型構成子でないカインド(`KStar` と `KRow`)を**基底のカインド**と呼ぶ。
+   言語のカインドのうち、型構成子でないもの(`KStar`、`KEffRow`、`KRow`、`KRegion`)を**基底のカインド**と呼ぶ。
    カインド変数が取れるのは、基底のカインドだけである。
    `[_]` を書かない束縛子は型構成子にならない(LangSpec §3.2)ので、
    カインド変数が `KArrow` に決まることはない。
@@ -278,7 +289,10 @@ module Type = struct
 
   type kind =
     | KStar
-    | KRow (* レコード、ヴァリアント、エフェクトの行で共通に使う *)
+    | KEffRow (* エフェクト行 *)
+    | KRow (* レコード型とヴァリアント型の行 *)
+    | KRegion (* リージョン *)
+    | KAnyRow (* 閉じた行のカインドを表す内部の定数。KEffRow とも KRow とも合う *)
     | KArrow of kind * kind (* F[_] *)
     | KVar of kind_ref (* 使われた位置から推論し、残れば KStar へ既定化する(時期は §1.6) *)
 
@@ -436,6 +450,10 @@ module Type = struct
    積が空でなければ合い、片方をもう片方にリンクして、リンク先の集合を積にする。
    `KVar` と `KArrow` は合わない。
    `KArrow` どうしは、引数と結果をそれぞれ合わせる。
+   閉じた行の定数 `KAnyRow` は、`KEffRow`、`KRow`、`KAnyRow` と合い、ほかの基底のカインドと `KArrow` とは合わない。
+   未解決の `KVar` とは、変数の集合が 2 つの行のカインドのどちらかを含むときに合い、
+   変数の集合を、そのうち集合に含まれていたものだけにする。
+   変数でないカインドが合う基底のカインドの集合は、`fit_set` が返す。
    この関数を呼ぶのは、型注釈の中で型パラメータを使った位置から、そのカインドを決める箇所である。
    たとえば第11章の `check_value_kind` は、値の型の位置に書いた型パラメータのカインドを `Type` に決める。
 
@@ -462,9 +480,9 @@ module Type = struct
    ### 構造の一致を使わない理由と、既定化の時期
 
    第8章の `rewrite_row` は、変数が行変数かどうかを、
-   `vkind = KRow` という構造の一致ではなく `kind_fits` で判定する。
+   `vkind = KRow` という構造の一致ではなく、`KAnyRow` との `kind_fits` で判定する。
    関数の型パラメータのうち、`[_]` もカインドの注釈も書かないもののカインドは `new_kind_var ()` で作るので、
-   行の位置で使われた変数のカインドは、集合が `KRow` だけになった `KVar` である。
+   行の位置で使われた変数のカインドは、集合が行のカインド 1 つだけになった `KVar` である。
    構造の一致では、この形を行のカインドと判定できない。
    構造の一致で判定すると、次の 2 つが型エラーになる。
    1 つは sample.kel:195 の `fst` に `{x = 1, _item = ...}` を渡す式で、
@@ -482,10 +500,18 @@ module Type = struct
    `release_rigids` がスコーレム定数を解放するとき(§11.27)に既定化する。
    クラスメソッドの型パラメータは、メソッドの型を組み立てた直後(§11.33)に既定化する。
    既定化しないと、使われる位置のない型パラメータのカインドがいつまでも決まらない。
+   既定化するのは、どの位置にも使われなかった変数、つまり集合が基底のカインドの全部のままの変数だけである。
+   `same_kind` を呼ぶ箇所は、どれも片方に基底のカインドか `KArrow` を渡すので、
+   変数の集合は、全部のままか、要素が 1 つかのどちらかである。
+   `Type` を含まない集合を持つ未解決の変数を何に決めるかは、LangSpec が定めていない。
+   そのような変数が `default_kind` に来たら、処理系のバグとして報告する。
 
-   `show_kind` は Keleut の表記(`Type` / `Row` / `[_, _] Type`)に合わせる。
+   `show_kind` は Keleut の表記(`Type` / `EffectRow` / `Row` / `Region` / `[_, _] Type`)に合わせる。
+   型構成子のカインドは、引数がすべて `Type` なら `[_, _] Type` のように `_` を並べて表示し、
+   `Type` でない引数があれば `[Region, Type] Type` のように引数のカインドを並べて表示する。
    未解決の `KVar` は、集合に残っている基底のカインドを並べて表示する。
    既定化の後には現れないはずである。
+   `KAnyRow` は `EffectRow か Row` と表示するが、診断を作る側は、この定数を表示しないようにしている(第11章 §11.3)。
 
    ### 書き換えの記録
 
@@ -520,11 +546,15 @@ module Type = struct
 
   (* 基底のカインドの一覧と、集合の中でそれぞれを表すビット。
      基底のカインドでないもののビットは 0 である *)
-  let base_kinds = [ KStar; KRow ]
+  let base_kinds = [ KStar; KEffRow; KRow; KRegion ]
 
-  let base_bit = function KStar -> 1 | KRow -> 2 | KArrow _ | KVar _ -> 0
+  let base_bit = function KStar -> 1 | KEffRow -> 2 | KRow -> 4 | KRegion -> 8 | KAnyRow | KArrow _ | KVar _ -> 0
 
   let all_bases = List.fold_left (fun s k -> s lor base_bit k) 0 base_kinds
+
+  (* 変数でないカインドが合う、基底のカインドの集合。
+     基底のカインドは自分だけと合い、閉じた行の定数は 2 つの行のカインドと合う。KArrow は 0 である *)
+  let fit_set = function KAnyRow -> base_bit KEffRow lor base_bit KRow | k -> base_bit k
 
   (* リンクをたどり、要素が 1 つの集合を持つ変数は、そのカインドにして返す。
      返り値が KVar なら、それは未解決の変数である *)
@@ -556,42 +586,54 @@ module Type = struct
             set_klink r1 (Some (KVar r2));
             true)
     | KVar r, k | k, KVar r ->
-        let s = r.k_set land base_bit k in
+        let s = r.k_set land fit_set k in
         s <> 0
-        && (set_kset r s;
+        && (if s <> r.k_set then set_kset r s;
             true)
-    | a, b -> base_bit a <> 0 && base_bit a = base_bit b
+    | a, b -> fit_set a land fit_set b <> 0
 
   (* 2 つのカインドが合うかどうかを返す。変数は書き換えない *)
   let rec kind_fits a b =
     match (kind_repr a, kind_repr b) with
     | KArrow (a1, a2), KArrow (b1, b2) -> kind_fits a1 b1 && kind_fits a2 b2
     | KVar r1, KVar r2 -> r1 == r2 || r1.k_set land r2.k_set <> 0
-    | KVar r, k | k, KVar r -> r.k_set land base_bit k <> 0
-    | a, b -> base_bit a <> 0 && base_bit a = base_bit b
+    | KVar r, k | k, KVar r -> r.k_set land fit_set k <> 0
+    | a, b -> fit_set a land fit_set b <> 0
 
-  (* 未解決の KVar を、基底のカインドの 1 つに決める(呼ぶ時期は §1.6)。
-     集合が KStar を含めば KStar に決める。含まなければ、base_kinds の並びで最初に集合に含まれるものに決める *)
+  (* どの位置にも使われなかった未解決の KVar を、KStar に決める(呼ぶ時期は §1.6)。
+     未解決の変数の集合は、基底のカインドの全部である。
+     KStar を含まない集合が残る経路はないので、来たら処理系のバグとして報告する *)
   let default_kind k =
     match kind_repr k with
-    | KVar r -> (
-        match List.find_opt (fun b -> r.k_set land base_bit b <> 0) base_kinds with
-        | Some b -> set_kset r (base_bit b)
-        | None -> ())
-    | KStar | KRow | KArrow _ -> ()
+    | KVar r ->
+        if r.k_set land base_bit KStar <> 0 then set_kset r (base_bit KStar)
+        else bug "default_kind: Type を含まない集合のカインド変数が残っています"
+    | KStar | KEffRow | KRow | KRegion | KAnyRow | KArrow _ -> ()
 
   let rec show_kind k =
     match kind_repr k with
     | KStar -> "Type"
+    | KEffRow -> "EffectRow"
     | KRow -> "Row"
+    | KRegion -> "Region"
+    | KAnyRow -> "EffectRow か Row"
     | KArrow _ as k ->
-        (* F[_] の形式。引数の個数だけ _ を並べる *)
-        let rec args = function KArrow (a, b) -> a :: args (kind_repr b) | _ -> [] in
-        let n = List.length (args k) in
-        "[" ^ String.concat ", " (List.init n (fun _ -> "_")) ^ "] Type"
+        (* F[_] の形式。引数がすべて Type なら、引数の個数だけ _ を並べる。
+           Type でない引数があれば、引数のカインドを並べる *)
+        let rec args = function KArrow (a, b) -> kind_repr a :: args (kind_repr b) | _ -> [] in
+        let ks = args k in
+        let shown = if List.for_all (fun a -> a = KStar) ks then List.map (fun _ -> "_") ks else List.map show_kind ks in
+        "[" ^ String.concat ", " shown ^ "] Type"
     | KVar r ->
         (* 未解決の変数は、集合に残っている基底のカインドを並べて表示する *)
         String.concat " か " (List.map show_kind (List.filter (fun b -> r.k_set land base_bit b <> 0) base_kinds))
+
+  (* 引数に Type でないものがある型構成子のカインドかどうかを返す。
+     カインドの不一致の診断は、このカインドを持つ型構成子に、カインドを添えて表示する。
+     引数がすべて Type の型構成子どうしは、引数の個数で見分けが付くが、
+     このカインドの型構成子は、引数の個数が同じでも、Type を取る型構成子の位置には合わないからである *)
+  let rec has_non_type_arg k =
+    match kind_repr k with KArrow (a, r) -> kind_repr a <> KStar || has_non_type_arg r | _ -> false
 
   (* ---- ty ---- *)
 
@@ -713,9 +755,9 @@ module Type = struct
 (* ## 1.9 変数を作る
 
    `new_var` の既定は、カインドが `KStar` で、制約なしである。
-   `new_row_var` は、カインドを `KRow` にして `new_var` を呼ぶ関数である。
-   専用の名前があるので、行変数を作るつもりで `KStar` の変数を作る誤りを、
-   コードを読んで見つけられる。
+   `new_eff_var` はカインドを `KEffRow` にして、`new_row_var` はカインドを `KRow` にして、`new_var` を呼ぶ関数である。
+   専用の名前があるので、行変数を作るつもりで `KStar` の変数を作る誤りと、
+   エフェクト行の変数とレコード型やヴァリアント型の行の変数を取り違える誤りを、コードを読んで見つけられる。
 
    スコーレム定数は、`new_rigid_ref` と `new_rigid` の 2 つの関数で作る。
    スコーレム定数を作る箇所は複数ある。
@@ -731,6 +773,8 @@ module Type = struct
 
   let new_var ?(kind = KStar) ?(classes = []) level =
     TVar (ref (Unbound { vid = new_oid (); vlevel = level; vkind = kind; vcls = classes }))
+
+  let new_eff_var level = new_var ~kind:KEffRow level
 
   let new_row_var level = new_var ~kind:KRow level
 

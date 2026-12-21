@@ -1200,8 +1200,8 @@ and eval_handle env body clauses =
    `type instance[A: Show] Show[Array[_]]` と `type instance[H, A: Show] Show[MutableArray[_, _]]` は、
    どちらも宣言も使用もできる。
    リージョンの型パラメータにも制約を付けた前提 `[H: Show, A: Show]` を持つインスタンスは、
-   宣言はできるが、使う位置で型エラーになる。
-   `run` のスコーレム定数には制約がないからである。
+   宣言の位置で型エラーになる。
+   リージョンの型パラメータに、型クラスの制約は付けられないからである(LangSpec §12.1)。
 
    `MutableArray.freeze` はコピーを作る。
    仕様(sample.kel §10)が要求するのは、freeze の後に元の可変配列へ書き込んでも、

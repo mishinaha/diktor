@@ -1181,10 +1181,9 @@ let intern = Type.intern
    別々の変数にすると、`each` にエフェクトを起こす関数を渡せなくなる。
    不変配列の読み出しは純粋なので、`Array.each` は `Heap` を要求しない。
 
-   `MutableArray` のカインドは `Ref` と同じ `k_arrow 2` で、
-   リージョンのパラメータのカインドは `KStar` である。
-   `run h` が作るスコーレム定数の既定のカインドが `KStar` なので、
-   リージョンのために別のカインドを用意する必要はない。
+   `MutableArray` のカインドは `Ref` と同じで、第 1 引数がリージョン(`KRegion`)、第 2 引数が `Type` である。
+   `run h` が作るスコーレム定数のカインドも `KRegion` である(第11章 §11.17)。
+   `Array.each` と `pinned` の行変数 `e` は、エフェクト行の変数(`KEffRow`)である。
 
    ここで決まる 11 個の操作名は、そのまま値環境での名前になる。
    内訳は、`Ref` の `new` / `get` / `set`、`Array` の `length` / `get` / `each`、
@@ -1196,13 +1195,14 @@ let builtin_ops : (string * Type.ty) list ref = ref []
 
 let register_ref_array () =
   let ref_oid = intern "Ref" and arr_oid = intern "Array" and marr_oid = intern "MutableArray" in
-  Hashtbl.replace con_kinds ref_oid (Type.k_arrow 2);
+  Hashtbl.replace con_kinds ref_oid (Type.KArrow (Type.KRegion, Type.k_arrow 1));
   Hashtbl.replace con_kinds arr_oid (Type.k_arrow 1);
-  Hashtbl.replace con_kinds marr_oid (Type.k_arrow 2);
+  Hashtbl.replace con_kinds marr_oid (Type.KArrow (Type.KRegion, Type.k_arrow 1));
   let ginfo () = { Type.vid = new_oid (); vlevel = 0; vkind = Type.KStar; vcls = [] } in
-  add_data { dd_name = ref_oid; dd_params = [ ginfo (); ginfo () ]; dd_ctors = []; dd_opaque = true };
+  let rinfo () = { (ginfo ()) with Type.vkind = Type.KRegion } in
+  add_data { dd_name = ref_oid; dd_params = [ rinfo (); ginfo () ]; dd_ctors = []; dd_opaque = true };
   add_data { dd_name = arr_oid; dd_params = [ ginfo () ]; dd_ctors = []; dd_opaque = true };
-  add_data { dd_name = marr_oid; dd_params = [ ginfo (); ginfo () ]; dd_ctors = []; dd_opaque = true };
+  add_data { dd_name = marr_oid; dd_params = [ rinfo (); ginfo () ]; dd_ctors = []; dd_opaque = true };
   (* 操作を持たない組み込みのエフェクトラベル *)
   add_effect { ef_name = Type.eff_heap; ef_ops = [] };
   add_effect { ef_name = Type.eff_blocking; ef_ops = [] };
@@ -1210,30 +1210,30 @@ let register_ref_array () =
   let heap_row h = Type.TRowExtend (Type.eff_heap, h, Type.TRowEmpty) in
   let def name ty = builtin_ops := !builtin_ops @ [ (name, ty) ] in
   (* Ref.new : [h, A] (A) => Ref[h, A] @ {Heap[h]} *)
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "Ref.new" (arrow [ a ] (Type.TCon (ref_oid, [ h; a ])) (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "Ref.get" (arrow [ Type.TCon (ref_oid, [ h; a ]) ] a (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "Ref.set" (arrow [ Type.TCon (ref_oid, [ h; a ]); a ] Type.t_unit (heap_row h)));
   (* Array は不変(sample.kel §10)。読み出しの行は閉じた空の行で、使うときに開く *)
   (let a = generic () in
    def "Array.length" (arrow [ Type.TCon (arr_oid, [ a ]) ] Type.t_int32 Type.TRowEmpty));
   (let a = generic () in
    def "Array.get" (arrow [ Type.TCon (arr_oid, [ a ]); Type.t_int32 ] a Type.TRowEmpty));
-  (let a = generic () and e = generic ~kind:Type.KRow () in
+  (let a = generic () and e = generic ~kind:Type.KEffRow () in
    def "Array.each" (arrow [ Type.TCon (arr_oid, [ a ]); arrow [ a ] Type.t_unit e ] Type.t_unit e));
   (* MutableArray は h を型に持つ。すべての操作が Heap[h] を要求する。length が
      要求するのも、sample.kel §10 のシグネチャの一覧のとおりである *)
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "MutableArray.new" (arrow [ Type.t_int32; a ] (Type.TCon (marr_oid, [ h; a ])) (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "MutableArray.length" (arrow [ Type.TCon (marr_oid, [ h; a ]) ] Type.t_int32 (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "MutableArray.get" (arrow [ Type.TCon (marr_oid, [ h; a ]); Type.t_int32 ] a (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "MutableArray.set" (arrow [ Type.TCon (marr_oid, [ h; a ]); Type.t_int32; a ] Type.t_unit (heap_row h)));
-  (let h = generic () and a = generic () in
+  (let h = generic ~kind:Type.KRegion () and a = generic () in
    def "MutableArray.freeze" (arrow [ Type.TCon (marr_oid, [ h; a ]) ] (Type.TCon (arr_oid, [ a ])) (heap_row h)))
 
 (* ## 6.11b pinned
@@ -1253,7 +1253,7 @@ let register_pinned () =
      取り除くのは型の上だけの操作である。run が実行時には本体を評価するだけなのと
      同じである(§14.4)。@ Blocking の関数はトップレベルから直接呼べる(sample.kel §9、sample.kel §12)。
      pinned が必要なのは、注釈で行を閉じた内側の文脈で @ Blocking の関数を呼ぶときである *)
-  (let a = generic () and e = generic ~kind:Type.KRow () in
+  (let a = generic () and e = generic ~kind:Type.KEffRow () in
    def "pinned" (arrow [ arrow [] a (Type.TRowExtend (Type.eff_blocking, Type.t_unit, e)) ] a e))
 
 (* ## 6.12 組み込みのクラスと数値インスタンス

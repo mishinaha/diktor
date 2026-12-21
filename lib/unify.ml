@@ -73,6 +73,13 @@ open Type
    高カインドの型変数への適用 `F[A]` では `F` のカインドと照合する。
    どちらも、型引数を読んだその場で照合する。
 
+   行のカインドは、末尾の行変数のカインドである。
+   行変数で終わらない行(閉じた行)は、エフェクト行なのか、レコード型やヴァリアント型の行なのかが、
+   型の形からは決まらない。
+   `kind_of` は、そのカインドを内部の定数 `KAnyRow` で返す(第1章 §1.3)。
+   `KAnyRow` は 2 つの行のカインドのどちらとも合うので、閉じた行は、どちらの行変数にも束縛できる。
+   書かれた位置から行の種類が分かる精緻化の側は、`KAnyRow` に頼らずに、位置に合うカインドで照合する(第11章 §11.3)。
+
    `drop_arrows` は矢印の左を捨て、右だけを返す。
    矢印でないカインドに型引数が付いていれば、型エラーにする。
    未解決のカインド変数 `KVar` も、矢印でないカインドである。
@@ -99,13 +106,15 @@ let rec drop_arrows k n =
   else
     match kind_repr k with
     | KArrow (_, r) -> drop_arrows r (n - 1)
-    | KStar | KRow | KVar _ -> type_error "型構成子ではない型に型引数が適用されています"
+    | KStar | KEffRow | KRow | KRegion | KAnyRow | KVar _ -> type_error "型構成子ではない型に型引数が適用されています"
 
 let var_info_of r = match !r with Unbound i | Generic i | Rigid i -> i | Link _ -> bug "var_info_of: Link"
 
 let rec kind_of t =
   match repr t with
-  | TRowEmpty | TRowExtend _ -> KRow
+  | (TRowEmpty | TRowExtend _) as row -> (
+      let rec tail r = match repr r with TRowExtend (_, _, rest) -> tail rest | r -> r in
+      match tail row with TVar r -> (var_info_of r).vkind | _ -> KAnyRow)
   | TVar r -> (var_info_of r).vkind
   | TCon (n, args) -> drop_arrows (Decls.con_kind n (List.length args)) (List.length args)
   | TApp (f, _) -> drop_arrows (kind_of f) 1
@@ -125,6 +134,13 @@ let rec kind_of t =
 let show_ref : (ty -> string) ref = ref (fun _ -> "<型>") (* Show が後から代入する(モジュールの循環を避けるため) *)
 
 let show t = !show_ref t
+
+(* カインドの不一致の診断に表示する型。
+   引数に Type でないものがある型構成子には、Cb :: [EffectRow] Type のようにカインドを添える。
+   添えないと、引数の個数が合っているのにカインドが合わない理由を、診断から読み取れない *)
+let show_kinded t =
+  let k = kind_of t in
+  if has_non_type_arg k then show t ^ " :: " ^ show_kind k else show t
 
 let show2_ref : (ty -> ty -> string) ref = ref (fun _ _ -> "<型>")
 
@@ -517,7 +533,7 @@ let rec add_class ?via t c =
   in
   if not (kind_fits ci.ci_param_kind (kind_of t)) then
     type_error
-      ("クラス " ^ display_of c ^ " は " ^ show_kind ci.ci_param_kind ^ " のクラスですが、" ^ show t ^ " に要求されました");
+      ("クラス " ^ display_of c ^ " は " ^ show_kind ci.ci_param_kind ^ " のクラスですが、" ^ show_kinded t ^ " に要求されました");
   match repr t with
   | TVar v -> (
       match !v with
@@ -612,7 +628,7 @@ let bind v t =
   match !v with
   | Unbound ({ vlevel; vkind; vcls; _ } as i) ->
       if not (kind_fits vkind (kind_of t)) then
-        type_error ("カインドが一致しません: " ^ show (TVar v) ^ " :: " ^ show_kind vkind ^ " と " ^ show t);
+        type_error ("カインドが一致しません: " ^ show (TVar v) ^ " :: " ^ show_kind vkind ^ " と " ^ show_kinded t);
       occurs_adjust v vlevel t;
       List.iter
         (fun c ->
@@ -680,13 +696,16 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
 
    ### 注意点 2:行変数のカインドは kind_fits で調べる
 
-   変数が行変数かどうかは、`vkind = KRow` という構造の比較ではなく、`kind_fits` で判定する。
+   変数が行変数かどうかは、`vkind = KRow` という構造の比較ではなく、
+   閉じた行の定数 `KAnyRow` との `kind_fits` で判定する。
+   `KAnyRow` は 2 つの行のカインドと合うので、
+   エフェクト行の変数も、レコード型やヴァリアント型の行の変数も、この判定に通る。
    第11章(elab.ml)の `make_rigids` は、
    arity が 0 でカインドの注釈もない型パラメータ(`let fst[A, R](...)` の `R` のような束縛子)に、
    `new_kind_var ()` を渡す。
    §8.1 で述べたとおり、束縛子のカインドは使われた位置で決まるからである。
    この `R` が行の位置で使われると、そのカインドは `KStar` でも `KRow` でもなく、
-   集合が `KRow` だけになった `KVar` になる。
+   集合が行のカインド 1 つだけになった `KVar` になる。
    構造の比較ではこれを行変数と判定できない。
 
    構造の比較で判定すると、仕様の中心的な例が型エラーになる。
@@ -704,7 +723,19 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
    値の本体での使い方は、型注釈を除いて、カインドの手がかりにならないからである(LangSpec §3.2)。
    型パラメータが単一化する型に現れるのは、型注釈に書かれたときだけである。
    型注釈を読む第11章の関数は、型パラメータを読んだその場で、書かれた位置のカインドに決める(第1章の `same_kind`)。
-   したがって、ここに来る `R` のカインドは、すでに決まっている。 *)
+   したがって、ここに来る `R` のカインドは、すでに決まっている。
+
+   ### 注意点 3:新しい変数のカインドは、作るときに決める
+
+   行変数を `ラベル, フィールド型, 残り` に拡張するとき、残りの行変数には、元の行変数と同じカインドを持たせる。
+   フィールド型の変数のカインドは、ほとんどの場合 `Type` である。
+   レコード型とヴァリアント型の行では、フィールドとペイロードの型であり、
+   エフェクト行では、引数を取らないエフェクトのラベルが持つ `Unit` だからである。
+   例外は、エフェクト行の `Heap` のラベルで、その引数はリージョンである(LangSpec §14.1)。
+   ヴァリアント型のケース `#Heap` も同じ名前のラベルを持つので、ラベルの名前だけでは決められない。
+   元の行変数のカインドが `KEffRow` のときだけ、`Heap` のフィールド型の変数のカインドを `KRegion` にする。
+   カインド変数は作らない。
+   単一化は `kind_fits` で調べるだけなので、ここでカインドを決めておかないと、後から決める箇所がない。 *)
 
 (* 最も左の label を先頭へ移し、(フィールド型, 残り) を返す。
    新しい変数は行変数自身のレベルで作る(§8.6 の注意点 1) *)
@@ -719,16 +750,17 @@ let rec rewrite_row row label =
       match !v with
       (* カインドは構造の比較でなく kind_fits で調べる。[R] のような arity 0 の
          型パラメータは new_kind_var() を受け取り、行の位置で使われると
-         集合が KRow だけの KVar になるので、KRow との構造の比較では行変数と判定できない *)
-      | Unbound { vlevel; vkind; vcls; _ } when kind_fits vkind KRow ->
-          let f2 = new_var vlevel in
-          let rest2 = new_row_var vlevel in
+         集合が行のカインド 1 つだけの KVar になるので、構造の比較では行変数と判定できない *)
+      | Unbound { vlevel; vkind; vcls; _ } when kind_fits vkind KAnyRow ->
+          let fkind = match kind_repr vkind with KEffRow when label = eff_heap -> KRegion | _ -> KStar in
+          let f2 = new_var ~kind:fkind vlevel in
+          let rest2 = new_var ~kind:vkind vlevel in
           let ext = TRowExtend (label, f2, rest2) in
           (* 変数に付いた制約は、Link を張る前に、拡張した行へ渡す *)
           List.iter (fun c -> add_class ext c) vcls;
           set_tv v (Link ext);
           (f2, rest2)
-      | Rigid { vkind; _ } when kind_fits vkind KRow ->
+      | Rigid { vkind; _ } when kind_fits vkind KAnyRow ->
           (* 注釈で固定された行にはラベルを追加できない。高階のエフェクト
              注釈を書き間違えたときに最初に出る診断なので、「行型では
              ありません: ς1」ではなく原因を述べる。§8.8 の Heap の
@@ -945,9 +977,10 @@ and split_last = function
    - どちらも単一化変数でなく、どちらかが型変数でないとき。
      `run` のリージョン変数と型パラメータは、単一化の中では型変数として現れる。
      `@ Heap[Int32]` の `Int32` は型変数でないので、リージョンを表していない。
-     リージョン変数のカインドは `Type` なので、注釈の検査はこの形を拒否しない。
-     元のメッセージのままスコーレム定数の名前 `ς1` を見せても、
-     ユーザは自分が書いた `Int32` が原因だと読み取りにくい。
+     注釈に書いた `@ Heap[Int32]` は、`Heap` の引数のカインドが `Region` でないので、
+     第11章の注釈の検査が先に拒否する。
+     この分岐は、その検査を通らずに、リージョンでない型が `Heap` の引数に来たときのために残してある。
+     元のメッセージのままスコーレム定数の名前 `ς1` を見せても、ユーザは原因を読み取りにくい。
      そこで、その型がリージョンではないと述べるメッセージに置き換える。
 
    `Ref` と `MutableArray` の第 1 引数もリージョンを表すので、§8.7 の `unify` は、
