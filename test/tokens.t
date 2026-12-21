@@ -750,7 +750,7 @@ effect 宣言の本体(1 行目)、EffectRow のエイリアスの右辺(4 行�
 sample.kel の全文をトークンに分ける(コピー元のリビジョンは test/sample/README.md にある):
 
   $ diktor --dump-tokens sample/sample.kel | wc -l
-  2530
+  2532
   $ diktor --dump-tokens sample/sample.kel | tail -6
    850  .
    850  parse
