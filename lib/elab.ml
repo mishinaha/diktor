@@ -35,15 +35,14 @@
    | パス | 登録するもの | 独立のパスにする理由 |
    |---|---|---|
    | 1a | エイリアスの表、newtype の名前とカインド、effect の名前 | 型の本体を書く前に、型構成子のカインドとエフェクトの名前を引けるようにする |
-   | 1a′ | (登録しない)newtype とエイリアスの本体を試しに精緻化する | パラメータのカインドを宣言順に依存せず決める |
-   | 1b | newtype のコンストラクタ、effect の操作、class のメソッド | 型の本体を書くのでカインドの表とエフェクトの名前が必要である。1a′ の後なので、宣言順に依存しない |
+   | 1b | newtype のコンストラクタ、effect の操作、class のメソッド | 型の本体を書くのでカインドの表とエフェクトの名前が必要である。カインドは 1a で決まっているので、宣言順に依存しない |
    | 1c | インスタンスの対象の型、前方参照できる let のシグネチャ | 対象の型の検査にクラス表が必要である。シグネチャは前方参照に使う |
    | 2 | let / let rec / 式 / extern / インスタンス本体 | 本体を宣言順に推論し、順に型を表示する |
 
    1a〜1c は宣言の表を埋めるパス、2 は本体を推論するパスである。
-   1a′ は独立のパスではなく、1a に続けて行う処理で、宣言の表には何も登録しない(§11.39)。
-   結果を捨てる試行なので、ここで出た診断は報告しない。
-   1b の後にも、独立のパスにしない後処理のループを 2 つ実行する(§11.39)。
+   newtype とエイリアスの型パラメータのカインドは、パラメータに書いた形だけで決まるので、
+   1a が登録した時点で、型構成子とエイリアスのカインドはすべて決まっている(§11.31)。
+   1b の後に、独立のパスにしない後処理のループを 1 つ実行する(§11.39)。
    1c がシグネチャを登録するのは、引数と返り値に注釈がある let のうち、
    束縛の最も外側の `@` を書いたものと、`pub` のものだけである。
    それ以外の let は登録しないので、その let を参照できるかどうかは宣言順に依存する。
@@ -751,15 +750,14 @@ let check_pub_annots ~tparams ~params ~ret =
 
    読み方を選ぶ判定には `kind_repr` の構造の一致を使い、照合には `same_kind` を使う。
    カインドは原則として `same_kind` で比較する(第1章 §1.6)が、読み方を選ぶ判定はその例外である。
-   `same_kind` は未確定のカインド変数 `KVar` を比較対象のカインドに決めるので、判定に使うと、
-   未確定のパラメータがすべて `Row` に固定されてしまう。
+   `same_kind` は未確定のカインド変数 `KVar` を比較対象のカインドに決めるので、
+   判定は、カインドを決めない構造の一致で行う。
    同じ理由で `same_kind` を避ける箇所は、ほかに 3 つある。
    型引数の照合(`arg_kind_ok`)と、レコード行の `extends` の右とヴァリアント型の末尾は、
    型変数への適用だけを構造の一致で調べる。
    §11.6 の `elab_eff` の最後の分岐は、読んだ結果をすべて構造の一致で調べる。
    照合のほうは、`KVar` を決めてよい。
-   パス 1b の中(相互再帰する newtype が互いを参照する形)では、
-   照合が `KVar` を決めることで、カインドが宣言から宣言へ伝わる。
+   関数の型パラメータのように、カインドが未確定の型引数は、照合でパラメータのカインドに決まる。
 
    名前は次の優先順位で引く。
 
@@ -855,14 +853,15 @@ let unresolved_kind ty = match kind_repr (Unify.kind_of ty) with KVar _ -> true 
 
 let check_value_kind what ty = if not (same_kind (Unify.kind_of ty) KStar) then kind_error what ~expected:"Type" ty
 
-(* カインドの注釈のないエイリアスと : Type のエイリアスの本体は、行であってはならない。
+(* カインドの注釈のないエイリアスと : Type のエイリアスの本体は、カインドが Type でなければならない。
    本体が行でパラメータのないエイリアス(type Q = P)を使うと、
    値の型の位置ではカインドの照合で、エフェクト位置では Type エイリアスを書いたことでエラーになる。
-   パラメータを持つエイリアス(type Q[E] = P[E])は、この検査がなければ、
+   パラメータを持つエイリアス(type Q[E: EffectRow] = P[E])は、この検査がなければ、
    @ Q[E] の位置で展開後のカインドが照合に通る。
    しかしそれでは、Type エイリアスを行の位置に書けたことになる。
    どちらも使用点を待たずに宣言の位置でエラーにし、メッセージで : EffectRow の注釈を案内する。
-   高カインドの本体(type Q[F[_]] = F)は App[Q[F]] の形で使えるので、エラーにしない。
+   本体が型構成子のエイリアス(type Q[F[_]] = F)も、宣言の位置でエラーにする。
+   型エイリアスの結果のカインドは、Type、EffectRow、Row のどれかだからである。
    カインドは same_kind で照合せず kind_repr で調べるだけなので、
    未確定のカインド変数を決めてしまうことはない *)
 let check_alias_body_kind name ty =
@@ -871,13 +870,56 @@ let check_alias_body_kind name ty =
       type_error
         ("Type エイリアス " ^ name ^ " の本体のカインドが Type ではありません: " ^ Show.show ty
        ^ " :: Row(行に名前を付けるには : EffectRow を付けてください)")
+  | KArrow _ as k ->
+      type_error
+        ("Type エイリアス " ^ name ^ " の本体のカインドが Type ではありません: " ^ Show.show ty ^ " :: " ^ show_kind k
+       ^ "(型構成子に名前を付ける型エイリアスは書けません)")
   | _ -> ()
 
-(* newtype とエイリアスの本体を試しに精緻化している間(§11.31、§11.39)だけ真になる。
-   試しに精緻化した結果と診断は捨て、パラメータのカインドだけを決める。
-   型引数を型として読むか行として読むかを決める elab_con_args と expand_alias がこれを調べ、
-   型としても行としても読める記述をパラメータとの照合に使わない *)
-let speculating = ref false
+(* カインドの注釈に書く 3 つの語を、カインドに読み替える。
+   読み替えはこの関数だけで行う。
+   行のカインドは 1 つなので、EffectRow と Row は同じカインドになる。
+   リージョンのカインドは Type である *)
+let kind_of_word = function "EffectRow" | "Row" -> Some KRow | "Region" -> Some KStar | _ -> None
+
+(* 型パラメータの制約の位置に書いた語の並びを返す。
+   カインドの注釈の語は、1 語だけを書いたときにカインドとして読む(kind_annot)。
+   型クラスの制約と + で並べた形は、ここで型エラーにする。
+   制約の位置を読む関数は、どれもこの関数を通す *)
+let constraint_words (tp : type_param) =
+  (match tp.tp_classes with
+  | [] | [ _ ] -> ()
+  | cs ->
+      List.iter
+        (function
+          | LongId [ w ] when kind_of_word w <> None ->
+              type_error
+                ("型パラメータ " ^ tp.tp_name ^ " のカインドの注釈 " ^ w ^ " は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)")
+          | _ -> ())
+        cs);
+  tp.tp_classes
+
+(* 型パラメータの制約の位置が 1 語だけで、その語がカインドの注釈の語なら、そのカインドを返す。
+   この 3 つの名前の型クラスは宣言できない(§11.33)ので、型クラスの制約と紛れることはない *)
+let kind_annot (tp : type_param) =
+  match constraint_words tp with [ LongId [ w ] ] -> kind_of_word w | _ -> None
+
+(* カインドの注釈を除いた、型クラスの制約の並び *)
+let constraint_classes (tp : type_param) = match kind_annot tp with Some _ -> [] | None -> tp.tp_classes
+
+(* 書いた形だけで決まるカインド。何も付けなければ Type、F[_] は型構成子、注釈があればそのカインドである *)
+let written_kind (tp : type_param) =
+  match kind_annot tp with
+  | Some k ->
+      if tp.tp_arity > 0 then type_error ("型パラメータ " ^ tp.tp_name ^ " に、[_] とカインドの注釈の両方は書けません");
+      k
+  | None -> if tp.tp_arity > 0 then k_arrow tp.tp_arity else KStar
+
+(* 関数、メソッド、extern、ローカル関数の型パラメータのカインド。
+   注釈か [_] があれば、書いた形で決まる。
+   どちらもなければカインド変数にし、使われた位置から推論する *)
+let fn_kind (tp : type_param) =
+  if kind_annot tp <> None || tp.tp_arity > 0 then written_kind tp else new_kind_var ()
 
 (* 非修飾名 n が、エイリアスの表にも宣言表にもなかったときの診断メッセージを作る。
    メッセージは引数の有無によらず同じである(W と W[A] の両方)。
@@ -1019,7 +1061,7 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
    エフェクトを起こすクロージャを純粋なクロージャとして取り出せてしまう。
    入れ子の省略は `@ {}` と読むので、この形は型エラーになる(`test/annot_rows.t` の launder)。
    入れ子に書いたラベル付きの行も、書いたとおり閉じた行として読む。
-   入れ子の矢印に行を伝えたいときは、`newtype Callback[E] = Callback(() => Unit @ E)` のように、
+   入れ子の矢印に行を伝えたいときは、`newtype Callback[E: EffectRow] = Callback(() => Unit @ E)` のように、
    行変数を型パラメータに取る。
 
    表の 2 行目のうち、レコード型のフィールドとタプル型の要素は、
@@ -1205,9 +1247,9 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
    透過なエイリアスは、展開後の型に情報を残さない。
    そのため、パラメータのカインドだけは表(`al_kinds`、第6章 §6.5)に残しておかないと、
    使用点で型引数を型として読むか行として読むかを決められない。
-   カインドは、1a′ と 1b の後処理で、本体を試しに精緻化して決める(§11.39)。
+   カインドは、パラメータに書いた形だけで、パス 1a が登録の時点で決める(§11.39)。
    読み方の判定と照合の規則は `elab_con_args` と同じで、
-   `type Cb[E] = Callback[E]` に対して `Cb[{Print}]` と書ける(`test/kinds.t` の alias)。
+   `type Cb[E: EffectRow] = Callback[E]` に対して `Cb[{Print}]` と書ける。
    仮に型引数をすべて型として読むと、
    具体的な行は `エフェクトラベルはこの位置(レコード型)では使えません` のエラーになってしまう。
 
@@ -1222,11 +1264,15 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
    `al_kind` が `EffectRow` のときだけ、本体をエフェクト行として精緻化する。
    Keleut では行変数とエフェクト名が構文上同じ形なので、
    エイリアスの側にカインドの注釈が必要である(§11.6)。
-   注釈のないエイリアスの本体は値の型として読み、そのカインドが行なら、
-   パス 2 が宣言の位置でエラーにする(§11.40)。
+   結果の注釈に書けるのは `Type`、`EffectRow`、`Row` の 3 語で、省略は `Type` と同じである。
+   ほかの語は、パス 1a が型エラーにする。
+   `Row` のエイリアスの本体は型として読み、パス 2 が、そのカインドが行であることを調べる。
+   注釈のないエイリアスと `Type` のエイリアスの本体は値の型として読み、
+   そのカインドが `Type` でなければ、パス 2 が宣言の位置でエラーにする(§11.40)。
+   本体が行のエイリアスと、本体が型構成子のエイリアス(`type Q[F[_]] = F`)が、これに当たる。
    この検査がないと、本体が行である Type エイリアスのうち、
    パラメータのない形は使用点でエラーになり、
-   パラメータを持つ形(`type Q[E] = P[E]`)は `@ Q[E]` の位置で照合に通ってしまう。 *)
+   パラメータを持つ形(`type Q[E: EffectRow] = P[E]`)は `@ Q[E]` の位置で照合に通ってしまう。 *)
 
 (* 値の型の位置で読んだ型のカインドが Type であることを検査する。
    矢印の引数と返り値、レコードのフィールド(タプルの要素を含む)、
@@ -1249,9 +1295,10 @@ and elab_value_type env level ~expanding what t =
    不一致をここでエラーにするほうが、subst_params を経て使用点の bind でエラーになるより早く、
    診断も読みやすい。
    どちらで読むかの判定は kind_repr の構造の一致で行い、same_kind は使わない。
-   same_kind は KVar を比較対象のカインドに決めるので、判定に使うと、
-   未確定のパラメータをすべて Row に固定してしまう(§1.6 の原則の例外)。
-   照合には same_kind を使ってよく、パス 1b ではこの照合を通して、カインドが宣言から宣言へ伝わる。
+   newtype と型エイリアスのパラメータのカインドは、登録の時点で決まっている(§11.31)ので、
+   判定の対象に未確定のカインド変数は来ない(§1.6 の原則の例外)。
+   照合には same_kind を使ってよく、関数の型パラメータのように、カインドが未確定の型引数は、
+   この照合でパラメータのカインドに決まる。
    ただし型変数への適用 F[E] だけは、arg_kind_ok が構造の一致で調べる。
    elab_eff を ~check_row:false で呼ぶのは、読んだ結果が行にならなかったことを、
    すぐ下の照合が型構成子名と引数の位置を添えて報告するからである。
@@ -1264,22 +1311,10 @@ and elab_con_args env level ~expanding cname k args =
     | a :: rest ->
         let pk, kr = match kind_repr k with KArrow (a', r) -> (a', r) | _ -> (new_kind_var (), KStar) in
         let a = check_no_hole a in
-        (* 試しに精緻化している間は、カインドが未確定のパラメータへ渡した、
-           要素のない波括弧({} と {extends R})を読まずに飛ばす。
-           型としても行としても読めるのは、この 2 つの形だけである。
-           型として読んで照合すると、渡す先のパラメータを Type に決めてしまい、
-           パス 1b が宣言順に読めば Row に決まるはずの宣言をエラーにする。
-           飛ばしても問題はない。
-           パス 1b が、渡す先のパラメータのカインドが決まった状態でもう一度読むからである *)
-        let ambiguous =
-          !speculating && match (kind_repr pk, snd a) with KVar _, T.EBraceRow ([], _) -> true | _ -> false
-        in
         let t =
-          if ambiguous then t_unit
-          else
-            match kind_repr pk with KRow -> elab_eff ~check_row:false env level ~expanding a | _ -> elab_type env level ~expanding a
+          match kind_repr pk with KRow -> elab_eff ~check_row:false env level ~expanding a | _ -> elab_type env level ~expanding a
         in
-        if (not ambiguous) && not (arg_kind_ok pk t) then
+        if not (arg_kind_ok pk t) then
           type_error
             (Printf.sprintf "型構成子 %s の第%d引数のカインドが一致しません: %s" cname (i + 1) (arg_kind_mismatch pk t));
         t :: go kr (i + 1) rest
@@ -1297,7 +1332,7 @@ and elab_con_args env level ~expanding cname k args =
    §11.6 の elab_eff の最後の分岐が @ F[E] をエラーにするのと同じ規則である。
    型変数そのもの(エイリアスの展開結果が型パラメータそのものになる形を含む)は、
    same_kind で Row に決めてよい。
-   それは行変数のカインドの推論であり、パス 1b でカインドが伝わる経路でもある *)
+   それは行変数のカインドの推論である *)
 and arg_kind_ok pk t =
   match (kind_repr pk, repr t) with
   | KRow, TApp _ -> kind_repr (Unify.kind_of t) = KRow
@@ -1453,28 +1488,12 @@ and expand_alias env level ~expanding info args =
       List.map2
         (fun a pk ->
           let a = check_no_hole a in
-          (* 試しに精緻化している間は、カインドが未確定のパラメータへ渡した、
-             要素のない波括弧({} と {extends R})を、パラメータとの照合に使わない。
-             型として一度読むのは、extends の右の R のカインドを Row に決めるためである。
-             行カインドは 1 つしかないので、行として読んでも R は同じカインドになる。
-             本体へは、読んだ型の代わりに、カインドのセルをパラメータと共有する新しい型変数を渡す。
-             本体がその変数を使う位置が、パラメータのカインドを決める。
-             elab_con_args と違って Unit を渡さないのは、エイリアスが本体を展開するからである。
-             Unit を渡すと、それが本体の中の別の型構成子の引数になり、
-             その型構成子のパラメータを Type に決めてしまう *)
-          let ambiguous =
-            !speculating && match (kind_repr pk, snd a) with KVar _, T.EBraceRow ([], _) -> true | _ -> false
-          in
           let t =
-            if ambiguous then (
-              ignore (elab_type env level ~expanding a);
-              new_var ~kind:pk level)
-            else
-              match kind_repr pk with
-              | KRow -> elab_eff ~check_row:false env level ~expanding a
-              | _ -> elab_type env level ~expanding a
+            match kind_repr pk with
+            | KRow -> elab_eff ~check_row:false env level ~expanding a
+            | _ -> elab_type env level ~expanding a
           in
-          if (not ambiguous) && not (arg_kind_ok pk t) then
+          if not (arg_kind_ok pk t) then
             type_error
               ("型エイリアス " ^ display_of info.Decls.al_name ^ " の型引数のカインドが一致しません: " ^ arg_kind_mismatch pk t);
           t)
@@ -1633,16 +1652,12 @@ and expand_alias env level ~expanding info args =
    エフェクト位置ではカインドを推論させないためである。
    型パラメータだけを書いた形は 1 の判定が処理し、そこでは `same_kind` を使って、
    カインドがまだ `KVar` の型パラメータも行変数として受理する。
-   最後の分岐にも、カインドが未確定のまま来るものがあり、その経路は 2 つある。
-   1 つは arity 0 の束縛子への適用(`let f[F, E](x: Int32): Int32 @ F[E]`)で、
+   最後の分岐にも、カインドが未確定のまま来るものがある。
+   arity 0 の束縛子への適用(`let f[F, E](x: Int32): Int32 @ F[E]`)で、
    `drop_arrows` が束縛子のカインドを `KArrow (KVar, KVar)` に決め、
    その結果の側の新しい `KVar` が来る。
-   もう 1 つは、パラメータのカインドがまだ推論されていない型エイリアスの適用で、
-   こちらは `TVar` が返る。
-   本体がパラメータのカインドを決めないエイリアスでは、
-   パス 1b の newtype の本体から見ても、`al_kinds` は `KVar` のままである
-   (`type Id[A] = A` と `newtype N[X] = MkN(() => Unit @ Id[X])` を並べると、
-   展開結果の `A` が `KVar` のカインドのまま最後の分岐に返る)。
+   関数の型パラメータにエイリアスを適用した形(`type Id[A] = A` に対する `@ Id[X]`)では、
+   引数の照合が `X` のカインドを `Type` に決めるので、未確定のまま来ることはない。
    つまり、構造で比べるのは、この分岐に未確定のカインドが来ないからではなく、来るからである。
    ここで `same_kind` を呼ぶと、それは検査ではなく `Row` への既定化になる。
    `F[E]` なら `F` のカインドが「Type を取って Row を返す」に固定されるが、
@@ -1780,8 +1795,7 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
          修飾した EffectRow エイリアス(M.W / M.W[E])はこの分岐で正しく行になるので、
          エラーにはせず、読んだ結果のカインドを照合する。
          判定は kind_repr の構造の一致で行い、same_kind は使わない。
-         カインドが未確定のまま来る経路があり
-         (F[E] と、カインドがまだ推論されていないエイリアスの適用)、
+         カインドが未確定のまま来る経路があり(型変数への適用 F[E])、
          same_kind で調べると、検査ではなく Row への既定化になるからである(§11.6) *)
       let ty = elab_type env level ~expanding t in
       if check_row && kind_repr (Unify.kind_of ty) <> KRow then kind_error "エフェクト位置の型" ~expected:"Row" ty;
@@ -3559,10 +3573,9 @@ and method_scheme cls m =
    §11.17 の run の 3 つの手順と同じ仕組みで、
    `make_rigids` が 2 番目の手順(スコーレム定数を作る)を行う。
 
-   カインドは、`F[_]` と書かれていればその場で決まる。
-   `[A]` や `[E]` のように括弧がなければ、カインド変数にしておく。
-   Keleut では、型パラメータが型なのか行なのかを表記では区別できず、
-   使われた位置(`extends` の右か `@` の右か)でしか決まらないからである。
+   カインドは、`F[_]` と書くか、カインドの注釈(`[E: EffectRow]`)を書けば、その場で決まる(`fn_kind`)。
+   `[A]` や `[E]` のようにどちらもなければ、カインド変数にしておき、
+   使われた位置(`extends` の右か `@` の右か)で決める。
    未解決のまま残ったカインドは、
    スコーレム定数を解放するとき(§11.27 の `release_rigids`)に `KStar` に決める(既定化)。
 
@@ -3597,16 +3610,17 @@ and class_names_of tp =
       if Decls.reserved_predicate c then
         type_error (show_long_id li ^ " は予約されたリテラル述語です(制約には書けません、D8)");
       c)
-    tp.tp_classes
+    (constraint_classes tp)
 
 and make_rigids ?kinds level tparams =
-  (* kinds は、型エイリアスの表が持つカインドのセル(al_kinds)である。
+  (* kinds は、呼び出し元が先に決めたカインドの並びである。
+     型エイリアスの表のカインド(al_kinds)と、インスタンスの対象の型構成子の引数のカインドを渡す。
      長さが tparams と合わないときは、エラーにせずに作り直す。
      kinds を作る箇所で長さを合わせているので、作り直すのは念のための処理である *)
   let kinds =
     match kinds with
     | Some ks when List.length ks = List.length tparams -> ks
-    | _ -> List.map (fun (tp : type_param) -> if tp.tp_arity > 0 then k_arrow tp.tp_arity else new_kind_var ()) tparams
+    | _ -> List.map fn_kind tparams
   in
   List.map2
     (fun tp kind ->
@@ -4732,125 +4746,22 @@ let initial_env () =
    つまり、宣言表に置くのは型スキームで、使うたびに `subst_params` で具体化する(§11.8、§11.18)。
    組み込みメソッドの型スキームと同じ形なので、使う側のコードは 1 つで済む。
 
-   パラメータのカインドは、本体での使われ方から推論する(sample.kel §6、sample.kel:246-247)。
-   たとえば `newtype Callback[E] = Callback(() => Unit @ E)` では、`E` が矢印の `@` に現れるので、
-   行カインドに決まる。
-   使われ方がなければ、`Type` に決める(既定化)。
+   パラメータのカインドは、パラメータに書いた形だけで決まる。
+   何も書かなければ `Type`、`F[_]` と書けば型構成子、`[E: EffectRow]` や `[R: Row]` のように
+   カインドの注釈を書けば、そのカインドである。
+   たとえば `newtype Callback[E: EffectRow] = Callback(() => Unit @ E)` の `E` は行カインドである。
+   本体やほかの宣言での使い方は、カインドを決めない。
+   注釈のない `newtype Callback[E] = Callback(() => Unit @ E)` は、
+   `E` が `Type` なので、`@ E` の位置で `行カインドではない型パラメータです: E` の型エラーになる。
 
-   本体で決まったカインドを型構成子のカインドにも反映するため、
-   型構成子のカインドと本体は、パラメータごとに同じカインドのセルを共有する。
-   パス 1a は、パラメータごとにカインドのセルを作り、
-   それらを引数に持つ矢印のカインドを型構成子に登録する。
-   `F[_]` と書いたパラメータ以外のセルは、新しいカインド変数である。
-   パス 1b の `register_newtype` は、そのカインドからパラメータごとのカインドのセルを取り出して、
+   パス 1a は、パラメータに書いた形から矢印のカインドを作り、型構成子に登録する(§11.39)。
+   パス 1b の `register_newtype` は、そのカインドからパラメータごとのカインドを取り出して、
    `dd_params` の `vkind` に入れる。
-   本体の精緻化が `same_kind` でそのセルのカインドを決めれば、型構成子のカインドにも反映される。
-   型構成子と本体で別のセルを作ると、本体で決まったカインドが、
-   1a で登録した型構成子のカインドと食い違う。
-
-   カインドを決める手がかりは、自分の宣言の本体に限らない。
-   同じ型宣言のグループ(LangSpec §6.4)にある型の本体すべてが手がかりになる(sample.kel:246-249)。
-   型クラスとエフェクトの宣言の中での使い方も手がかりになる。
-   これらは試しに精緻化せず、パス 1b で書いた順に 1 度だけ読む。
-   値の本体(`let` の右辺)は手がかりにしない。
-   これは、型構成子のカインドと本体が 1 つのセルを共有し、
-   既定化を 1b の後処理まで遅らせる(次の段落)ことの帰結である。
-   自分の本体では使っていないパラメータ(`newtype Ph[E] = MkPh(Int32)` の `E`)でも、
-   同じグループの別の宣言がそれを行として使えば行カインドになる。
-   例は `test/kinds.t` の phantomrow / phantomtype にある。
-   宣言を 1 つ消すとカインドが変わることがあるのも、このためである。
-
-   既定化は宣言ごとには行わず、1b の後処理で、グループのすべての宣言を処理し終えてから行う(§11.39)。
-   `same_kind` は、未確定のカインド変数どうしを比べると、一方をもう一方にリンクする。
-   そのため、先に処理した newtype を宣言ごとに既定化すると、
-   まだ本体を読んでいないもう一方の宣言のカインドまで `KStar` に固定してしまい、
-   相互に参照する newtype を受理するかどうかが宣言順に依存する(`test/kinds.t` の mutual / mutual2)。
-   既定化は、`register_newtype` の呼び出し元が行う。
-
-   この仕組みだけでは、宣言順に依存する形が 1 つ残る。
-   後ろで宣言される型の行カインドのパラメータに、具体的な行を渡す形である。
-   たとえば `newtype A[X] = MkA(B[{Print extends X}])` を `B` より前に置く。
-   1b で `A` を処理する時点で `B` をまだ 1b で処理していないと、
-   `B` のパラメータのカインドは `KVar` のままである。
-   すると §11.5 の判別は `{…}` を型として読み、
-   `エフェクトラベルはこの位置(レコード型)では使えません` の型エラーになる。
-   行変数を渡す形(`B[X]`)は宣言順に依存しない。
-   `KVar` のまま読んでも行変数がそのまま返り、後から `same_kind` がカインドを決めるからである。
-
-   Diktor はこの形を、本体を**試しに精緻化する**ことで扱う。
-   パス 1a の直後に宣言の並びをもう一度走査し、
-   newtype とエイリアスの本体を読んでパラメータのカインドを決めてから、1b に入る。
-   読んだ結果と診断は捨てる。
-   この処理は `speculate_newtype` と `speculate_alias` が行う(§11.39)。
-   1b で `A` を処理する時点で `B` のパラメータが行だと分かっているので、
-   判別は `{…}` を行として読む。
-   `test/kinds.t` の fwdrow / fwdrow2 が両方の宣言順を確かめ、
-   fwdrow3 と fwdrowmod / fwdrowmod2 が連鎖と module の中の形を確かめる。
-   連鎖の多くは、宣言順の 1 回の走査でカインドが決まる。
-   `same_kind` はカインドのセルどうしをリンクするので、連鎖の末端で行に決まれば、
-   手前のセルも同時に行に決まるからである。
-
-   試しの精緻化を 1b の前に行っても安全なのは、次の 2 つの理由による。
-   第一に、試しの精緻化は `elab_type` を呼ぶだけで、コンストラクタを登録しない。
-   `Decls.add_data` も `Unify.generalize` も `pub` の完全注釈検査も呼ばないので、
-   残る副作用は `elab_type` がカインドのセルを決めることだけで、それがこの処理の目的である。
-   第二に、上の形で試しの精緻化が失敗しても、それまでに決まったカインドは正しい。
-   `A` の試しの精緻化は `B[{Print extends X}]` を型として読む。
-   `extends` の右は行かレコード型でなければならないので、
-   `same_kind` が `X` を `Type` ではなく `Row` に決める。
-   その後 `BLabel` の分岐が型エラーになり、試しの精緻化は診断を捨てるが、
-   `X` に決まったカインドは正しい。
-
-   試しに精緻化する時点で、ユーザが宣言したエフェクトの名前はすでに宣言表にある。
-   パス 1a が名前だけを登録し、操作を 1b で書き込むからである(§11.32、§11.39)。
-   そのため、`() => Unit @ {Log}` のような通常のフィールドも、この時点で読める。
-
-   試しの精緻化では、次の 3 つの対処をしている。
-
-   1 つ目は、例外をフィールドごとに捕捉して捨てることである。
-   本体全体を 1 つの `try` で囲むと、
-   あるフィールドの読み取りがエラーになったとき、後続のフィールドが読まれず、
-   そのフィールドが決めるはずのカインドが `KVar` のまま 1b に入る。
-   フィールドごとに捨てれば、手前のフィールドがエラーになっても、後続のフィールドがカインドを決める
-   (`test/kinds.t` の specfield / specfield2 と、前方参照の連鎖の specfwd)。
-
-   2 つ目は、試しに精緻化している間だけ、
-   要素のない波括弧(`{}` と `{extends R}` の 2 つの形)をパラメータとの照合に使わないことである。
-   照合に使わないのは、カインドが未確定のパラメータへ渡したものに限る。
-   `newtype A[X] = MkA(B[{}], () => Unit @ X)` を `B` より前に置くと、
-   `A` を試しに精緻化する時点では `B` のパラメータのカインドが `KVar` のままである。
-   ここで `{}` を型として読んで照合すると、`elab_con_args` が `B` のパラメータを `Type` に決め、
-   `B` 自身が `行カインドではない型パラメータです: E` の型エラーになる。
-   対象をこの 2 つの形に限るのは、型としても行としても読めるのがこの 2 つだけだからである。
-   ラベルが 1 つでもあれば、型として読むとエラーになるので、パラメータを `Type` に決めることはない。
-   照合に使わなくても問題はない。
-   渡す先のパラメータのカインドが決まった状態で、
-   1b が同じ表記をもう一度読むからである(`test/kinds.t` の specunit / specunit2)。
-   §11.5 の `expand_alias` も同じ規則で判別するが、
-   照合に使わなかった引数の代わりに何を渡すかが違う。
-   newtype への型引数は本体を展開しないので、`elab_con_args` は `Unit` を渡す。
-   エイリアスは本体を展開するので、`Unit` を渡すと、それが本体の中の別の型構成子の引数になり、
-   その型構成子のパラメータを `Type` に決めてしまう。
-   そこで `expand_alias` は、カインドのセルをパラメータと共有する新しい型変数を渡す
-   (`test/kinds.t` の aliasunit3)。
-
-   3 つ目は、カインドが決まったパラメータの個数が増えなくなるまで、
-   試しの精緻化を繰り返すことである。
-   1 回の走査では決まらない形があるからである。
-   `newtype B[E] = MkB((() => Unit @ E, C[{Log}]))` を `C` より前に置くと、
-   `B` を読む時点で `C` のパラメータのカインドが未確定なので、
-   右端の `C[{Log}]` を型として読んでエラーになり、`E` のカインドが決まらない。
-   次の回では、`C` のパラメータが前の回で `Row` に決まっているので、`{Log}` を行として読める
-   (`test/kinds.t` の specfix)。
-   数えるのは newtype とエイリアスの両方のパラメータである。
-   エイリアスのカインドだけが増えた回の後にも、
-   そのエイリアスを読む newtype が前の回でエラーになっていることがある
-   (`test/kinds.t` の specalias)。
-   個数はパラメータの総数を超えないので、繰り返しは終わる。
-
-   1 つのフィールドの中に行変数とラベルが並ぶ形
-   (`MkB((() => Unit @ E, () => Unit @ {Log}))`)も、フィールド全体を読むので、
-   どちらの宣言順でも `E` のカインドが決まる(`test/kinds.t` の specinner / specinner2 と speclab / speclab2)。
+   1a がすべての型構成子とエイリアスのカインドを決めてから 1b が本体を読むので、
+   型引数を型として読むか行として読むかの判別(§11.5)は、宣言順に依存しない。
+   `newtype A[X: EffectRow] = MkA(B[{Print extends X}])` を `B` より前に置いても、
+   `B` のパラメータのカインドは 1a で決まっているので、判別は `{…}` を行として読む。
+   カインドの決まらないパラメータは残らないので、既定化も行わない。
 
    右辺を省いた `newtype T` は、コンストラクタが 0 個のデータ型として登録する。
    値を持たない型になるので、`match {}` は網羅的で、`case _` には一致する値がない。
@@ -4868,11 +4779,8 @@ let initial_env () =
    フィールドの型のカインドが `Type` であることも、ここで検査する。
    検査しないと、行カインドのパラメータや `EffectRow` エイリアスがそのまま値の型になり、
    値を作る箇所までエラーにならない。
-   `newtype Bad[E] = Bad(() => Unit @ E, E)` は、第 1 フィールドで `E` が行に決まり、
-   第 2 フィールドでエラーになる。
-   判定には `same_kind` を使うので、判定は推論も兼ねる。
-   型パラメータ 1 つだけを書いたフィールド(`newtype Id[A] = Id(A)`)では `A` のカインドがまだ未確定で、
-   判定が `A` のカインドを `Type` に決める(`test/kinds.t` の fieldkind)。
+   `newtype Bad[E: EffectRow] = Bad(() => Unit @ E, E)` は、第 2 フィールドでエラーになる。
+   判定には `same_kind` を使うが、パラメータのカインドは決まっているので、判定がカインドを決めることはない。
 
    この検査は、値の型の位置に対する一般の検査(§11.3)を、
    コンストラクタのフィールドに適用したものである。
@@ -4884,19 +4792,15 @@ let initial_env () =
    (`test/kinds.t` の fieldkind / fieldalias)。
 
    フィールドの型の内側の位置は、§11.3 の照合が位置ごとにエラーにする。
-   `newtype Bad2[E] = Bad2((E, Int32), () => Unit @ E)` は、
-   第 1 フィールドのタプルで `E` が `Type` に決まり、第 2 フィールドの `@ E` でエラーになる。
-   `newtype Bad3[E] = Bad3(() => Unit @ E, {a: E})` は逆の順なので、
-   レコードのフィールド `a` の側でエラーになる。
+   `newtype Bad3[E: EffectRow] = Bad3(() => Unit @ E, {a: E})` は、
+   レコードのフィールド `a` の位置でエラーになる。
    メッセージは `レコードのフィールド a の型のカインドが Type ではありません: R1 :: Row` である。
-   位置ごとに照合しないと、どちらも受理され、
+   位置ごとに照合しないと、この宣言は受理され、
    行カインドのパラメータを値の型に持つ型スキームが宣言表に入る。
    `test/kinds.t` の rowval / rowval2 / rowval3 / hktval が、この照合を確かめている。 *)
 
-(* 1a が型構成子のカインドに入れた、パラメータごとのカインドのセルを取り出して、
-   パラメータの型環境を作る。
-   型構成子と本体で別のセルを作ると、本体で決まったカインドが型構成子のカインドに反映されない。
-   register_newtype と、1a の後に行う試しの精緻化が、この関数を使って同じセルを共有する *)
+(* 1a が型構成子のカインドに入れた、パラメータごとのカインドを取り出して、
+   パラメータの型環境を作る *)
 let newtype_param_env env (n : T.newtype') =
   let head_kinds =
     let k = Decls.con_kind (intern n.T.nt_name) (List.length n.T.nt_params) in
@@ -4920,57 +4824,8 @@ let newtype_param_env env (n : T.newtype') =
   in
   (params, { env with types })
 
-(* newtype の本体を 1b より前に試しに精緻化し、パラメータのカインドだけを決める(§11.31)。
-   型エイリアスを試しに精緻化するとき(§11.39)と同じ方法を使う。
-   コンストラクタの登録も、pub の注釈検査も、generalize も行わず、
-   elab_type の副作用であるカインドの決定だけを残す。
-   診断は捨てる。
-   捕捉する例外は Type_error、Type_error_at、NotImplemented、NotImplemented_at の 4 つだけで、
-   Panic は捕捉しない。
-   試しの精緻化が必要なのは、後ろで宣言される型の行カインドのパラメータに、
-   具体的な行を渡す形があるからである。
-   たとえば `newtype A[X] = MkA(B[{Print extends X}])` を `B` より前に置くと、
-   1b で A を処理する時点では B のパラメータのカインドがまだ決まっていないので、
-   §11.5 の判別が `{…}` を型として読む(`test/kinds.t` の fwdrow) *)
-let speculate_newtype env (n : T.newtype') =
-  match n.T.nt_rhs with
-  | T.NtCtors ctors ->
-      let _, env' = newtype_param_env env n in
-      (* 例外はフィールドごとに捕捉して捨てる。
-         本体全体を 1 つの try で囲むと、1 つのフィールドがエラーになったときに、
-         後続のフィールドが決めるはずのカインドまで決まらなくなる *)
-      let speculate (f : T.field_decl) =
-        try ignore (elab_type env' 1 f.T.fd_ty)
-        with Type_error _ | Type_error_at _ | NotImplemented _ | NotImplemented_at _ -> ()
-      in
-      speculating := true;
-      Fun.protect
-        ~finally:(fun () -> speculating := false)
-        (fun () -> List.iter (fun (c : T.ctor_decl) -> List.iter speculate c.T.cd_fields) ctors)
-
-(* 型エイリアスの本体を試しに 1 回精緻化し、パラメータのカインドだけを決める(§11.39)。
-   結果も診断も捨てる。
-   捕捉する例外は speculate_newtype と同じ 4 つで、Panic は捕捉しない *)
-let speculate_alias env (t : T.type_alias') =
-  match Hashtbl.find_opt Decls.aliases (intern t.T.ta_name) with
-  | None -> ()
-  | Some info ->
-      speculating := true;
-      Fun.protect
-        ~finally:(fun () -> speculating := false)
-        (fun () ->
-          try
-            let rigids = make_rigids ~kinds:info.Decls.al_kinds 1 info.Decls.al_params in
-            let env_ty = { env with types = List.fold_left (fun m (n, ty, _) -> SMap.add n ty m) env.types rigids } in
-            ignore
-              (match info.Decls.al_kind with
-              | Some "EffectRow" -> elab_eff env_ty 1 info.Decls.al_body
-              | _ -> elab_type env_ty 1 info.Decls.al_body)
-          with Type_error _ | Type_error_at _ | NotImplemented _ | NotImplemented_at _ -> ())
-
 let register_newtype env (n : T.newtype') =
-  (* newtype のパラメータのカインドは、本体での使われ方から推論する。
-     F[_] と書いてあれば、その時点でカインドが決まる。既定化は 1b の後処理で行う *)
+  (* newtype のパラメータのカインドは、パス 1a が、パラメータに書いた形から決めてある *)
   let params, env' = newtype_param_env env n in
   match n.T.nt_rhs with
   | T.NtCtors ctors ->
@@ -5282,12 +5137,21 @@ let register_class env (c : T.class_decl') =
   let cls = intern c.T.cls_name in
   (if Decls.reserved_predicate (intern (Type.display c.T.cls_name)) then
      type_error (Type.display c.T.cls_name ^ " は予約されたリテラル述語です(ユーザ宣言不可、D8)"));
+  (* カインドの注釈の語は、型クラスの名前にできない。
+     制約の位置に 1 語だけ書いたその語は、カインドの注釈として読むからである(§11.3) *)
+  (if kind_of_word (Type.display c.T.cls_name) <> None then
+     type_error
+       (Type.display c.T.cls_name ^ " はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)"));
   let param =
     match c.T.cls_params with
     | [ p ] -> p
     | _ -> type_error "type class のパラメータは1個です(多パラメータ型クラスは意図的に排除、sample.kel:356)"
   in
   let param_kind = if param.tp_arity > 0 then k_arrow param.tp_arity else KStar in
+  (if kind_annot param <> None then
+     type_error
+       ("クラスパラメータ " ^ param.tp_name ^ " にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、" ^ param.tp_name
+      ^ "[_] と書いた型構成子です)"));
   (if param.tp_classes <> [] then
      type_error
        "クラスパラメータに制約は書けません(スーパークラスは入れないという設計上の決定です。両方が必要なときは [A: Eq + Ord] のように並べて書いてください)");
@@ -5299,10 +5163,13 @@ let register_class env (c : T.class_decl') =
         let mt_params =
           List.map
             (fun tp ->
-              (* カインドは型パラメータを使った位置から推論する。決まらなかったカインドは、
+              (* カインドは、注釈か [_] があれば書いた形で決まる。
+                 どちらもなければ、型パラメータを使った位置から推論する。決まらなかったカインドは、
                  メソッドの型を一般化した直後に KStar に決める(既定化。第1章 §1.6) *)
-              let kind = if tp.tp_arity > 0 then k_arrow tp.tp_arity else new_kind_var () in
-              let classes = List.map (fun li -> Decls.resolve_class (intern (show_long_id li))) tp.tp_classes in
+              let kind = fn_kind tp in
+              let classes =
+                List.map (fun li -> Decls.resolve_class (intern (show_long_id li))) (constraint_classes tp)
+              in
               (tp.tp_name, TVar (ref (Generic { vid = new_oid (); vlevel = 0; vkind = kind; vcls = classes }))))
             v.T.cv_tparams
         in
@@ -5449,7 +5316,7 @@ let register_class env (c : T.class_decl') =
    たとえば `[F[_]: C]` を `List[_]` の穴には対応させられない。
 
    行カインドのパラメータを持つ型も、この検査でエラーになる。
-   `newtype Callback[E]` の `Callback` のカインドは `EffectRow -> Type` なので、
+   `newtype Callback[E: EffectRow]` の `Callback` のカインドは `EffectRow -> Type` なので、
    `Functor[F[_]]` が要求する `Type -> Type` と一致しない。
    そのため、`type instance Functor[Callback[_]]` は宣言の時点でエラーになる(`test/kinds.t` の nofunctor)。
    sample.kel §8 は、構造的導出を持つ `Eq` のパラメータのカインドが Type であること(sample.kel:398-400)に続けて、
@@ -5533,6 +5400,12 @@ let instance_head (i : T.instance_decl') =
 
 let register_instance (i : T.instance_decl') =
   let cls, con, holes = instance_head i in
+  (* インスタンスの型パラメータのカインドは対象の型構成子から決まるので、注釈は書かせない *)
+  List.iter
+    (fun (tp : type_param) ->
+      if kind_annot tp <> None then
+        type_error ("インスタンスの型パラメータ " ^ tp.tp_name ^ " にカインドの注釈は書けません(カインドは対象の型から決まります)"))
+    i.T.ins_tparams;
   (* 予約述語は、宣言のクラス名を取り出した時点で拒否する。add_instance にも同じ検査が
      あるが、add_instance を呼ぶのは未知の型構成子、カインド、メソッドの網羅の検査より
      後なので、宣言の書き方によっては、予約述語とは別の理由のエラーが先に出てしまう *)
@@ -5566,7 +5439,7 @@ let register_instance (i : T.instance_decl') =
     List.concat (List.mapi (fun i tp -> List.map (fun c -> (i, c)) (class_names_of tp)) i.T.ins_tparams)
   in
   (* 前提のクラスのカインドを、束縛子が対応する引数位置のカインドと照合する。
-     型構成子のカインドは、1b の後処理で既定化されている *)
+     型構成子のカインドは、登録の時点で決まっている *)
   let rec arg_kinds k = match kind_repr k with KArrow (a, r) -> a :: arg_kinds r | _ -> [] in
   let con_args = arg_kinds (Decls.con_kind con holes) in
   List.iter
@@ -5950,7 +5823,7 @@ let () = signature_of_binding_fwd := signature_of_binding
    最も外側の行を渡さないのは、純粋性の規則を明記する包摂の言い換えを、推論の後で行うためである。 *)
 
 let check_instance_bodies env inode (i : T.instance_decl') =
-  let cls, con, _holes = instance_head i in
+  let cls, con, holes = instance_head i in
   let ci = match Decls.find_class cls with Some ci -> ci | None -> bug "instance: class 未登録" in
   let imark = Unify.hole_mark () in
   let dmark = Unify.deferred_mark () in
@@ -5958,7 +5831,13 @@ let check_instance_bodies env inode (i : T.instance_decl') =
      束縛子はスコーレム定数にし、前提をその vcls に入れる。
      束縛子が 0 個なら、対象の型は TCon (con, []) である。
      束縛子の名前は、本体の型のスコープに入る *)
-  let head_rigids = make_rigids 1 i.T.ins_tparams in
+  (* 束縛子は、対象の型構成子の対応する位置の引数のカインドを持つ。
+     本体の中の型注釈も、このカインドで照合する *)
+  let head_kinds =
+    let rec peel k n = if n = 0 then [] else match kind_repr k with KArrow (a, r) -> a :: peel r (n - 1) | _ -> [] in
+    peel (Decls.con_kind con holes) (List.length i.T.ins_tparams)
+  in
+  let head_rigids = make_rigids ~kinds:head_kinds 1 i.T.ins_tparams in
   let head_ty = TCon (con, List.map (fun (_, t, _) -> t) head_rigids) in
   (* 前提の辞書パラメータのキーを求める。
      順序はインスタンス表の ii_premises と同じで、束縛子の順に、束縛子ごとに制約の順で並べる *)
@@ -6121,88 +6000,33 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    型構成子のカインドを登録する前に拒否するので、
    プレリュードの型のカインドがユーザの宣言で書き換わることはない。
 
-   **1a の後処理**：newtype とエイリアスの本体を試しに精緻化する。
-   章の冒頭の表で 1a′ と書いた処理である。
-   1a が終わった直後に宣言の並びを走査し、newtype とエイリアスの本体を宣言順に試しに精緻化する。
-   カインドの決まったパラメータの個数が増えなくなるまで、これを繰り返す(§11.31)。
-   目的は、パラメータのカインドを宣言順に依存せずに決めることだけである。
-   `speculate_newtype` と `speculate_alias` は、本体を `elab_type`
-   (`EffectRow` のエイリアスでは `elab_eff`)で精緻化するだけで、結果は捨てる。
-   1b の `register_newtype` と違って、コンストラクタを登録しない。
-   `Decls.add_data` も `Unify.generalize` も `pub` の完全注釈検査も呼ばないので、
-   残る副作用は、精緻化がカインドのセルを決めることだけである。
-   試しに精緻化している間だけ、`speculating` を立てる。
-   §11.5 の判別(`elab_con_args` と `expand_alias`)はこのフラグを調べ、
-   型としても行としても読める表記(要素のない波括弧)を、
-   カインドが決まっていないパラメータとの照合に使わない(§11.31)。
-
-   エイリアスを 1b の前にも試しに精緻化するのは、
-   newtype の本体からエイリアスへ具体的な行を渡す形(`MkN(Cb[{Print}])`)があるからである。
-   1b の判別は、エイリアスのパラメータのカインドを調べる。
-
-   どちらの試行も診断を捨てるが、`Panic` は捕捉しない。
-   捕捉して捨てるのは、`with` 節に並べた 4 つの例外
-   (`Type_error` / `Type_error_at` / `NotImplemented` / `NotImplemented_at`)だけである。
-   newtype の試行は、例外をフィールドごとに捕捉して捨てる。
-   エイリアスは本体が 1 つなので違いが出ないが、newtype で本体全体を 1 つの `try` で囲むと、
-   1 つのフィールドで例外が発生したときに、
-   後続のフィールドが決めるはずのカインドまで決まらなくなる(§11.31)。
-   試行と既定化は、次の順に行う。
-   newtype とエイリアスの試行(1a の後)、1b、
-   エイリアスの 2 回目の試行(1b の後処理の 1 つ目のループ)、既定化(2 つ目のループ)である。
-
-   1a の後の試行のループも `with_decl_module` で囲む。
-   module の中の newtype のフィールドの型は、module の中の型を修飾なしで参照する。
-   そのため、あるパスで囲み忘れると、そのパスだけがその型を未知の型として扱う。
-   これを検出するテストは `test/kinds.t` の fwdrowmod2 で、module の中に深さ 2 の連鎖を置いている。
-   fwdrowmod は、module の中の型を参照しない `B6` の試行だけでカインドが決まるので、
-   `with_decl_module` を外しても通り、この検出には使えない。
+   newtype と型エイリアスの型パラメータのカインドも、この時点で決める。
+   カインドは、パラメータに書いた形だけで決まる(`written_kind`。§11.31)。
+   型エイリアスの結果のカインドの注釈の綴りも、ここで調べる。
+   書けるのは `Type`、`EffectRow`、`Row` の 3 語である。
+   1a が終わると、すべての型構成子とエイリアスのカインドが決まっているので、
+   1b は本体を 1 度だけ読めばよく、カインドの既定化も要らない。
 
    **1b**：コンストラクタ、操作、メソッドを登録する。
    型の本体を精緻化して宣言表に登録するのは、このパスである。
-   1a とその後処理が終わっているので、カインドは宣言の順序に依存しない。
+   1a が終わっているので、カインドは宣言の順序に依存しない。
    newtype どうしが互いを参照しても、effect が後ろの newtype を使っても、
    型の本体に後ろの effect のラベルを書いても、型検査に通る。
    クラスのメソッドは、非修飾名(`map`)と修飾名(`Functor.map`)の両方で値の環境に登録する。
    どちらの名前でも書けるという仕様を、環境に 2 つ登録するという最も単純な方法で実現している。
    非修飾名は、同じ名前の束縛がすでに環境にあれば登録しない。
 
-   1b の後処理として、宣言の並びをもう一度走査する小さなループを 2 つ実行する。
-   2 つのループは、合わせて 4 つの処理を行う。
-   1 つ目のループは、クラスのメソッドの制約の検査と、エイリアスの 2 回目の試行を行う。
-   2 つ目のループは、カインドの既定化と、行を返すカインドの検査を行う。
-
-   制約の検査は、クラスのメソッドの型パラメータの制約に、
-   未知のクラスや予約述語がないかを調べる。
+   1b の後処理として、宣言の並びをもう一度走査する小さなループを 1 つ実行する。
+   このループは、クラスのメソッドの制約を検査する。
+   クラスのメソッドの型パラメータの制約に、未知のクラスや予約述語がないかを調べる。
    1b の中で検査すると、後ろで宣言されるクラスを制約に書いた形がエラーになるので、
    すべてのクラスがクラス表に登録されるのを待つ。
    `register_class` が返した検査(制約を付けた型パラメータがメソッドの型に現れること)も、
    この検査の後に行う。
-   エイリアスの 2 回目の試行は、型エイリアスの本体をもう一度試しに精緻化して、
-   パラメータのカインドを推論する。
-   1b の後なので、1b が newtype の本体を読んで決めたカインドも使える。
-   既定化は、newtype とエイリアスのパラメータのカインドのうち、
-   未確定のまま残ったものを `Type` に決める。
-   行を返すカインドの検査は、既定化したパラメータのカインドが、
-   行を返す矢印になっていないかを調べる。
 
-   エイリアスの本体の精緻化を試行と呼ぶのは、診断を捨てるからである。
-   正式な検査(未知の型、再帰、部分適用)はパス 2 が同じ本体で行うので、ここでエラーにすると、
-   §11.43 の「最初の 1 つ」がどのエラーになるかが変わる。
-   捕捉する例外は newtype の試行と同じ 4 つだけで、`Panic` は捕捉しない。
-
-   既定化を 2 つ目のループで行うのは、宣言ごとに既定化すると、
-   相互参照する newtype の間で、カインドが早すぎる時点で `KStar` に決まるからである(§11.31)。
-   newtype のパラメータのカインドが、エイリアスを経由して決まる形がある。
-   `newtype A[X] = MkA(Cb[X])` と `type Cb[E] = Callback[E]` の `X` がその例である。
-   既定化を試行より後に行うのは、この形で、
-   試行が `X` のカインドを決める前に `X` を既定化しないためである。
-   既定化は表に新しい項目を登録せず、表のセルを書き換えるだけである。
-
-   既定化はパス 2 より前に終わるので、値の本体と使用点は、カインドを決める手がかりにならない。
-   型宣言のグループ(LangSpec §6.4)を読み終えた時点のカインドがそのまま残り、
-   `let f[E](x: Ph[E], c: Callback[E])` のような使用点が、
-   `Ph` のパラメータを後から行に変えることはない。
+   型構成子とエイリアスのカインドはパス 1a で決まるので、値の本体と使用点は、カインドを決める手がかりにならない。
+   `newtype Ph[E] = MkPh(Int32)` に対する `let f[E](x: Ph[E], c: Callback[E])` のような使用点が、
+   `Ph` のパラメータを行に変えることはない。
    この形でエラーになるのは `let` 自身の `E` である。
    `Ph[E]` が先に `E` を `Type` に決めるからである。
 
@@ -6270,7 +6094,7 @@ let with_decl_module node f = Decls.with_decl_scope (Tree.oid_of node) f
 let no_param_constraints what (tparams : type_param list) =
   List.iter
     (fun (tp : type_param) ->
-      if tp.tp_classes <> [] then
+      if constraint_classes tp <> [] then
         type_error (what ^ " の型パラメータ " ^ tp.tp_name ^ " には型クラスの制約を書けません"))
     tparams
 
@@ -6293,18 +6117,21 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       match d with
       | T.DType t ->
           no_param_constraints ("型エイリアス " ^ Type.display t.T.ta_name) t.T.ta_params;
+          (* 結果のカインドの注釈に書けるのは、Type、EffectRow、Row の 3 語である。
+             省略は Type と同じである。リージョンのエイリアスは書けない *)
+          (match t.T.ta_kind with
+          | None | Some ("Type" | "EffectRow" | "Row") -> ()
+          | Some w ->
+              type_error
+                ("型エイリアス " ^ Type.display t.T.ta_name ^ " の結果のカインドの注釈に " ^ w
+               ^ " は書けません(書けるのは Type、EffectRow、Row です)"));
           register_companion t.T.ta_name;
           Decls.add_alias
             {
               Decls.al_name = intern t.T.ta_name;
               al_params = t.T.ta_params;
-              (* パラメータごとのカインドのセルを作る。
-                 F[_] と書いてあれば、この時点でカインドが決まる。
-                 それ以外は、1a′ と 1b の後処理が、本体を試しに精緻化して推論する *)
-              al_kinds =
-                List.map
-                  (fun (tp : type_param) -> if tp.tp_arity > 0 then k_arrow tp.tp_arity else new_kind_var ())
-                  t.T.ta_params;
+              (* パラメータごとのカインドは、書いた形だけで、この時点で決まる *)
+              al_kinds = List.map written_kind t.T.ta_params;
               al_kind = t.T.ta_kind;
               al_body = t.T.ta_body;
               al_module = !Decls.current_module;
@@ -6320,56 +6147,16 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           register_companion n.T.nt_name;
           if Decls.prelude_owned "data" (intern n.T.nt_name) && not !Decls.in_prelude then
             type_error ("標準環境の newtype " ^ Type.display n.T.nt_name ^ " は再宣言できません");
-          (* 型構成子のカインドには、パラメータごとにカインドのセルを入れる。
-             F[_] と書いたパラメータ以外のセルは、新しいカインド変数である。
-             1b の register_newtype がこのセルを取り出して dd_params の vkind に使うので、
-             本体で決まったカインドが、そのまま型構成子のカインドになる *)
+          (* 型構成子のカインドは、パラメータに書いた形だけで、この時点で決まる。
+             1b の register_newtype は、ここからパラメータごとのカインドを取り出して dd_params の vkind に使う *)
           Hashtbl.replace Decls.con_kinds (intern n.T.nt_name)
-            (List.fold_right
-               (fun (tp : type_param) acc -> KArrow ((if tp.tp_arity > 0 then k_arrow tp.tp_arity else new_kind_var ()), acc))
-               n.T.nt_params KStar)
+            (List.fold_right (fun (tp : type_param) acc -> KArrow (written_kind tp, acc)) n.T.nt_params KStar)
       | T.DEffect e ->
           (* エフェクトの名前はここで表に登録し、操作は 1b で登録する。
              1b で読む型の本体に、後ろで宣言されたエフェクトのラベルを書けるようにするためである *)
           Decls.declare_effect (intern e.T.ef_name)
       | _ -> ())
     decls;
-  (* パス 1a の後処理: newtype とエイリアスの本体を試しに精緻化する。
-     宣言順に依存せずにパラメータのカインドを決めるために、登録の前に本体を読み、結果を捨てる。
-     ある回で決まったカインドによって、前の回でエラーになった本体を読めるようになることがある。
-     そこで、カインドの決まったパラメータの個数が増えなくなるまで繰り返す。
-     この個数はパラメータの総数を超えないので、繰り返しは終わる *)
-  let speculate_all () =
-    List.iter
-      (fun ((_, d) as node : T.decl) ->
-        at_node node @@ fun () ->
-        with_decl_module node @@ fun () ->
-        match d with T.DNewtype n -> speculate_newtype env n | T.DType t -> speculate_alias env t | _ -> ())
-      decls
-  in
-  let settled () =
-    let known k = match kind_repr k with KVar _ -> 0 | _ -> 1 in
-    let rec count k = match kind_repr k with KArrow (a, r) -> known a + count r | _ -> 0 in
-    List.fold_left
-      (fun acc ((_, d) as node : T.decl) ->
-        match d with
-        | T.DNewtype n ->
-            with_decl_module node @@ fun () ->
-            acc + count (Decls.con_kind (intern n.T.nt_name) (List.length n.T.nt_params))
-        | T.DType t -> (
-            with_decl_module node @@ fun () ->
-            match Hashtbl.find_opt Decls.aliases (intern t.T.ta_name) with
-            | Some info -> List.fold_left (fun acc k -> acc + known k) acc info.Decls.al_kinds
-            | None -> acc)
-        | _ -> acc)
-      0 decls
-  in
-  let rec speculate_until_stable prev =
-    speculate_all ();
-    let now = settled () in
-    if now > prev then speculate_until_stable now
-  in
-  speculate_until_stable (settled ());
   (* パス 1b: newtype のコンストラクタ、effect の操作、type class を登録する。
      相互再帰と前方参照を許す。
      クラスのメソッドの型パラメータの検査は class_checks に保持し、後処理で行う *)
@@ -6418,80 +6205,6 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       | T.DClass c ->
           List.iter (fun (v : T.class_val) -> List.iter (fun tp -> ignore (class_names_of tp)) v.T.cv_tparams) c.T.cls_vals;
           Option.iter (fun k -> k ()) (List.assq_opt c !class_checks)
-      | T.DType t -> (
-          (* エイリアスの本体から、パラメータのカインドを推論する。
-             ここで本体をもう一度試しに精緻化し、パラメータのカインドだけを決めて結果は捨てる。
-             パス 2 の検査(未知の型、再帰、部分適用)より前に行わないと、
-             エイリアスを先に使う宣言があったときに、カインドが宣言順で変わる。
-             診断は出さない。
-             正式な検査は、パス 2 が同じ本体で行う。
-             捕捉する例外は speculate_alias の with 節に並べた 4 つだけで、Panic は捕捉しない。
-             本体が途中でエラーになる宣言では、エラーの位置より後の使い方が推論に使われず、
-             カインドは Type に既定化される。
-             ただし、そのプログラムはパス 2 の同じ箇所でエラーになる *)
-          speculate_alias env t)
-      | _ -> ())
-    decls;
-  (* 1b の後処理の 2 つ目のループ: カインドを既定化する。
-     1b がすべて終わってから既定化する。
-     宣言ごとに既定化すると、相互参照する newtype の間で、
-     カインド変数が早すぎる時点で KStar に決まる。
-     same_kind が、未解決のカインド変数どうしを片方へのリンクにするからである。
-     エイリアスを試しに精緻化する 1 つ目のループより後に行うのは、
-     newtype のパラメータのカインドがエイリアスを経由して決まる形
-     (newtype A[X] = MkA(Cb[X]) と type Cb[E] = Callback[E])で、
-     試行が X のカインドを決める前に X を既定化しないためである。
-     型構成子のカインドと dd_params の両方を既定化するのは念のためである。
-     両者はセルを共有しているので、通常はどちらか一方で足りる *)
-  List.iter
-    (fun ((_, d) as node : T.decl) ->
-      at_node node @@ fun () ->
-      with_decl_module node @@ fun () ->
-      match d with
-      | T.DNewtype n -> (
-          default_kind (Decls.con_kind (intern n.T.nt_name) (List.length n.T.nt_params));
-          match Hashtbl.find_opt Decls.datas (intern n.T.nt_name) with
-          | Some dd ->
-              List.iter (fun (i : var_info) -> default_kind i.vkind) dd.Decls.dd_params;
-              (* 行を返すカインドを検査する。
-                 型変数への適用 F[E] を行カインドのパラメータに渡すと、
-                 elab_con_args は結果のカインドを構造の一致で調べてエラーにする(§11.5)。
-                 ただし、渡す先の newtype が後ろで宣言されていると、1b で本体を読む時点では、
-                 渡す先のパラメータのカインドが決まっていない。
-                 そのとき same_kind は、F の結果のカインドを渡す先のパラメータのセルにリンクし、
-                 渡す先の本体がそのセルを Row に決める。
-                 宣言順によらずエラーにするために、すべてのカインドが決まったこの時点で、
-                 パラメータのカインドが矢印で、その結果のカインドが Row になっていないかを調べる *)
-              let rec codomain k = match kind_repr k with KArrow (_, r) -> codomain r | k -> k in
-              List.iter2
-                (fun (tp : type_param) (i : var_info) ->
-                  match kind_repr i.vkind with
-                  | KArrow _ when codomain i.vkind = KRow ->
-                      type_error
-                        ("newtype " ^ n.T.nt_name ^ " の型パラメータ " ^ tp.tp_name
-                       ^ " への適用が行として使われています(行を返す型構成子はありません)")
-                  | _ -> ())
-                n.T.nt_params dd.Decls.dd_params
-          | None -> ())
-      | T.DType t -> (
-          match Hashtbl.find_opt Decls.aliases (intern t.T.ta_name) with
-          | Some info ->
-              List.iter default_kind info.Decls.al_kinds;
-              (* 行を返すカインドの検査は、エイリアスのパラメータにも行う。
-                 1b より前にエイリアスを試しに精緻化するとき、
-                 後ろで宣言される newtype に F[E] を渡す本体を読むと、newtype の場合と同じく、
-                 F の結果のカインドが渡す先のパラメータのセルにリンクされる *)
-              let rec codomain k = match kind_repr k with KArrow (_, r) -> codomain r | k -> k in
-              List.iter2
-                (fun (tp : type_param) k ->
-                  match kind_repr k with
-                  | KArrow _ when codomain k = KRow ->
-                      type_error
-                        ("型エイリアス " ^ t.T.ta_name ^ " の型パラメータ " ^ tp.tp_name
-                       ^ " への適用が行として使われています(行を返す型構成子はありません)")
-                  | _ -> ())
-                info.Decls.al_params info.Decls.al_kinds
-          | None -> ())
       | _ -> ())
     decls;
   (* パス 1c: インスタンスの対象の型と、前方参照できる let のシグネチャを登録する。
@@ -6564,13 +6277,11 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
    - `DType`：パス 1a で表に登録してあるので、ここでは検査のためだけに本体を精緻化し、結果を捨てる。
      未知の型、再帰、部分適用をこの時点で報告するので、
      使われないエイリアスの誤りも、報告されずに残ることはない。
-     `EffectRow` の注釈がないエイリアスでは、本体のカインドが行でないこともここで検査する
+     注釈のないエイリアスと `Type` のエイリアスでは、本体のカインドが `Type` であることもここで検査する
      (`check_alias_body_kind`。`test/kinds.t` の aliasrow)。
-     展開した本体が型パラメータそのものであるエイリアス(`type Id[A] = A`、
-     `type Id2[A] = Id[A]`)では、この検査を行わない。
-     その本体のカインドはパラメータのカインドで、型宣言のグループの中の使い方で決まる。
-     たとえば、型パラメータ `X` を `Callback[Id[X]]` の形で行のパラメータへ渡すと、
-     `Id` の本体のカインドは行に決まる(`test/kinds.t` の hktrowok)。
+     展開した本体が型パラメータそのものであるエイリアス(`type Id[A] = A`)も、同じ検査を通る。
+     `A` のカインドは、パラメータに書いた形から `Type` に決まっている。
+     `Row` のエイリアスでは、本体のカインドが行であることを検査する。
    - `DLet` / `DLetRec`：本体を推論し、既定化してから型を表示する。
    - `DExp`：式を推論し、網羅性の警告を出してから型を表示する。
    - `DExtern`：シグネチャだけを登録する。
@@ -6606,18 +6317,18 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           let env_ty = { env with types = List.fold_left (fun m (n, ty, _) -> SMap.add n ty m) env.types rigids } in
           (match info.Decls.al_kind with
           | Some "EffectRow" -> ignore (elab_eff env_ty lvl info.Decls.al_body)
+          | Some "Row" -> (
+              (* 結果の注釈が Row のエイリアスは、行のエイリアスである。
+                 本体は型として読み、カインドを構造の一致で調べる。
+                 型の式として書ける行は、行を取るパラメータと、行のエイリアスの適用だけである *)
+              let ty = elab_type env_ty lvl info.Decls.al_body in
+              at_node info.Decls.al_body @@ fun () ->
+              match kind_repr (Unify.kind_of ty) with
+              | KRow -> ()
+              | _ -> kind_error ("Row エイリアス " ^ Type.display t.T.ta_name ^ " の本体") ~expected:"Row" ty)
           | _ ->
               let ty = elab_type env_ty lvl info.Decls.al_body in
-              (* 展開した本体が型パラメータそのもの(type Id[A] = A、type Id2[A] = Id[A])なら、
-                 本体のカインドはパラメータのカインドで、型宣言のグループの中の使い方で決まる。
-                 この場合は検査しない *)
-              let bare_param =
-                match Type.repr ty with
-                | TVar r' -> List.exists (fun (_, _, r) -> r == r') rigids
-                | _ -> false
-              in
-              if not bare_param then
-                at_node info.Decls.al_body @@ fun () -> check_alias_body_kind (Type.display t.T.ta_name) ty);
+              at_node info.Decls.al_body @@ fun () -> check_alias_body_kind (Type.display t.T.ta_name) ty);
           release_rigids rigids;
           env
       | T.DLet b ->
@@ -6743,7 +6454,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
                    match repr t with
                    | TVar r ->
                        List.exists2
-                         (fun (tp : type_param) (_, _, r') -> r' == r && tp.tp_classes = [])
+                         (fun (tp : type_param) (_, _, r') -> r' == r && constraint_classes tp = [])
                          ex.T.ex_tparams rigids
                    | _ -> false
                  in

@@ -321,10 +321,9 @@ let show_prim_known_signature (args, ret) =
 
    この表は、パラメータのカインドも保持する。
    newtype の型構成子には、第11章のパス 1a が、
-   パラメータごとにカインド変数を置いたカインドを登録する。
+   パラメータに書いた形から決めたカインドを登録する(§11.31)。
    パス 1b の `register_newtype` は、そのカインドの矢印を取り除き、
-   引数の側のセルを `dd_params` の `vkind` に入れる。
-   セルを共有しているので、本体での使われ方で決まったカインドは、この表のカインドにも現れる。 *)
+   引数の側のカインドを `dd_params` の `vkind` に入れる。 *)
 
 let con_kinds : (oid, Type.kind) Hashtbl.t = Hashtbl.create 64
 
@@ -677,16 +676,15 @@ let check_ctor_qualifier comps owner =
    エイリアスを使うたびに、第11章がその場で本体を精緻化して展開する(§11.5)。
    型の式を置く理由は 2 つある。
    1 つは、展開のたびに新しい型変数を作れることである。
-   もう 1 つは、`al_kind`(`: Type` か `: EffectRow` か)によって、
+   もう 1 つは、`al_kind`(`: Type`、`: EffectRow`、`: Row` のどれか)によって、
    同じ型の式を型としてもエフェクト行としても展開できることである。
 
    透過的でも、パラメータのカインドだけは表に残す(`al_kinds`)。
    引数を読むのはエイリアスを使う箇所で、そこでは行として読むか型として読むかを、
    パラメータのカインドで決めるしかない。
    本体を見てから引数を読み直すことはできないからである。
-   カインドは、第11章が、パス 1a に続けて行う処理(1a′)と 1b の後処理で、
-   本体を試しに精緻化して推論する(§11.39)。
-   推論で決まらなかったパラメータのカインドは、1b の後処理が `Type` に決める。
+   カインドは、第11章のパス 1a が、パラメータに書いた形だけで決める(§11.39)。
+   何も書かなければ `Type` である。
    エイリアスの `al_kinds` は、newtype の `dd_params` が持つ `vkind` に相当する。
 
    エイリアスには 2 つの制限がある。
@@ -697,8 +695,8 @@ let check_ctor_qualifier comps owner =
 type alias_info = {
   al_name : oid;
   al_params : type_param list;
-  al_kinds : Type.kind list; (* パラメータのカインド。パス 1a で作り、1a′ と 1b の後処理で本体から推論する *)
-  al_kind : string option; (* : Type / : EffectRow *)
+  al_kinds : Type.kind list; (* パラメータのカインド。パス 1a が、書いた形から決める *)
+  al_kind : string option; (* : Type / : EffectRow / : Row *)
   al_body : T.type_exp;
   (* 本体は宣言のスコープで展開する。module 内のエイリアスが module の内部の型を
      指していても、module の外で展開したときに解決できるように、展開の間はこの module を

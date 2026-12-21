@@ -99,7 +99,7 @@ let type_error msg = raise (Type_error msg)
    位置なしの Type_error に最も内側のノードの span を付けて投げ直す。
    Type_error を捕捉する節は次の 3 種類で、Type_error_at の扱いが異なる。
    (a) 精緻化を try で囲み、例外を黙って捨てる節
-   (signature_of_binding と、newtype と型エイリアスの試行)。
+   (signature_of_binding)。
    Type_error_at も必ず捕捉する。
    (b) 最上位の例外ハンドラ(Elab.type_check、Driver.type_check_files_units の平坦化、Driver.main)。
    Type_error_at も必ず捕捉する。
