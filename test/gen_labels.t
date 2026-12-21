@@ -119,3 +119,93 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   種 2: 53 行
   種 3: 58 行
   種 4: 56 行
+
+型宣言のパラメータのカインドは、書いた形で決まる(§3.2)。型宣言を使う型の中のラベルの順序は、受理にも結果にも影響しない。
+
+perms.py は、カインドが EffectRow のパラメータを持つ型宣言 Tag を、4 つのラベルのレコード型かヴァリアント型の中で 2 回使い、
+ラベルの 24 通りの順序のプログラムを書く。Tag の型引数は、片方が {}、もう片方がエフェクト行である。
+
+  $ cat > perms.py <<'PY'
+  > # 型宣言 Tag を使う型を、4 つのラベルのレコード型かヴァリアント型に並べ、ラベルの 24 通りの順序のプログラムを作る。
+  > #   perms.py HOST FORM DECL [bare]   p0.kel から p23.kel を書く
+  > # HOST は型を書く場所で、class(型クラスのメソッドの型)か effect(エフェクトの操作の型)である。
+  > # FORM は record か variant である。DECL は Tag の宣言の形で、phantom はパラメータを使わない newtype、
+  > # alias はパラメータを使わない型エイリアス、fixed は phantom に、パラメータをエフェクト行の位置に使う newtype を足す。
+  > # Tag の型引数は、1 つのラベルでは {}、もう 1 つのラベルではメソッドの型パラメータか EffectRow のエイリアスである。
+  > # bare を付けると、型宣言のパラメータからカインドの注釈を外す。
+  > import itertools, sys
+  > host, form, decl = sys.argv[1:4]
+  > p = 'E' if sys.argv[4:] == ['bare'] else 'E: EffectRow'
+  > arg = 'E' if host == 'class' else 'Out'
+  > tag = f'type Tag[{p}] = Int32\n' if decl == 'alias' else f'newtype Tag[{p}] = Tag\n'
+  > if decl == 'fixed': tag += f'newtype Force[{p}] = Force(Tag[E], () => Unit @ E)\n'
+  > ty = ['Tag[{}]', f'Tag[{arg}]', 'String', 'Boolean']
+  > for i, order in enumerate(itertools.permutations(range(4))):
+  >     if form == 'record': r = '{' + ', '.join(f'{"abcd"[k]}: {ty[k]}' for k in order) + '}'
+  >     else: r = ' | '.join(f'#{"ABCD"[k]}({ty[k]})' for k in order)
+  >     if host == 'class': body = f'type class Reader[A] {{ val readTag[E]: (() => A @ E, {r}) => A }}\n'
+  >     else: body = f'type Out: EffectRow = {{Console}}\neffect Test = {{ op: ({r}) => Unit }}\n'
+  >     open(f'p{i}.kel', 'w').write(tag + body + 'echoln("ok")\n')
+  > PY
+
+perms は、HOST、FORM、DECL の 12 通りの群ごとに、24 本のうち受理された数と拒否された数を書く。
+受理された出力が群の中で違えば、cmp が知らせる。拒否されたプログラムの診断は、位置を除いて errs に集める:
+
+  $ perms() {
+  >   rm -f errs
+  >   for k in class effect; do for f in record variant; do for d in phantom alias fixed; do
+  >     python3 perms.py $k $f $d $1
+  >     yes=0 no=0
+  >     for p in p*.kel; do
+  >       if diktor $p > out 2> err; then
+  >         yes=$((yes + 1))
+  >         [ $yes = 1 ] && cp out first
+  >         cmp first out
+  >       else
+  >         grep -q 型エラー err || cat err
+  >         sed -n '1s/^[^ ]* [^ ]* //p' err >> errs
+  >         no=$((no + 1))
+  >       fi
+  >     done
+  >     echo "$k $f $d: 受理 $yes、拒否 $no"
+  >   done; done; done
+  > }
+
+Tag のパラメータに EffectRow の注釈があれば、どの群も、24 本すべてが受理され、同じ出力になる:
+
+  $ perms
+  class record phantom: 受理 24、拒否 0
+  class record alias: 受理 24、拒否 0
+  class record fixed: 受理 24、拒否 0
+  class variant phantom: 受理 24、拒否 0
+  class variant alias: 受理 24、拒否 0
+  class variant fixed: 受理 24、拒否 0
+  effect record phantom: 受理 24、拒否 0
+  effect record alias: 受理 24、拒否 0
+  effect record fixed: 受理 24、拒否 0
+  effect variant phantom: 受理 24、拒否 0
+  effect variant alias: 受理 24、拒否 0
+  effect variant fixed: 受理 24、拒否 0
+
+注釈を外すと、Tag のパラメータのカインドは Type に決まり、型引数に行を書いたところが型エラーになる。
+fixed では、パラメータをエフェクト行の位置に使う宣言が先に型エラーになる。どの群も、ラベルの順序によらず、24 本すべてが拒否される:
+
+  $ perms bare
+  class record phantom: 受理 0、拒否 24
+  class record alias: 受理 0、拒否 24
+  class record fixed: 受理 0、拒否 24
+  class variant phantom: 受理 0、拒否 24
+  class variant alias: 受理 0、拒否 24
+  class variant fixed: 受理 0、拒否 24
+  effect record phantom: 受理 0、拒否 24
+  effect record alias: 受理 0、拒否 24
+  effect record fixed: 受理 0、拒否 24
+  effect variant phantom: 受理 0、拒否 24
+  effect variant alias: 受理 0、拒否 24
+  effect variant fixed: 受理 0、拒否 24
+  $ LC_ALL=C sort errs | uniq -c | sed 's/^ *//'
+  48 型エラー: 型エイリアス Tag の型引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
+  48 型エラー: 型エイリアス Tag の型引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+  96 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
+  48 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
+  48 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
