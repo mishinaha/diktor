@@ -89,7 +89,7 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >     es = r.shuffle('ABC')[:2 + r.below(2)]
   >     body = ' * 10 + '.join(f'perform {e}.{e.lower()}()' for e in es)
   >     hs = ''.join(f' handle {{ case {e}.{e.lower()}() => resume({k + 1}) }}' for k, e in enumerate(es))
-  >     return lambda p: (f'newtype Cb{i}[E] = Cb{i}(() => Int32 @ {{{", ".join(p(es))} extends E}})\n'
+  >     return lambda p: (f'newtype Cb{i}[E: EffectRow] = Cb{i}(() => Int32 @ {{{", ".join(p(es))} extends E}})\n'
   >                       f'let f{i}(): Int32 @ {{{", ".join(p(es))}}} = {body}\n'
   >                       f'let g{i}[E](h: () => Int32 @ {{{", ".join(p(es))} extends E}}): Int32 @ E = {"(" * (len(es) - 1)}h(){hs.replace(" }} handle", " }}) handle").replace("} handle", "}) handle")}\n'
   >                       f'let k{i} = Cb{i}(f{i}) match {{ case Cb{i}(h) => g{i}(h) }}\n'

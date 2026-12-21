@@ -167,7 +167,7 @@ module の中で宣言した EffectRow エイリアスは、同じ module の中
 実行もできる:
 
   $ cat > visrow1.kel <<'KEL'
-  > newtype Cb[E] = Cb(() => Unit @ E)
+  > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
   > module M {
   >   pub type W: EffectRow = {Print}
   >   type V: EffectRow = W
@@ -227,23 +227,23 @@ visrow5b は pub でないエイリアスで、案内は付かない。visrow4c 
 行を取る型引数の位置に書いた形で、どちらも visrow4b と同じ案内が付く。visrow4e は案内のとおり
 M.W[Console] と修飾した形で、型検査に通る:
 
-  $ printf 'module M { pub type W[E]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ W[Console] = x\n' > visrow4b.kel
+  $ printf 'module M { pub type W[E: EffectRow]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ W[Console] = x\n' > visrow4b.kel
   $ diktor --type-check visrow4b.kel
   ! visrow4b.kel:2:26: 型エラー: 未知のエフェクト: W(M.W と修飾してください)
   [1]
-  $ printf 'module M { type W[E]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ W[Console] = x\n' > visrow5b.kel
+  $ printf 'module M { type W[E: EffectRow]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ W[Console] = x\n' > visrow5b.kel
   $ diktor --type-check visrow5b.kel
   ! visrow5b.kel:2:26: 型エラー: 未知のエフェクト: W
   [1]
-  $ printf 'module M { pub type W[E]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ {Console extends W[Print]} = x\n' > visrow4c.kel
+  $ printf 'module M { pub type W[E: EffectRow]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ {Console extends W[Print]} = x\n' > visrow4c.kel
   $ diktor --type-check visrow4c.kel
   ! visrow4c.kel:2:43: 型エラー: 未知のエフェクト: W(M.W と修飾してください)
   [1]
-  $ printf 'module M { pub type W[E]: EffectRow = {Print extends E} }\nnewtype Cb[E] = Cb(() => Unit @ E)\nlet h(c: Cb[W[Console]]): Int32 = 0\n' > visrow4d.kel
+  $ printf 'module M { pub type W[E: EffectRow]: EffectRow = {Print extends E} }\nnewtype Cb[E: EffectRow] = Cb(() => Unit @ E)\nlet h(c: Cb[W[Console]]): Int32 = 0\n' > visrow4d.kel
   $ diktor --type-check visrow4d.kel
   ! visrow4d.kel:3:13: 型エラー: 未知のエフェクト: W(M.W と修飾してください)
   [1]
-  $ printf 'module M { pub type W[E]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ M.W[Console] = x\n' > visrow4e.kel
+  $ printf 'module M { pub type W[E: EffectRow]: EffectRow = {Print extends E} }\nlet g(x: Int32): Int32 @ M.W[Console] = x\n' > visrow4e.kel
   $ diktor --type-check visrow4e.kel
   g : (Int32) => Int32 @ {Print, Console}
 
@@ -275,7 +275,7 @@ module に宣言すると、module の中では、引数のない形も引数付
   > type Out: EffectRow = {Console}
   > module M {
   >   pub type Console: EffectRow = {Print}
-  >   pub type Heap[E]: EffectRow = {Print extends E}
+  >   pub type Heap[E: EffectRow]: EffectRow = {Print extends E}
   >   let f(x: Int32): Int32 @ Console = x
   >   let g(x: Int32): Int32 @ {Console} = x
   >   let h[E](x: Int32): Int32 @ Heap[E] = x
@@ -349,7 +349,7 @@ module の中でエフェクト名を EffectRow エイリアスで隠すと、�
 
   $ cat > visrow11.kel <<'KEL'
   > type W: EffectRow = {Console}
-  > type V[E]: EffectRow = {Print extends E}
+  > type V[E: EffectRow]: EffectRow = {Print extends E}
   > module M {
   >   pub newtype W = MkW(Int32)
   >   type V[A] = A
@@ -366,7 +366,7 @@ module の中でエフェクト名を EffectRow エイリアスで隠すと、�
   M.k : (Int32) => Int32 @ {Print, Console extends R1}
   $ cat > visrow11b.kel <<'KEL'
   > type W: EffectRow = {Console}
-  > type V[E]: EffectRow = {Print extends E}
+  > type V[E: EffectRow]: EffectRow = {Print extends E}
   > module N {
   >   pub newtype V[A] = MkV(A)
   >   type W = Int32
@@ -498,7 +498,7 @@ EffectRow エイリアスがコンパニオンになる形で、どれも同じ�
 引数付きの要素でも、型パラメータは同名のエイリアスを隠す。visrow30 の {E[R]} は
 エイリアス E[R] として解決されず、E という effect も宣言されていないので、未知のエフェクトになる:
 
-  $ printf 'type E[R]: EffectRow = {Print extends R}\nlet f[E, R](x: Int32): Int32 @ {E[R]} = x\n' > visrow30.kel
+  $ printf 'type E[R: EffectRow]: EffectRow = {Print extends R}\nlet f[E, R](x: Int32): Int32 @ {E[R]} = x\n' > visrow30.kel
   $ diktor --type-check visrow30.kel
   ! visrow30.kel:2:32: 型エラー: 未知のエフェクト: E
   [1]

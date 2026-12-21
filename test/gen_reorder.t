@@ -9,10 +9,11 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
 
   $ cat > reorder.py <<'PY'
   > # 隣り合う 2 つの文か、再帰群の束縛を並べ替えたプログラムの組を作る。
-  > #   reorder.py KIND SEED N [drop]
+  > #   reorder.py KIND SEED N [drop | kind]
   > # KIND は adj(隣り合う文)か rec(再帰群)である。N 組を、gI_0.kel、gI_1.kel、… に書く。
   > # 同じ I のファイルは、並べ替えだけが違う。どのファイルも 1 つの組だけを持つ。片方だけが拒否される組もあるからである。
   > # drop を付けると、§18.2 の条件か除外を外した組だけを作る。条件が要ることを確かめるときに使う。
+  > # kind を付けると、型パラメータを値の型と行かリージョンの両方に使う組だけを作る。どの順序でも拒否される。
   > # 同じ引数からは、いつも同じプログラムができる(乱数は自前の線形合同法)。
   > import itertools, re, sys
   > 
@@ -114,7 +115,8 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   >     return WEAK + 'module Q {\n  ' + indent(body, '  ') + '\n' + vals + '  pub let out(): String = ' + ' + "|" + '.join(f'u{i}' for i in range(len(uses))) + '\n}\necholn(Q.out())\n'
   > CTX = [top, block, param, module]
   > 
-  > # p と q の行を共有するかどうかが順序で変わり、Heap の引数かレコードの行を通して a の型が変わる組
+  > # p と q の行を共有するかどうかが順序で変わる組。tie の型パラメータは、値の型と Heap の引数の両方か、
+  > # データの行とエフェクト行の両方に使う。カインドが合わないので、どちらの順序でも tie の宣言が型エラーになる
   > HEAP = '''let tie[H](x: H, f: () => Unit @ Heap[H]): H = x
   > let mk0(): () => Unit @ {} = fn() => ()
   > let p = idf(fn() => ())
@@ -130,14 +132,15 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   > def adjacent(r, i, drop):
   >     ctx = CTX[i % 4]
   >     if drop:
-  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)と、エフェクト行に値の型が含まれる 2 つの形の除外を外す
+  >         # 順に、条件 1(参照)、2(同じ名前)、3(どちらもエフェクトを起こす)を外す
   >         first = 'let n0(): Int32 = 1\n'
   >         pairs = [(first + 'let n1(): Int32 = n0()\nlet n0(): Int32 = 2', first + 'let n0(): Int32 = 2\nlet n1(): Int32 = n0()', ['show(n1())']),
   >                  ('let n0 = 1\nlet n0 = 2', 'let n0 = 2\nlet n0 = 1', ['show(n0)']),
-  >                  ('echoln("a")\necholn("b")', 'echoln("b")\necholn("a")', []),
-  >                  (HEAP + SHARE + '\n' + CLOSE, HEAP + CLOSE + '\n' + SHARE, ['show({ let a = tie(1, q); let b = tie(1i64, q); sz(a) })']),
-  >                  (ROW + SHARE + '\n' + CLOSE, ROW + CLOSE + '\n' + SHARE, ['show({ let a = tie({x = 1}, q); let b = tie({x = 1i64}, q); sz(a.x) })'])]
-  >         a, b, uses = pairs[i % 5]
+  >                  ('echoln("a")\necholn("b")', 'echoln("b")\necholn("a")', [])]
+  >         if drop == 'kind':
+  >             pairs = [(HEAP + SHARE + '\n' + CLOSE, HEAP + CLOSE + '\n' + SHARE, ['show({ let a = tie(1, q); let b = tie(1i64, q); sz(a) })']),
+  >                      (ROW + SHARE + '\n' + CLOSE, ROW + CLOSE + '\n' + SHARE, ['show({ let a = tie({x = 1}, q); let b = tie({x = 1i64}, q); sz(a.x) })'])]
+  >         a, b, uses = pairs[i % len(pairs)]
   >         return [PRE + top(x, uses) for x in (a, b)]
   >     while True:
   >         # 2 つに 1 つは、評価する文どうしを許す。どちらも純粋なので、条件 3 を満たす
@@ -171,7 +174,7 @@ reorder.py は、決まった乱数の種から、並べ替えだけが違うプ
   > kind, seed, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
   > r = Rng(seed)
   > for i in range(n):
-  >     for j, text in enumerate({'adj': adjacent, 'rec': recursive}[kind](r, i, len(sys.argv) > 4)):
+  >     for j, text in enumerate({'adj': adjacent, 'rec': recursive}[kind](r, i, sys.argv[4] if len(sys.argv) > 4 else '')):
   >         open(f'g{i}_{j}.kel', 'w').write(text)
   > PY
 
@@ -211,3 +214,16 @@ run KIND SEED N は、組ごとに、受理された出力がすべて同じこ�
 
   $ run rec 1 10
   rec 1: すべて 7、一部 1、なし 2
+
+型パラメータを、値の型と Heap の引数の両方に使う関数と、データの行とエフェクト行の両方に使う関数は、
+カインドが合わないので型エラーになる(§3.2)。この 2 つの形の関数を通すと、行を共有するかどうかが順序で変わる
+束縛から、結果の型まで順序で変わりうるが、関数の宣言が拒否されるので、どちらの順序のプログラムも拒否される:
+
+  $ python3 reorder.py adj 1 2 kind
+  $ for f in g0_0 g0_1 g1_0 g1_1; do diktor $f.kel 2>&1 | grep 型エラー; done
+  ! g0_0.kel:14:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: ς1 :: Type
+  ! g0_1.kel:14:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: ς1 :: Type
+  ! g1_0.kel:14:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! g1_1.kel:14:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  $ run adj 1 2 kind
+  adj 1: すべて 0、一部 0、なし 2

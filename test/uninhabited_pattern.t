@@ -176,7 +176,7 @@ Alt のコンストラクタ Bad は値を持たないので、フィールド�
   > newtype Alt = Bad(Box[W]) | Good
   > let w1(p: {a: Alt, w: W}) = p match { case {a = Good} => 0 }
   > let w2(p: {w: W, a: Alt}) = p match { case {a = Good} => 0 }
-  > newtype V[R] = MkV(#A(Never) | R)
+  > newtype V[R: Row] = MkV(#A(Never) | R)
   > let v1(p: {v: V[{}], y: #L | #M}) = p match { case {y = #M} => 0 }
   > let ok(p: {v: Box[Box[Int32]], y: #L | #M}) = p match { case {y = #M} => 0 }
   > KEL
@@ -194,12 +194,12 @@ Alt のコンストラクタ Bad は値を持たないので、フィールド�
 End を持つ N は値を持ち、ほかは値を持つことがないが、再帰する型は値を持つとみなしてよい(LangSpec §11.2):
 
   $ cat > growrow.kel <<'KEL'
-  > newtype N1[E] = MkN1(N1[{Print extends E}], () => {} @ E) | End
+  > newtype N1[E: EffectRow] = MkN1(N1[{Print extends E}], () => {} @ E) | End
   > let f1(x: N1[{}]) = x match { case End => 1 }
-  > newtype N3[E] = MkN3(N3[{Print extends E}], () => {} @ E)
+  > newtype N3[E: EffectRow] = MkN3(N3[{Print extends E}], () => {} @ E)
   > let f3(MkN3(_, y): N3[{}]) = 1
-  > newtype N7[E] = MkN7(M7[{Print extends E}], () => {} @ E)
-  > newtype M7[E] = MkM7(N7[E], () => {} @ E)
+  > newtype N7[E: EffectRow] = MkN7(M7[{Print extends E}], () => {} @ E)
+  > newtype M7[E: EffectRow] = MkM7(N7[E], () => {} @ E)
   > let f7(MkN7(_, _): N7[{}]) = 1
   > KEL
   $ timeout 20 diktor --type-check growrow.kel
@@ -216,7 +216,7 @@ rowkeys.kel は 20 個のエフェクトの部分集合がすべて別の型に�
   $ python3 - > rowkeys.kel <<'PY'
   > n = 20
   > for i in range(n): print(f'effect E{i} = {{ o{i}: () => Int32 }}')
-  > print('newtype N[E] = MkN(' + ', '.join(f'N[{{E{i} extends E}}]' for i in range(n)) + ', () => {} @ E)')
+  > print('newtype N[E: EffectRow] = MkN(' + ', '.join(f'N[{{E{i} extends E}}]' for i in range(n)) + ', () => {} @ E)')
   > print('let f(MkN(' + ', '.join(['_'] * (n + 1)) + '): N[{}]) = 1')
   > PY
   $ timeout 20 diktor --type-check rowkeys.kel
@@ -272,7 +272,7 @@ C を 31,000 段つないだ形でも同じである:
   $ python3 - > rowmany.kel <<'PY'
   > n, m = 60, 40
   > for i in range(n): print(f'effect E{i} = {{ o{i}: () => Int32 }}')
-  > print('newtype N[E] = MkN(' + ', '.join(f'N[{{E{i} extends E}}]' for i in range(n)) + ', () => {} @ E)')
+  > print('newtype N[E: EffectRow] = MkN(' + ', '.join(f'N[{{E{i} extends E}}]' for i in range(n)) + ', () => {} @ E)')
   > for k in range(m): print(f'let f{k}(MkN(' + ', '.join(['_'] * (n + 1)) + '): N[{}]) = 1')
   > PY
   $ timeout 20 diktor --type-check rowmany.kel > rowmany.out; echo "exit: $?"; grep -c '⚠' rowmany.out

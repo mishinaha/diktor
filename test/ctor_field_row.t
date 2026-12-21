@@ -37,7 +37,7 @@
   ! ctornested.kel:3:9: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ L のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。§9)
   [1]
   $ cat > ctorrowarg.kel <<'KEL'
-  > newtype Cb[R] = Cb(() => Int32 @ R)
+  > newtype Cb[R: EffectRow] = Cb(() => Int32 @ R)
   > newtype W = W(Cb[{}])
   > let b(): Int32 @ Console = { echo("b"); 2 }
   > let w = W(Cb(b))
@@ -79,7 +79,7 @@ ctorrowvar の Two の 2 つのフィールドは、どちらも行が行変数 
 書いた位置がない。2 つのフィールドに mkp() と b を置くと、どちらの行も R に決まろうとして一致しないが、読み方は添えない:
 
   $ cat > ctorrowvar.kel <<'KEL'
-  > newtype Two[R] = Two(() => Int32 @ R, () => Int32 @ R)
+  > newtype Two[R: EffectRow] = Two(() => Int32 @ R, () => Int32 @ R)
   > let mkp(): () => Int32 = fn() => 1
   > let b(): Int32 @ Console = { echo("b"); 2 }
   > let t = Two(mkp(), b)

@@ -13,7 +13,7 @@ show_value で実行するプログラムは、どれも照合に失敗し、後
 freeze した配列を通して循環する値でも同じである:
 
   $ cat > cyc.kel <<'KEL'
-  > newtype Node[h] = End | Link(MutableArray[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, Node[h]])
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = MutableArray.new(1, End)
@@ -29,7 +29,7 @@ freeze した配列を通して循環する値でも同じである:
   exit: 3
   32782 Link(<mutable [Link(<mut .. nk(<mutable [Link(…(以下省略)
   $ cat > letpat.kel <<'KEL'
-  > newtype Node[h] = End | Link(MutableArray[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, Node[h]])
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = MutableArray.new(1, End)
@@ -46,7 +46,7 @@ freeze した配列を通して循環する値でも同じである:
   exit: 3
   32782 Link(<mutable [Link(<mut .. nk(<mutable [Link(…(以下省略)
   $ cat > freeze.kel <<'KEL'
-  > newtype Node[h] = End | Link(MutableArray[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, Node[h]])
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = MutableArray.new(1, End)
@@ -65,7 +65,7 @@ freeze した配列を通して循環する値でも同じである:
 cancel 節の中の照合の失敗は、抑制の記録になる。その中の値も打ち切る。続けて外側の後始末を実行し、最初のエラーで終わる:
 
   $ cat > supp.kel <<'KEL'
-  > newtype Node[h] = End | Link(MutableArray[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, Node[h]])
   > let go(): Int32 = run h {
   >   let a = MutableArray.new(1, End)
   >   let n = Link(a)
@@ -193,7 +193,7 @@ cancel 節の中の照合の失敗は、抑制の記録になる。その中の�
 ここでは終了コードと末尾の印だけを見る:
 
   $ cat > rec.kel <<'KEL'
-  > newtype Node[h] = End | Link({next: MutableArray[h, Node[h]], tag: #A(Node[h]) | #B})
+  > newtype Node[h: Region] = End | Link({next: MutableArray[h, Node[h]], tag: #A(Node[h]) | #B})
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = MutableArray.new(1, End)
@@ -234,7 +234,7 @@ cancel 節の中の照合の失敗は、抑制の記録になる。その中の�
   exit: 3
   10896 Cons(1, Cons(2, Cons(3,  .. )))))))))))))))))))))))))))))))))))
   $ cat > ref.kel <<'KEL'
-  > newtype Node[h] = End | Link(Ref[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(Ref[h, Node[h]])
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = Ref.new(End)
@@ -250,7 +250,7 @@ cancel 節の中の照合の失敗は、抑制の記録になる。その中の�
   exit: 3
   11 Link(<ref>) .. Link(<ref>)
   $ cat > clo.kel <<'KEL'
-  > newtype Node[h] = End | Link(MutableArray[h, () => Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, () => Node[h]])
   > let go(): Int32 = run h {
   >   finally_(fn() => echoln("cleanup"), fn() => {
   >     let a = MutableArray.new(1, fn() => End)
@@ -302,7 +302,7 @@ Show のインスタンスが返した文字列は、プログラムの作った
   > mk(3, L)
   > let x = mk(30, L)
   > 1 + 1
-  > newtype Node[h] = End | Link(MutableArray[h, Node[h]])
+  > newtype Node[h: Region] = End | Link(MutableArray[h, Node[h]])
   > let go(): Int32 = run h { let a = MutableArray.new(1, End); let n = Link(a); MutableArray.set(a, 0, n); n match { case End => 1 } }
   > go()
   > 2 + 2

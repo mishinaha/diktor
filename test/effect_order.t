@@ -23,7 +23,7 @@ newtype のフィールドが後ろの effect を参照でき、実行もでき�
 
   $ cat > effntforms.kel <<'EOF'
   > newtype N1 = N1(() => Unit @ Log)
-  > newtype N2[E] = N2(() => Unit @ {Log extends E})
+  > newtype N2[E: EffectRow] = N2(() => Unit @ {Log extends E})
   > newtype N3 = A3 | B3(() => Unit @ {Log})
   > effect Log = { log: (String) => Unit }
   > let f[E](x: N2[E]): N2[E] = x
@@ -63,7 +63,7 @@ effect の操作の型と、型クラスのメソッドの型も、後ろの eff
   > let v: () => Unit @ {Log} = fn() => perform log("v")
   > type class K[T] { val k: (T) => Unit @ {Log} }
   > type instance K[Int32] { let k(x) = perform log(show(x)) }
-  > newtype Row1[E] = Row1(() => Unit @ {Log extends E})
+  > newtype Row1[E: EffectRow] = Row1(() => Unit @ {Log extends E})
   > let w[E](r: Row1[E]): Unit @ {Log extends E} = r match { case Row1(g) => g() }
   > effect Log = { log: (String) => Unit }
   > let _ = { v(); k(3); w(Row1(fn() => perform log("w"))) } handle { case log(s) => { echoln(s); resume(()) } }

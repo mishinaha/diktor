@@ -169,8 +169,7 @@ MutableArray[h, A] は型注釈として書ける。sample.kel の §10 のシ�
 
 型の表示では、型パラメータの名前を付け直す。Ref と MutableArray の第 1 引数か、エフェクトの
 Heap の引数に現れる変数は h、h1 の順に名前を付け、それ以外の型変数とは別に数える(two)。束縛子に
-書いた名前 r、s は表示に残らない。同じ変数が値の型の位置にも現れるときも h と表示する
-(both)。一般化されない変数には下線が付く(w)。ユーザの newtype の型引数は
+書いた名前 r、s は表示に残らない。一般化されない変数には下線が付く(w)。ユーザの newtype の型引数は
 リージョンの位置として数えないので、Box[k] の k は、同じ表示の中に Ref[k, Int32] が
 現れる unbox では h になり、現れない size では A になる。regionshow2 は、run の本体で、Int32 と注釈した変数に
 Ref の値を束縛する。Ref の第 1 引数の位置にあるスコーレム定数(run のリージョン変数を固定した定数)は、h
@@ -178,16 +177,14 @@ Ref の値を束縛する。Ref の第 1 引数の位置にあるスコーレム
 
   $ cat > regionshow.kel <<'KEL'
   > let two[r, s, A](x: Ref[r, A], y: MutableArray[s, Int32]): A @ {Heap[r], Heap[s]} = Ref.get(x)
-  > let both[A](x: A, r: Ref[A, Int32]): Int32 = 0
   > let id[A](x: A): A = x
   > let w = id(Ref.new)
-  > newtype Box[k] = Box(Ref[k, Int32])
+  > newtype Box[k: Region] = Box(Ref[k, Int32])
   > let unbox[k](b: Box[k]): Ref[k, Int32] = b match { case Box(r) => r }
   > let size[k](b: Box[k]): Int32 = 0
   > KEL
   $ diktor --type-check regionshow.kel
   two : (Ref[h, A], MutableArray[h1, Int32]) => A @ {Heap[h], Heap[h1]}
-  both : (h, Ref[h, Int32]) => Int32
   id : (A) => A
   w : (_A) => Ref[_h, _A] @ {Heap[_h]}
   unbox : (Box[h]) => Ref[h, Int32]
@@ -195,6 +192,33 @@ Ref の値を束縛する。Ref の第 1 引数の位置にあるスコーレム
   $ printf 'let g(): Int32 = run h { let r = Ref.new(0); let x: Int32 = r; 0 }\n' > regionshow2.kel
   $ diktor --type-check regionshow2.kel
   ! regionshow2.kel:1:50: 型エラー: 注釈された型を満たしません(型が一致しません: Int32 と Ref[ς1, _A])
+  [1]
+
+two の行 {Heap[r], Heap[s]} は、同じラベル Heap を 2 個持つ。同じラベルどうしは左から順に対応するので、
+2 個の順序を入れ替えると別の型になる。cp は 2 個目の引数の参照に書き込むので、そのリージョン s の Heap を
+左に書く。use の内側の run は、cp の左の Heap[s] を自分のリージョンとして取り除き、右の Heap[r] は外側の run に残る。
+2 個の Heap の順序だけを入れ替えた cpswap は、本体の Ref.set が最も左の Heap[r] と対応するので、型エラーになる:
+
+  $ cat > regtwo.kel <<'KEL'
+  > let cp[r, s](x: Ref[r, Int32], y: Ref[s, Int32]): Unit @ {Heap[s], Heap[r]} = Ref.set(y, Ref.get(y) + 1)
+  > let use(): Int32 = run a {
+  >   let p = Ref.new(1)
+  >   let n = run b { let q = Ref.new(2); cp(p, q); Ref.get(q) }
+  >   Ref.get(p) + n
+  > }
+  > echoln(show(use()))
+  > KEL
+  $ diktor --type-check regtwo.kel
+  cp : (Ref[h, Int32], Ref[h1, Int32]) => {} @ {Heap[h1], Heap[h]}
+  use : () => Int32
+  _ : {}
+  $ diktor regtwo.kel
+  4
+  $ cat > regtwoswap.kel <<'KEL'
+  > let cpswap[r, s](x: Ref[r, Int32], y: Ref[s, Int32]): Unit @ {Heap[r], Heap[s]} = Ref.set(y, Ref.get(y) + 1)
+  > KEL
+  $ diktor --type-check regtwoswap.kel
+  ! regtwoswap.kel:1:91: 型エラー: ほかのリージョンの Ref を使おうとしています(スコープ付きの型が一致しません: ς1 と ς2)
   [1]
 
 構造的ヴァリアントのコンストラクタ #Heap のラベルは、エフェクトの Heap と同じ
@@ -348,57 +372,243 @@ regannot は、内側の run の本体で、内側の参照に外側のリージ
   [1]
 
 片方のリージョンがまだ決まっていない型変数のときは、言い換えずに元のメッセージで
-報告する。次の 2 つでは、その型変数に run のリージョン変数を束縛すると
+報告する。次の 2 つの mk は、返り値のリージョン B を引数の型から決めないので、s のリージョンは、
+run の外で作った、まだ決まっていない型変数になる。その型変数に run のリージョン変数を束縛すると
 スコープの外へ漏れる。regesc は Ref の第 1 引数で、regheapesc は Heap の引数で、
 脱出のメッセージになる:
 
   $ cat > regesc.kel <<'KEL'
-  > let mk[B](x: B): Ref[B, Int32] = ???
+  > let mk[B: Region, A](x: A): Ref[B, Int32] = ???
   > let f(): Unit = {
   >   let k = fn(z) => { let s = mk(z); run h { Ref.get(s); () } }
   >   ()
   > }
   > KEL
   $ diktor --type-check regesc.kel
-  mk : (h) => Ref[h, Int32]
+  mk : (A) => Ref[h, Int32]
   ! regesc.kel:3:53: 型エラー: スコープ付きの型 ς1 がスコープの外に漏れています
   [1]
   $ cat > regheapesc.kel <<'KEL'
-  > let mk[B](x: B): () => Int32 @ Heap[B] = ???
+  > let mk[B: Region, A](x: A): () => Int32 @ Heap[B] = ???
   > let f(): Unit = {
   >   let k = fn(z) => { let s = mk(z); run h { s(); () } }
   >   ()
   > }
   > KEL
   $ diktor --type-check regheapesc.kel
-  mk : (h) => () => Int32 @ {Heap[h]}
+  mk : (A) => () => Int32 @ {Heap[h]}
   ! regheapesc.kel:3:45: 型エラー: スコープ付きの型 ς1 がスコープの外に漏れています
   [1]
 
-片方のリージョンがまだ決まっていない型変数で、もう片方が型変数でない型のときも、
-束縛の検査が失敗すればそのメッセージで報告し、リージョンではないとは報告しない。
-regoccurs は、g の h を具体化した型変数に、その変数を含む Ref の型を束縛しようとして
-occurs check に失敗する。regescref は、Ref の第 1 引数の型変数に、run のスコーレム定数を含む
-Ref の型を束縛しようとして、脱出のエラーになる:
+リージョンの位置を直接に合わせるのでなく、run の外の値の型の変数に Ref の型を束縛するときも同じである。
+regescref は、まだ決まっていない値の型の変数(z の型)に、run のスコーレム定数を含む Ref の型を束縛しようとして、
+脱出のエラーになる:
 
-  $ cat > regoccurs.kel <<'KEL'
-  > let g[h](r: Ref[h, Int32], s: Ref[Ref[h, Int32], Int32]): Unit = ()
-  > let t(x) = g(x, x)
-  > KEL
-  $ diktor --type-check regoccurs.kel
-  g : (Ref[h, Int32], Ref[Ref[h, Int32], Int32]) => {}
-  ! regoccurs.kel:2:17: 型エラー: occurs check に失敗しました(無限型が発生します)
-  [1]
   $ cat > regescref.kel <<'KEL'
-  > let mk[B](x: B): Ref[B, Int32] = ???
   > let eq[A](x: A, y: A): Unit = ()
   > let f(): Unit = {
-  >   let k = fn(z) => { let s = mk(z); run h { let t = Ref.new(0); eq(s, mk(t)); () } }
+  >   let k = fn(z) => { run h { let t = Ref.new(0); eq(z, t); () } }
   >   ()
   > }
   > KEL
   $ diktor --type-check regescref.kel
-  mk : (h) => Ref[h, Int32]
   eq : (A, A) => {}
-  ! regescref.kel:4:71: 型エラー: スコープ付きの型 ς1 がスコープの外に漏れています
+  ! regescref.kel:3:56: 型エラー: スコープ付きの型 ς1 がスコープの外に漏れています
+  [1]
+
+リージョンのカインドは Region であり、値の型のカインド Type とも、行のカインドとも別である(LangSpec §3.2、§14.1)。
+Heap の引数と、Ref と MutableArray の第 1 引数には、値の型を書けない:
+
+  $ printf 'let a(): Unit @ Heap[Int32] = ()\n' > kheapint.kel
+  $ diktor --type-check kheapint.kel
+  ! kheapint.kel:1:22: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Int32 :: Type
+  [1]
+  $ printf 'let f(r: Ref[Int32, Int32]): Int32 = 0\n' > krefint.kel
+  $ diktor --type-check krefint.kel
+  ! krefint.kel:1:10: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが Int32 は Type です
+  [1]
+  $ printf 'let f(a: MutableArray[String, Int32]): Int32 = 0\n' > kmaint.kel
+  $ diktor --type-check kmaint.kel
+  ! kmaint.kel:1:10: 型エラー: 型構成子 MutableArray の第1引数のカインドが一致しません: Region を期待しましたが String は Type です
+  [1]
+
+リージョンを返す型構成子はない。Ref の型も、ユーザの newtype の適用も、リージョンの位置に書けない:
+
+  $ printf 'let g[h](r: Ref[h, Int32], s: Ref[Ref[h, Int32], Int32]): Unit = ()\n' > knest.kel
+  $ diktor --type-check knest.kel
+  ! knest.kel:1:31: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが Ref[ς1, Int32] は Type です
+  [1]
+  $ cat > ktag.kel <<'KEL'
+  > newtype Tag[A] = MkTag
+  > let tie[H](x: H, f: () => Unit @ Heap[Tag[H]]): H = x
+  > KEL
+  $ diktor --type-check ktag.kel
+  ! ktag.kel:2:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Tag[ς1] :: Type
+  [1]
+
+1 個の型パラメータを、値の型とリージョンの両方には使えない。関数の型パラメータに注釈がなくても(kshare、kshare2、
+klist)、Region と注釈しても(kvalue)、型エラーになる。リージョンの型パラメータは、エフェクト行そのものにもならない
+(keffrow)。run のリージョン変数も、値の型の位置に書けない(krunval):
+
+  $ printf 'let tie[H](x: H, f: () => Unit @ Heap[H]): H = x\n' > kshare.kel
+  $ diktor --type-check kshare.kel
+  ! kshare.kel:1:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: ς1 :: Type
+  [1]
+  $ printf 'let f[h](r: Ref[h, Int32], x: h): Unit = ()\n' > kshare2.kel
+  $ diktor --type-check kshare2.kel
+  ! kshare2.kel:1:31: 型エラー: 型注釈のカインドが Type ではありません: ς1 :: Region
+  [1]
+  $ printf 'let f[h](x: List[h], r: Ref[h, Int32]): Unit = ()\n' > klist.kel
+  $ diktor --type-check klist.kel
+  ! klist.kel:1:25: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
+  [1]
+  $ printf 'let f[h: Region](x: h): Unit = ()\n' > kvalue.kel
+  $ diktor --type-check kvalue.kel
+  ! kvalue.kel:1:21: 型エラー: 型注釈のカインドが Type ではありません: ς1 :: Region
+  [1]
+  $ printf 'let f[h](r: Ref[h, Int32], g: () => Unit @ h): Unit = ()\n' > keffrow.kel
+  $ diktor --type-check keffrow.kel
+  ! keffrow.kel:1:44: 型エラー: 型パラメータ h のカインドは Region なので、エフェクト行の位置には書けません
+  [1]
+  $ printf 'let f(): Int32 = run h { let x: h = ???; 0 }\n' > krunval.kel
+  $ diktor --type-check krunval.kel
+  ! krunval.kel:1:33: 型エラー: 型注釈のカインドが Type ではありません: ς1 :: Region
+  [1]
+
+newtype と型エイリアスのパラメータは、Region と注釈したときだけリージョンになる。注釈がなければカインドは Type で、
+リージョンの位置に書けない(kbox)。注釈したパラメータは、リージョンの位置にだけ書ける(kcellvalue)。関数の型パラメータは、
+注釈があってもなくても、使う位置からリージョンになる(kcell の read と bump)。Region のパラメータへの型引数には、
+値の型も {} も書けない(kcellint、kcellunit):
+
+  $ printf 'newtype Box[k] = Box(Ref[k, Int32])\n' > kbox.kel
+  $ diktor --type-check kbox.kel
+  ! kbox.kel:1:22: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが A は Type です
+  [1]
+  $ printf 'newtype Cell[k: Region] = Cell(Ref[k, Int32], k)\n' > kcellvalue.kel
+  $ diktor --type-check kcellvalue.kel
+  ! kcellvalue.kel:1:47: 型エラー: コンストラクタ Cell のフィールドの型のカインドが Type ではありません: A :: Region
+  [1]
+  $ cat > kcell.kel <<'KEL'
+  > newtype Cell[k: Region] = Cell(Ref[k, Int32])
+  > type Slot[k: Region, A] = Ref[k, A]
+  > type St[k: Region]: EffectRow = {Heap[k], Console}
+  > let read[k: Region](c: Cell[k]): Int32 @ Heap[k] = c match { case Cell(r) => Ref.get(r) }
+  > let bump[k](c: Cell[k]): Unit @ Heap[k] = c match { case Cell(r) => Ref.set(r, Ref.get(r) + 1) }
+  > let log[k](r: Slot[k, Int32]): Int32 @ St[k] = { echoln("log"); Ref.get(r) }
+  > let demo(): Int32 = run h { let c = Cell(Ref.new(41)); bump(c); read(c) + log(Ref.new(0)) }
+  > echoln(show(demo()))
+  > KEL
+  $ diktor --type-check kcell.kel
+  read : (Cell[h]) => Int32 @ {Heap[h]}
+  bump : (Cell[h]) => {} @ {Heap[h]}
+  log : (Ref[h, Int32]) => Int32 @ {Heap[h], Console}
+  demo : () => Int32 @ {Console extends R1}
+  _ : {}
+  $ diktor kcell.kel
+  log
+  42
+  $ cat > kcellint.kel <<'KEL'
+  > newtype Cell[k: Region] = Cell(Ref[k, Int32])
+  > let f(c: Cell[Int32]): Int32 = 0
+  > KEL
+  $ diktor --type-check kcellint.kel
+  ! kcellint.kel:2:10: 型エラー: 型構成子 Cell の第1引数のカインドが一致しません: Region を期待しましたが Int32 は Type です
+  [1]
+  $ cat > kcellunit.kel <<'KEL'
+  > newtype Cell[k: Region] = Cell(Ref[k, Int32])
+  > let f(c: Cell[{}]): Int32 = 0
+  > KEL
+  $ diktor --type-check kcellunit.kel
+  ! kcellunit.kel:2:10: 型エラー: 型構成子 Cell の第1引数のカインドが一致しません: Region を期待しましたが {} は Type です
+  [1]
+
+リージョンに名前を付ける型エイリアスは書けない。エイリアスの結果の注釈にも Region は書けない。値の型のエイリアス Id を
+リージョンに使うこともできない。Ref の第 1 引数(kalias3)、Heap の引数(kaliasheap)、MutableArray の第 1 引数(kaliasarr)、
+Region のパラメータへの型引数(kaliascell)のどれでも拒否する(§3.3)。Heap の引数では、Id の型引数にリージョンを
+書いた位置を報告する:
+
+  $ printf 'type IdH[h: Region] = h\n' > kalias.kel
+  $ diktor --type-check kalias.kel
+  ! kalias.kel:1:23: 型エラー: Type エイリアス IdH の本体のカインドが Type ではありません: ς1 :: Region(リージョンに名前を付ける型エイリアスは書けません)
+  [1]
+  $ printf 'type IdH[h: Region]: Region = h\n' > kalias2.kel
+  $ diktor --type-check kalias2.kel
+  ! kalias2.kel:1:1: 型エラー: 型エイリアス IdH の結果のカインドの注釈に Region は書けません(書けるのは Type、EffectRow、Row です)
+  [1]
+  $ cat > kalias3.kel <<'KEL'
+  > type Id[A] = A
+  > let f[h](r: Ref[Id[h], Int32]): Int32 @ Heap[h] = Ref.get(r)
+  > KEL
+  $ diktor --type-check kalias3.kel
+  ! kalias3.kel:2:13: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
+  [1]
+  $ cat > kaliasheap.kel <<'KEL'
+  > type Id[A] = A
+  > let f[h](r: Ref[h, Int32]): Int32 @ Heap[Id[h]] = Ref.get(r)
+  > KEL
+  $ diktor --type-check kaliasheap.kel
+  ! kaliasheap.kel:2:42: 型エラー: 型エイリアス Id の型引数のカインドが一致しません: Type を期待しましたが ς1 は Region です
+  [1]
+  $ cat > kaliasarr.kel <<'KEL'
+  > type Id[A] = A
+  > let f[h](r: MutableArray[Id[h], Int32]): Int32 = 0
+  > KEL
+  $ diktor --type-check kaliasarr.kel
+  ! kaliasarr.kel:2:13: 型エラー: 型構成子 MutableArray の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
+  [1]
+  $ cat > kaliascell.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Cell[h: Region] = Cell(Ref[h, Int32])
+  > let f[h](r: Cell[Id[h]]): Int32 = 0
+  > KEL
+  $ diktor --type-check kaliascell.kel
+  ! kaliascell.kel:3:13: 型エラー: 型構成子 Cell の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
+  [1]
+
+リージョンの型パラメータには、型クラスの制約を付けられない。カインドの注釈と + で並べても同じである:
+
+  $ printf 'let g[h: Show](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)\n' > kshow.kel
+  $ diktor --type-check kshow.kel
+  ! kshow.kel:1:5: 型エラー: 型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
+  [1]
+  $ printf 'let g[h: Region + Show](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)\n' > kshow2.kel
+  $ diktor --type-check kshow2.kel
+  ! kshow2.kel:1:5: 型エラー: 型パラメータ h のカインドの注釈 Region は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
+  [1]
+
+メソッドと extern の型パラメータは、リージョンにできる。注釈は書いても書かなくてもよい:
+
+  $ cat > kmethod.kel <<'KEL'
+  > type class Peek[A] {
+  >   val peek[h]: (Ref[h, A]) => A @ Heap[h]
+  >   val poke[h: Region]: (Ref[h, A], A) => Unit @ Heap[h]
+  > }
+  > type instance Peek[Int32] {
+  >   let peek(r) = Ref.get(r) + 1
+  >   let poke(r, x) = Ref.set(r, x * 2)
+  > }
+  > echoln(show(run h { let r = Ref.new(3); poke(r, 5); peek(r) }))
+  > KEL
+  $ diktor kmethod.kel
+  11
+  $ printf 'extern "prim" let frob[h: Region](r: Ref[h, Int32]): Int32 @ Heap[h]\n' > kextern.kel
+  $ diktor --type-check kextern.kel
+  frob : (Ref[h, Int32]) => Int32 @ {Heap[h]}
+
+インスタンスの型パラメータのカインドは、対象の型から決まる。Box[_] のパラメータはリージョンなので、
+インスタンスの型パラメータ h もリージョンになり、型クラスの制約を付けられない:
+
+  $ cat > kinst.kel <<'KEL'
+  > newtype Box[h: Region] = Box(Ref[h, Int32])
+  > type instance [h] Show[Box[_]] { let show(x) = "box" }
+  > echoln(run h { show(Box(Ref.new(1))) })
+  > KEL
+  $ diktor kinst.kel
+  box
+  $ cat > kinstshow.kel <<'KEL'
+  > newtype Box[h: Region] = Box(Ref[h, Int32])
+  > type instance [h: Show] Show[Box[_]] { let show(x) = "box" }
+  > KEL
+  $ diktor --type-check kinstshow.kel
+  ! kinstshow.kel:2:1: 型エラー: インスタンスの型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
   [1]

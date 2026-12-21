@@ -354,14 +354,15 @@ k は内側の関数の型パラメータで、a はその外側の引数なの�
   ! noeq6.kel:6:26: 型エラー: W は Show のインスタンスではありません
   [1]
 
-fe の引数では、ヴァリアントの行の末尾とエフェクト行の末尾が同じ行変数 E である。
-k の束縛の終わりに、使用のために開いたエフェクト行を閉じ直すと、v の行も閉じる。
-判定はその後なので、N が Eq を持たないことを報告でき、Int32 なら受理する:
+v の行は、比較の後の文で fe に渡すと閉じる。fe に渡す pure_ のエフェクト行は、名前で参照するときに開き、
+k の束縛の終わりに閉じ直す。判定は k の束縛の終わりなので、N が Eq を持たないことを報告でき、Int32 なら受理する。
+エフェクト行とデータの行は別のカインドなので、エフェクト行を閉じ直しても、ヴァリアントの行は閉じない。
+reclose3 の fe は、ヴァリアントの行の末尾とエフェクト行の末尾を別の型パラメータにしてあり、v の行は開いたままになる:
 
   $ cat > reclose.kel <<'KEL'
   > newtype N = MkN(Int32)
   > let id[A](x: A): A = x
-  > let fe[E](r: #A(N) | E, g: () => Unit @ E): () => Unit @ E = g
+  > let fe[E](r: #A(N) | #B, g: () => Unit @ E): () => Unit @ E = g
   > let pure_(): Unit @ {} = ()
   > let k = {
   >   let v = id(#A(MkN(1)))
@@ -374,7 +375,7 @@ k の束縛の終わりに、使用のために開いたエフェクト行を閉
   [1]
   $ cat > reclose2.kel <<'KEL'
   > let id[A](x: A): A = x
-  > let fe[E](r: #A(Int32) | E, g: () => Unit @ E): () => Unit @ E = g
+  > let fe[E](r: #A(Int32) | #B, g: () => Unit @ E): () => Unit @ E = g
   > let pure_(): Unit @ {} = ()
   > let f() = {
   >   let _ = {
@@ -396,6 +397,20 @@ k の束縛の終わりに、使用のために開いたエフェクト行を閉
   $ diktor reclose2.kel
   true
   true
+  $ cat > reclose3.kel <<'KEL'
+  > newtype N = MkN(Int32)
+  > let id[A](x: A): A = x
+  > let fe[R, E](r: #A(N) | R, g: () => Unit @ E): () => Unit @ E = g
+  > let pure_(): Unit @ {} = ()
+  > let k = {
+  >   let v = id(#A(MkN(1)))
+  >   let s = v == v
+  >   fe(v, pure_)
+  > }
+  > KEL
+  $ diktor reclose3.kel
+  ! reclose3.kel:7:11: 型エラー: 行変数を含む型 #A(N) | _R1 に Eq の構造的導出は適用できません(行が閉じていません)
+  [1]
 
 待っていた判定が型変数に Eq を付け、その型変数が決まらなければ、曖昧な制約になる。
 報告する位置は比較の式で、エラーになった宣言の型は表示しない:
@@ -563,7 +578,7 @@ import したファイルの宣言も、同じ規則で判定する:
   > t
   > #Red == c
   > let id[A](x: A): A = x
-  > let fe[E](r: #A(N) | E, g: () => Unit @ E): () => Unit @ E = g
+  > let fe[E](r: #A(N) | #B, g: () => Unit @ E): () => Unit @ E = g
   > let pure_(): Unit @ {} = ()
   > let k = { let v = id(#A(MkN(1))); let s = v == v; fe(v, pure_) }
   > :type { let k = { let v = id(#A(MkN(1))); let s = v == v; fe(v, pure_) }; 1 }
@@ -580,7 +595,7 @@ import したファイルの宣言も、同じ規則で判定する:
   ! <stdin>:9:1: 型エラー: 未束縛の変数: t
   _ : Boolean = true
   id : (A) => A = <fn>
-  fe : (#A(N) | R1, () => {} @ R1) => () => {} @ R1 = <fn>
+  fe : (#A(N) | #B, () => {} @ R1) => () => {} @ R1 = <fn>
   pure_ : () => {} @ {} = <fn>
   ! <stdin>:14:43: 型エラー: N は Eq のインスタンスではありません
   ! <stdin>:15:51: 型エラー: N は Eq のインスタンスではありません

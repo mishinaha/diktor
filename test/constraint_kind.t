@@ -1,6 +1,7 @@
 型パラメータに付けた型クラスの制約の、カインドの検査である(LangSpec §12.1)。
 型クラスのパラメータのカインドと、型パラメータのカインドは一致しなければならない。
-型クラスのパラメータは行のカインドを取らないので、行変数に付けた制約はどれも拒否する:
+型クラスのパラメータのカインドは Type か `F[_]` の形の型構成子なので、
+エフェクト行、データの行、リージョンの型パラメータに付けた制約はどれも拒否する:
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
@@ -11,14 +12,14 @@
   > echoln("ok")
   > KEL
   $ diktor k01let.kel; echo "exit: $?"
-  ! k01let.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k01let.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k02pub.kel <<'KEL'
   > pub let f[E: Show](g: () => Int32 @ E): Int32 @ E = g()
   > echoln("ok")
   > KEL
   $ diktor k02pub.kel; echo "exit: $?"
-  ! k02pub.kel:1:9: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k02pub.kel:1:9: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k03record.kel <<'KEL'
   > let f[R: Show](x: {a: Int32 extends R}): Int32 = x.a
@@ -43,7 +44,7 @@
   > echoln("ok")
   > KEL
   $ diktor k05bodyeff.kel; echo "exit: $?"
-  ! k05bodyeff.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k05bodyeff.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k06bodyrec.kel <<'KEL'
   > let f[R: Show](x) = { let y: {a: Int32 extends R} = x
@@ -72,7 +73,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k08rec.kel; echo "exit: $?"
-  ! k08rec.kel:1:9: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k08rec.kel:1:9: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k10recand.kel <<'KEL'
   > let rec f[R: Show](x: {a: Int32 extends R}): Int32 = x.a
@@ -89,7 +90,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k11recsecond.kel; echo "exit: $?"
-  ! k11recsecond.kel:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k11recsecond.kel:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k12block.kel <<'KEL'
   > let outer(): Int32 = {
@@ -99,7 +100,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln(show(outer()))
   > KEL
   $ diktor k12block.kel; echo "exit: $?"
-  ! k12block.kel:2:7: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k12block.kel:2:7: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k13extern.kel <<'KEL'
   > extern "prim" let foo[R: Show](x: {a: Int32 extends R}): Int32
@@ -116,7 +117,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k14method.kel; echo "exit: $?"
-  ! k14method.kel:1:1: 型エラー: メソッド m の型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k14method.kel:1:1: 型エラー: メソッド m の型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k15instmethod.kel <<'KEL'
   > type class M[A] { val m[E]: (A, () => Int32 @ E) => Int32 @ E }
@@ -124,15 +125,15 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k15instmethod.kel; echo "exit: $?"
-  ! k15instmethod.kel:2:30: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k15instmethod.kel:2:30: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k16premise.kel <<'KEL'
-  > newtype W[E] = W(() => Int32 @ E)
+  > newtype W[E: EffectRow] = W(() => Int32 @ E)
   > type instance [E: Show] Show[W[_]] { let show(x) = "w" }
   > echoln("ok")
   > KEL
   $ diktor k16premise.kel; echo "exit: $?"
-  ! k16premise.kel:2:1: 型エラー: インスタンスの型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k16premise.kel:2:1: 型エラー: インスタンスの型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
   $ cat > k17premisehk.kel <<'KEL'
   > newtype H[F[_]] = MkH(F[Int32])
@@ -164,14 +165,13 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > let f[E: Show + Eq](g: () => Int32 @ E): Int32 @ E = g()
   > KEL
   $ diktor k21many.kel; echo "exit: $?"
-  ! k21many.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! k21many.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
 
 `[_]` を付けずに書いた型パラメータを、束縛の型にもメソッドの型にも書かず、本体の注釈でもカインドが決まらないとき、そのカインドは Type になる。
 カインドが型クラスのパラメータと食い違えば、カインドの不一致を報告する(absent1、absent2)。
 一致すれば、曖昧性のエラーのままである(k35ambiguous と、`[_]` を付けた absent3、absent4)。
-本体の注釈でカインドが決まるときは、そのカインドで比べる(absent5)。
-型エイリアスの引数にだけ書いた型パラメータは、展開した型に現れなくても、書いた位置からカインドが決まる(absent6):
+本体の注釈でカインドが決まるときは、そのカインドで比べる(absent5):
 
   $ cat > absent1.kel <<'KEL'
   > type class Functor[F[_]] { val map[A, B]: (F[A], (A) => B) => F[B] }
@@ -212,15 +212,41 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > let f[E: Show](): Int32 = { let g: () => Int32 @ E = fn() => 1; 1 }
   > KEL
   $ diktor absent5.kel; echo "exit: $?"
-  ! absent5.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! absent5.kel:1:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
+
+型エイリアスの引数にだけ書いた型パラメータは、展開した型に現れなくても、対応するパラメータのカインドに決まる(absent6、absent7、absent8)。
+`F[_]` のパラメータに対応する型パラメータは、`[_]` を付けて書く。付けなければ、型構成子にならないので拒否する(absent6nohk):
+
   $ cat > absent6.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > type Ph[F[_]] = Int32
+  > type class P[A] { val pp[B[_]: Fu]: (A, Ph[B]) => String }
+  > KEL
+  $ diktor absent6.kel; echo "exit: $?"
+  ! absent6.kel:3:1: 型エラー: 曖昧な制約: メソッド pp の型パラメータ B の制約 Fu をメソッドの型から決められません(メソッドの型に現れない型パラメータに制約が付いています)
+  exit: 1
+  $ cat > absent6nohk.kel <<'KEL'
   > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
   > type Ph[F[_]] = Int32
   > type class P[A] { val pp[B: Fu]: (A, Ph[B]) => String }
   > KEL
-  $ diktor absent6.kel; echo "exit: $?"
-  ! absent6.kel:3:1: 型エラー: 曖昧な制約: メソッド pp の型パラメータ B の制約 Fu をメソッドの型から決められません(メソッドの型に現れない型パラメータに制約が付いています)
+  $ diktor absent6nohk.kel; echo "exit: $?"
+  ! absent6nohk.kel:3:38: 型エラー: 型エイリアス Ph の型引数のカインドが一致しません: [_] Type を期待しましたが [A: Fu] A は型構成子になりません(束縛子に [_] を書いていない型パラメータです)
+  exit: 1
+  $ cat > absent7.kel <<'KEL'
+  > type Ph[E: EffectRow] = Int32
+  > type class P[A] { val pp[E: Show]: (A, Ph[E]) => String }
+  > KEL
+  $ diktor absent7.kel; echo "exit: $?"
+  ! absent7.kel:2:1: 型エラー: メソッド pp の型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
+  exit: 1
+  $ cat > absent8.kel <<'KEL'
+  > type Ph[E: EffectRow] = Int32
+  > let f[E: Show](x: Ph[E]): Int32 = x
+  > KEL
+  $ diktor absent8.kel; echo "exit: $?"
+  ! absent8.kel:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
 
 完全なシグネチャを持つ束縛を、宣言の検査より先に使う形では、使う位置の型エラーが先に出ることがある。
@@ -268,28 +294,92 @@ let rec の再帰群、ブロックの中の束縛、extern:
   ! k09recfull.kel:1:87: 型エラー: クラス Show は Type のクラスですが、ς1 に要求されました
   exit: 1
 
-カインドの合う制約は受理する。リージョン変数のカインドは Type なので、制約を付けられる(k31okregion):
+カインドの合う制約は受理する。型構成子を取る型クラスの制約は、`[_]` を付けた型パラメータに書く。
+型クラスの制約は、型パラメータを型構成子にしない。`[_]` を付けずに型引数を付けた形は拒否する(k30nohk):
 
   $ cat > k30okhk.kel <<'KEL'
   > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
-  > let f[F: Fu, A](x: F[A]): F[A] = x
   > let g[F[_]: Fu, A](x: F[A]): F[A] = x
   > echoln("ok")
   > KEL
   $ diktor k30okhk.kel; echo "exit: $?"
   ok
   exit: 0
-  $ cat > k31okregion.kel <<'KEL'
+  $ cat > k30nohk.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > let f[F: Fu, A](x: F[A]): F[A] = x
+  > echoln("ok")
+  > KEL
+  $ diktor k30nohk.kel; echo "exit: $?"
+  ! k30nohk.kel:2:20: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
+  exit: 1
+
+クラスパラメータのカインドは、Type か、`F[_]` と書いた型構成子である。
+注釈のないクラスパラメータのカインドは Type なので、リージョンの位置には書けない(k31classbare)。
+カインドの注釈も書けない(k31classregion、k31classeff、k31classrow):
+
+  $ cat > k31classbare.kel <<'KEL'
   > type class C[h] { val c: () => Int32 @ {Heap[h]} }
-  > let f[h: C](r: Ref[h, Int32]): Int32 @ Heap[h] = c()
+  > echoln("ok")
+  > KEL
+  $ diktor k31classbare.kel; echo "exit: $?"
+  ! k31classbare.kel:1:46: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: [A: C] A :: Type
+  exit: 1
+  $ cat > k31classregion.kel <<'KEL'
+  > type class C[h: Region] { val c: () => Int32 @ {Heap[h]} }
+  > echoln("ok")
+  > KEL
+  $ diktor k31classregion.kel; echo "exit: $?"
+  ! k31classregion.kel:1:1: 型エラー: クラスパラメータ h にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、h[_] と書いた型構成子です)
+  exit: 1
+  $ cat > k31classeff.kel <<'KEL'
+  > type class C[E: EffectRow] { val c: (() => Int32 @ E) => Int32 @ E }
+  > echoln("ok")
+  > KEL
+  $ diktor k31classeff.kel; echo "exit: $?"
+  ! k31classeff.kel:1:1: 型エラー: クラスパラメータ E にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、E[_] と書いた型構成子です)
+  exit: 1
+  $ cat > k31classrow.kel <<'KEL'
+  > type class C[R: Row] { val c: ({a: Int32 extends R}) => Int32 }
+  > echoln("ok")
+  > KEL
+  $ diktor k31classrow.kel; echo "exit: $?"
+  ! k31classrow.kel:1:1: 型エラー: クラスパラメータ R にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、R[_] と書いた型構成子です)
+  exit: 1
+
+リージョンは、クラスパラメータにはできないが、メソッドの型パラメータにはできる。
+リージョンのカインドは Region なので、リージョンの型パラメータに型クラスの制約は付けられない:
+
+  $ cat > k31okregion.kel <<'KEL'
+  > type class C[A] { val c[h]: (A, Ref[h, Int32]) => Int32 @ {Heap[h]} }
+  > type instance C[Int32] { let c(a, r) = a + Ref.get(r) }
+  > let f[h](r: Ref[h, Int32]): Int32 @ Heap[h] = c(1, r)
+  > let g[h: Region](r: Ref[h, Int32]): Int32 @ Heap[h] = c(2, r)
+  > echoln(show(run h { f(Ref.new(10)) + g(Ref.new(20)) }))
+  > KEL
+  $ diktor k31okregion.kel; echo "exit: $?"
+  33
+  exit: 0
+  $ cat > k31region.kel <<'KEL'
   > let g[h: Show](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)
   > echoln("ok")
   > KEL
-  $ diktor k31okregion.kel; echo "exit: $?"
-  ok
-  exit: 0
+  $ diktor k31region.kel; echo "exit: $?"
+  ! k31region.kel:1:5: 型エラー: 型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
+  exit: 1
+  $ cat > k31regionmethod.kel <<'KEL'
+  > type class C[A] { val c[h: Show]: (A, Ref[h, Int32]) => Int32 @ {Heap[h]} }
+  > echoln("ok")
+  > KEL
+  $ diktor k31regionmethod.kel; echo "exit: $?"
+  ! k31regionmethod.kel:1:1: 型エラー: メソッド c の型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
+  exit: 1
+
+インスタンスの前提。行のパラメータに対応する型パラメータは、制約を付けなければ受理する。
+`F[_]` のパラメータに対応する型パラメータは、`[_]` を付けて書く(k33okpremisehk)。付けなければ、制約の検査より前に拒否する(k33premisenohk):
+
   $ cat > k32okpremise.kel <<'KEL'
-  > newtype W[E] = W(() => Int32 @ E)
+  > newtype W[E: EffectRow] = W(() => Int32 @ E)
   > type instance [E] Show[W[_]] { let show(x) = "w" }
   > echoln(show(W(fn() => 1)))
   > KEL
@@ -299,12 +389,21 @@ let rec の再帰群、ブロックの中の束縛、extern:
   $ cat > k33okpremisehk.kel <<'KEL'
   > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
   > newtype H[F[_]] = MkH(F[Int32])
-  > type instance [F: Fu] Show[H[_]] { let show(x) = "w" }
+  > type instance [F[_]: Fu] Show[H[_]] { let show(x) = "w" }
   > echoln("ok")
   > KEL
   $ diktor k33okpremisehk.kel; echo "exit: $?"
   ok
   exit: 0
+  $ cat > k33premisenohk.kel <<'KEL'
+  > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
+  > newtype H[F[_]] = MkH(F[Int32])
+  > type instance [F: Fu] Show[H[_]] { let show(x) = "w" }
+  > echoln("ok")
+  > KEL
+  $ diktor k33premisenohk.kel; echo "exit: $?"
+  ! k33premisenohk.kel:3:1: 型エラー: インスタンスの型パラメータ F のカインドが対象の型 H の引数と一致しません
+  exit: 1
   $ cat > k34okmixed.kel <<'KEL'
   > let f[A: Show, E](x: A, g: () => Int32 @ E): String @ E = show(x) + show(g())
   > echoln(f("a", fn() => 1))
@@ -312,6 +411,170 @@ let rec の再帰群、ブロックの中の束縛、extern:
   $ diktor k34okmixed.kel; echo "exit: $?"
   a1
   exit: 0
+
+インスタンスの型パラメータは、対象の型構成子の、対応する位置のパラメータのカインドを持つ(§12.2)。
+メソッドの本体の中に書いた型注釈でも、同じカインドを持つ。メソッドの引数に型注釈を書くかどうかは、結果を変えない。
+
+エフェクト行、データの行、リージョンのパラメータに対応する型パラメータは、本体の中でも、そのカインドの位置に書ける:
+
+  $ cat > instbodyok.kel <<'KEL'
+  > newtype W[E: EffectRow] = W(() => Int32 @ E)
+  > type instance [E] Show[W[_]] {
+  >   let show(x) = {
+  >     let g: () => Int32 @ E = x match { case W(f) => f }
+  >     "w"
+  >   }
+  > }
+  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > type instance [R] Show[Rec[_]] {
+  >   let show(x) = {
+  >     let r: {a: Int32 extends R} = x match { case Rec(r) => r }
+  >     show(r.a)
+  >   }
+  > }
+  > newtype Cell[h: Region] = Cell(Ref[h, Int32])
+  > type instance [h] Show[Cell[_]] {
+  >   let show(x) = {
+  >     let r: Ref[h, Int32] = x match { case Cell(r) => r }
+  >     "cell"
+  >   }
+  > }
+  > echoln(show(W(fn() => 1)))
+  > echoln(show(Rec({a = 1, b = "x"})))
+  > echoln(run h { show(Cell(Ref.new(1))) })
+  > KEL
+  $ diktor instbodyok.kel; echo "exit: $?"
+  w
+  1
+  cell
+  exit: 0
+
+`F[_]` のパラメータに対応する型パラメータは、本体の中で型引数を付けて使える。引数の型注釈を書いても書かなくても受理する:
+
+  $ cat > instbodyhk.kel <<'KEL'
+  > newtype Wrap[F[_], A] = Wrap(F[A], A)
+  > type instance [F[_], A] Show[Wrap[_, _]] {
+  >   let show(x) = {
+  >     let pp[T](v: F[T]): String = "wrapped"
+  >     x match { case Wrap(v, _) => pp(v) }
+  >   }
+  > }
+  > echoln(show(Wrap(Some(1), 2)))
+  > KEL
+  $ diktor instbodyhk.kel; echo "exit: $?"
+  wrapped
+  exit: 0
+  $ cat > instbodyhktyped.kel <<'KEL'
+  > newtype Wrap[F[_], A] = Wrap(F[A], A)
+  > type instance [F[_], A] Show[Wrap[_, _]] {
+  >   let show(x: Wrap[F, A]) = {
+  >     let pp[T](v: F[T]): String = "wrapped"
+  >     x match { case Wrap(v, _) => pp(v) }
+  >   }
+  > }
+  > echoln(show(Wrap(Some(1), 2)))
+  > KEL
+  $ diktor instbodyhktyped.kel; echo "exit: $?"
+  wrapped
+  exit: 0
+
+対応するパラメータのカインドと違うカインドの位置に書いた型注釈は、本体の中でも拒否する。
+Type のパラメータに対応する型パラメータに型引数を付けた形。引数の型注釈を書いても書かなくても、同じ診断である:
+
+  $ cat > instbodyapp.kel <<'KEL'
+  > newtype Box[A] = Box(A)
+  > type instance [A] Show[Box[_]] {
+  >   let show(x) = { let y: Option[A[Int32]] = None; "ok" }
+  > }
+  > echoln(show(Box(1)))
+  > KEL
+  $ diktor instbodyapp.kel; echo "exit: $?"
+  ! instbodyapp.kel:3:33: 型エラー: 型パラメータ A に型引数は付けられません(型構成子のパラメータは、束縛子に A[_] と書いてください)
+  exit: 1
+  $ cat > instbodyapptyped.kel <<'KEL'
+  > newtype Box[A] = Box(A)
+  > type instance [A] Show[Box[_]] {
+  >   let show(x: Box[A]) = { let y: Option[A[Int32]] = None; "ok" }
+  > }
+  > echoln(show(Box(1)))
+  > KEL
+  $ diktor instbodyapptyped.kel; echo "exit: $?"
+  ! instbodyapptyped.kel:3:41: 型エラー: 型パラメータ A に型引数は付けられません(型構成子のパラメータは、束縛子に A[_] と書いてください)
+  exit: 1
+
+Type のパラメータに対応する型パラメータを、エフェクト行の位置に書いた形:
+
+  $ cat > instbodyeff.kel <<'KEL'
+  > newtype Box[A] = Box(A)
+  > type instance [A] Show[Box[_]] {
+  >   let show(x) = { let g: Option[() => Int32 @ A] = None; "box" }
+  > }
+  > echoln(show(Box(1)))
+  > KEL
+  $ diktor instbodyeff.kel; echo "exit: $?"
+  ! instbodyeff.kel:3:47: 型エラー: 型パラメータ A のカインドは Type なので、エフェクト行の位置には書けません(インスタンスの型パラメータのカインドは対象の型から決まります)
+  exit: 1
+
+エフェクト行やリージョンのパラメータに対応する型パラメータを値の型の位置に書いた形と、データの行のパラメータに対応する型パラメータをエフェクト行の位置に書いた形:
+
+  $ cat > instbodytype.kel <<'KEL'
+  > newtype W[E: EffectRow] = W(() => Int32 @ E)
+  > type instance [E] Show[W[_]] {
+  >   let show(x) = { let y: Option[E] = None; "w" }
+  > }
+  > echoln("ok")
+  > KEL
+  $ diktor instbodytype.kel; echo "exit: $?"
+  ! instbodytype.kel:3:26: 型エラー: 型構成子 Option の第1引数のカインドが一致しません: Type を期待しましたが ς1 は EffectRow です
+  exit: 1
+  $ cat > instbodyregion.kel <<'KEL'
+  > newtype Cell[h: Region] = Cell(Ref[h, Int32])
+  > type instance [h] Show[Cell[_]] {
+  >   let show(x) = { let y: Option[h] = None; "cell" }
+  > }
+  > echoln("ok")
+  > KEL
+  $ diktor instbodyregion.kel; echo "exit: $?"
+  ! instbodyregion.kel:3:26: 型エラー: 型構成子 Option の第1引数のカインドが一致しません: Type を期待しましたが ς1 は Region です
+  exit: 1
+  $ cat > instbodyrow.kel <<'KEL'
+  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > type instance [R] Show[Rec[_]] {
+  >   let show(x) = { let g: Option[() => Int32 @ R] = None; "rec" }
+  > }
+  > echoln("ok")
+  > KEL
+  $ diktor instbodyrow.kel; echo "exit: $?"
+  ! instbodyrow.kel:3:47: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): R
+  exit: 1
+
+インスタンスの型パラメータのカインドは対象の型から決まるので、カインドの注釈は書けない。
+データの行とリージョンのパラメータに対応する型パラメータにも、型クラスの制約は付けられない:
+
+  $ cat > instannot.kel <<'KEL'
+  > newtype W[E: EffectRow] = W(() => Int32 @ E)
+  > type instance [E: EffectRow] Show[W[_]] { let show(x) = "w" }
+  > echoln("ok")
+  > KEL
+  $ diktor instannot.kel; echo "exit: $?"
+  ! instannot.kel:2:1: 型エラー: インスタンスの型パラメータ E にカインドの注釈は書けません(カインドは対象の型から決まります)
+  exit: 1
+  $ cat > instpremiserow.kel <<'KEL'
+  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > type instance [R: Eq] Show[Rec[_]] { let show(x) = "rec" }
+  > echoln("ok")
+  > KEL
+  $ diktor instpremiserow.kel; echo "exit: $?"
+  ! instpremiserow.kel:2:1: 型エラー: インスタンスの型パラメータ R に Eq 制約を付けられません(クラス Eq は Type のクラスですが、R のカインドは Row です)
+  exit: 1
+  $ cat > instpremiseregion.kel <<'KEL'
+  > newtype Cell[h: Region] = Cell(Ref[h, Int32])
+  > type instance [h: Show] Show[Cell[_]] { let show(x) = "cell" }
+  > echoln("ok")
+  > KEL
+  $ diktor instpremiseregion.kel; echo "exit: $?"
+  ! instpremiseregion.kel:2:1: 型エラー: インスタンスの型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
+  exit: 1
 
 対話的な実行では、この誤りの後も次の入力を受け付ける:
 
@@ -321,5 +584,5 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > 1 + 1
   > EOF2
   ! <stdin>:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
-  ! <stdin>:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは Row です)
+  ! <stdin>:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   _ : Int32 = 2

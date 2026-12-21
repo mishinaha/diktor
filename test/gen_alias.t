@@ -1,8 +1,10 @@
 型の式を、同じ型に展開される型エイリアスの使用に置き換えても、同じ結果になる(LangSpec §18.4)。
 
 alias.py は、決まった乱数の種から例を作り、型を展開した形で書いたプログラムと、エイリアスを使うプログラムの組を書く。
-置き換えるのは、引数、返り値、newtype のフィールド、値束縛の注釈の型、エフェクト行、Heap の引数、
+置き換えるのは、引数、返り値、newtype のフィールド、値束縛の注釈の型、エフェクト行、Heap と Ref、
 型宣言の中でヴァリアントとレコードに渡す行である。
+エイリアスのパラメータのうち、エフェクト行、リージョン、データの行を受けるものには、カインドの注釈を書く。
+リージョンに展開されるエイリアスは書けないので、Heap と Ref の第 1 引数は、エイリアスのパラメータで渡す。
 §18.4 が除く位置は使わず、矢印の @ はすべて書く。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
@@ -83,14 +85,14 @@ alias.py は、決まった乱数の種から例を作り、型を展開した�
   >     es = r.pick([['E'], ['F'], ['E', 'F']])
   >     row = '{' + ', '.join(es) + '}'
   >     o = d.add('', row, ': EffectRow')
-  >     w = d.add('[R]', '{' + ', '.join(es) + ' extends R}', ': EffectRow')
-  >     fn = d.add('[R]', '() => Int32 @ R')
+  >     w = d.add('[R: EffectRow]', '{' + ', '.join(es) + ' extends R}', ': EffectRow')
+  >     fn = d.add('[R: EffectRow]', '() => Int32 @ R')
   >     call = ' + '.join(f'perform {e}.{e.lower()}()' for e in es)
   >     def handled(x):
   >         for k, e in enumerate(es): x = f'({x} handle {{ case {e}.{e.lower()}() => resume({i + k + 1}) }})'
   >         return x
   >     put = lambda closed, opened, arrow: (
-  >         f'newtype Cb{i}[R] = Cb{i}({arrow})\n'
+  >         f'newtype Cb{i}[R: EffectRow] = Cb{i}({arrow})\n'
   >         f'let h{i}(): Int32 @ {closed} = {call}\n'
   >         f'let k{i}[R](g: () => Int32 @ {opened}): Int32 @ R = {handled("g()")}\n'
   >         f'let m{i}[R](c: Cb{i}[R]): Int32 @ R = c match {{ case Cb{i}(g) => g() }}\n'
@@ -100,19 +102,19 @@ alias.py は、決まった乱数の種から例を作り、型を展開した�
   > 
   > # Heap と Ref のリージョン
   > def heaps(r, d, i):
-  >     hp = d.add('[H]', 'Heap[H]', ': EffectRow')
-  >     rf = d.add('[H, A]', 'Ref[H, A]')
+  >     hp = d.add('[H: Region]', 'Heap[H]', ': EffectRow')
+  >     rf = d.add('[H: Region, A]', 'Ref[H, A]')
   >     n = r.below(50)
   >     put = lambda ref, heap: (
   >         f'let rd{i}[h](c: {ref}): Int32 @ {heap} = {{ Ref.set(c, Ref.get(c) + 1); Ref.get(c) }}\n'
   >         f'echoln(show(run h {{ rd{i}(Ref.new({n})) }}))\n')
   >     return put('Ref[h, Int32]', r.pick(['Heap[h]', '{Heap[h]}'])), put(*r.pick(
-  >         [(f'{rf}[h, Int32]', f'{hp}[h]'), ('Ref[Id[h], Id[Int32]]', 'Heap[Id[h]]'), (f'{rf}[Id[h], Int32]', '{Heap[Id[h]]}')]))
+  >         [(f'{rf}[h, Int32]', f'{hp}[h]'), ('Ref[h, Id[Int32]]', f'{hp}[h]'), (f'{rf}[h, Int32]', '{Heap[h]}')]))
   > 
-  > # ヴァリアントとレコードの行の引数。Id と同じ形のエイリアスに行を渡すのは、型宣言のグループの中だけにする
+  > # ヴァリアントとレコードの行の引数。Row のパラメータをそのまま Row の結果として返すエイリアスに、行変数を渡す
   > def opens(r, d, i):
-  >     idr = d.add('[R]', 'R')
-  >     put = lambda x: (f'type V{i}[R] = #A | {x}\ntype S{i}[R] = {{a: Int32 extends {x}}}\n'
+  >     idr = d.add('[R: Row]', 'R', ': Row')
+  >     put = lambda x: (f'type V{i}[R: Row] = #A | {x}\ntype S{i}[R: Row] = {{a: Int32 extends {x}}}\n'
   >                      f'let o{i}[R](v: V{i}[R], s: S{i}[R]): Int32 = s.a\n'
   >                      f'let c{i}(v: V{i}[{{}}], s: S{i}[{{}}]): Int32 = s.a + (v match {{ case #A => {i} }})\n'
   >                      f'echoln(show(c{i}(#A, {{a = 1}})))\n')
@@ -120,7 +122,7 @@ alias.py は、決まった乱数の種から例を作り、型を展開した�
   > 
   > def deny(r, i):
   >     e = r.pick(['Print', 'Console', 'E', 'E, Print'])
-  >     al = r.pick([('type O: EffectRow = {%s}\n' % e, 'O'), ('type O[R]: EffectRow = {%s extends R}\n' % e, 'O[{}]'),
+  >     al = r.pick([('type O: EffectRow = {%s}\n' % e, 'O'), ('type O[R: EffectRow]: EffectRow = {%s extends R}\n' % e, 'O[{}]'),
   >                  ('module M { pub type O: EffectRow = {%s} }\n' % e, 'M.O')])
   >     x = r.pick(['let f(x: #A | ROW): Int32 = 1', 'let f(x: {a: Int32 extends ROW}): Int32 = x.a', 'type V = #A | #B(Int32) | ROW',
   >                 'newtype N = N({a: Int32, b: Int32 extends ROW})', 'let f(g: () => Unit @ Heap[ROW]): Int32 = 1',

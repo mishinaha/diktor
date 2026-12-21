@@ -54,7 +54,7 @@ Never は、最後の組だけで使う。
   > def two(t, u): return ('data', 'Two', (('L', (t,)), ('R', (u, t))))
   > if EMPTY:
   >     DECLS = ('newtype Box[A] = Box(A)\nnewtype Wr[A] = Wr(Box[A], Boolean)\n'
-  >              'newtype Two[A, B] = L(A) | R(B, A)\nnewtype V[E] = MkV(#N(Never) | E)\n')
+  >              'newtype Two[A, B] = L(A) | R(B, A)\nnewtype V[E: Row] = MkV(#N(Never) | E)\n')
   > 
   > def show_ty(t):
   >     k = t[0]

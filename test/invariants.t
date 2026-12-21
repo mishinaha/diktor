@@ -309,16 +309,16 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
 
   $ cat > aliasrow_a.kel <<'KEL'
   > let f(): Unit @ {Print, Console} = { println("p"); echoln("c") }
-  > newtype Cb[E] = Cb(() => Unit @ E)
+  > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
   > let run_cb[E](c: Cb[E]): Unit @ E = c match { case Cb(g) => g() }
   > with_stdout(f)
   > run_cb(Cb(fn() => echoln("cb")))
   > KEL
   $ cat > aliasrow_b.kel <<'KEL'
   > type Out: EffectRow = {Print, Console}
-  > type Fn[E] = () => Unit @ E
+  > type Fn[E: EffectRow] = () => Unit @ E
   > let f(): Unit @ Out = { println("p"); echoln("c") }
-  > newtype Cb[E] = Cb(Fn[E])
+  > newtype Cb[E: EffectRow] = Cb(Fn[E])
   > let run_cb[E](c: Cb[E]): Unit @ E = c match { case Cb(g) => g() }
   > with_stdout(f)
   > run_cb(Cb(fn() => echoln("cb")))
@@ -327,7 +327,7 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   same: exit 0
 
 §18.4。型宣言のグループの中では、後ろで宣言するエイリアスに {} を渡す位置も置き換えられる。
-処理系は {} を、エイリアスの本体がそのパラメータを使う位置(@ の右)に従って、空のエフェクト行と解釈する:
+処理系は {} を、エイリアスのパラメータに書いたカインドの注釈(E: EffectRow)に従って、空のエフェクト行と解釈する(§3.2):
 
   $ cat > aliasfwd_a.kel <<'KEL'
   > newtype Box = Box(() => Unit @ {})
@@ -339,14 +339,31 @@ v の初期化式は、use の本体のメソッド呼び出しを通してイ�
   $ cat > aliasfwd_b.kel <<'KEL'
   > newtype Box = Box(Th[{}])
   > type Use = A[{}]
-  > type Th[E] = () => Unit @ E
-  > type A[E] = (Int32) => Unit @ E
+  > type Th[E: EffectRow] = () => Unit @ E
+  > type A[E: EffectRow] = (Int32) => Unit @ E
   > let u: Use = fn(x) => ()
   > Box(fn() => u(1)) match { case Box(g) => g() }
   > echoln("ok")
   > KEL
   $ inv aliasfwd_a.kel aliasfwd_b.kel
   same: exit 0
+
+注釈を書かないパラメータのカインドは、本体で @ の右に使っていても Type である(§3.2)。
+注釈のない Th と A は、宣言が型エラーになるので、この形には置き換えられない:
+
+  $ cat > aliasfwdtype.kel <<'KEL'
+  > newtype Box = Box(Th[{}])
+  > type Use = A[{}]
+  > type Th[E] = () => Unit @ E
+  > type A[E] = (Int32) => Unit @ E
+  > let u: Use = fn(x) => ()
+  > Box(fn() => u(1)) match { case Box(g) => g() }
+  > echoln("ok")
+  > KEL
+  $ inv aliasfwd_a.kel aliasfwdtype.kel
+  differ: exit 0 / 1
+  $ diktor --type-check aliasfwdtype.kel | grep 型エラー
+  ! aliasfwdtype.kel:3:27: 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
 
 §18.4 の例外のうち、pub のない値束縛で注釈の先頭に書いた矢印。この位置で省略した @ は、本体からの推論を表す。
 エイリアスの本体の矢印で省略した @ は @ {} を表すので、置き換えると型が変わる:
@@ -1129,12 +1146,12 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
 次の 2 組は、展開すると同じラベルになる要素を入れ替えるので、§18.3 の変換ではなく、受理が変わる:
 
   $ cat > labelheap_a.kel <<'KEL'
-  > type H[h]: EffectRow = {Heap[h]}
+  > type H[h: Region]: EffectRow = {Heap[h]}
   > let f[a, b](r: Ref[a, Int32], s: Ref[b, Int32]): Int32 @ {H[a], Heap[b]} = Ref.get(r)
   > echoln("k")
   > KEL
   $ cat > labelheap_b.kel <<'KEL'
-  > type H[h]: EffectRow = {Heap[h]}
+  > type H[h: Region]: EffectRow = {Heap[h]}
   > let f[a, b](r: Ref[a, Int32], s: Ref[b, Int32]): Int32 @ {Heap[b], H[a]} = Ref.get(r)
   > echoln("k")
   > KEL
@@ -1206,12 +1223,12 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   > echoln(show(x))
   > KEL
   $ cat > aliasrec_a.kel <<'KEL'
-  > type R[Q] = {x: Int32 extends Q}
+  > type R[Q: Row] = {x: Int32 extends Q}
   > let f(p: {x: Int32, y: Int32}): Int32 = p.x + p.y
   > echoln(show(f({x = 1, y = 2})))
   > KEL
   $ cat > aliasrec_b.kel <<'KEL'
-  > type R[Q] = {x: Int32 extends Q}
+  > type R[Q: Row] = {x: Int32 extends Q}
   > let f(p: R[{y: Int32}]): Int32 = p.x + p.y
   > echoln(show(f({x = 1, y = 2})))
   > KEL
@@ -1222,55 +1239,141 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   $ inv aliasrec_a.kel aliasrec_b.kel
   differ: exit 0 / 1
 
-§18.4 の例外。カインドの手がかり(§3.2、§3.3)が変わる形である。
-aliasclue は newtype のパラメータのカインドが変わり、aliasid と aliascls は Id のパラメータのカインドが変わって、書き換えていない Id[E] が拒否される:
+§18.4 の例外。型パラメータのカインドを決める手がかり(§3.2)が変わる形である。
+関数の型パラメータ G のカインドは、G を書いた位置から決まる。Ph[G] は G のカインドを EffectRow に決めるので、
+Ph[G] を書いた側は Option[G] が型エラーになり、Int32 に展開した側だけが受理される:
 
   $ cat > aliasclue_a.kel <<'KEL'
+  > type Ph[E: EffectRow] = Int32
+  > let f[G](x: Int32, y: Option[G]): Int32 = x
+  > echoln(show(f(1, None)))
+  > KEL
+  $ cat > aliasclue_b.kel <<'KEL'
+  > type Ph[E: EffectRow] = Int32
+  > let f[G](x: Ph[G], y: Option[G]): Int32 = x
+  > echoln(show(f(1, None)))
+  > KEL
+  $ inv aliasclue_a.kel aliasclue_b.kel
+  differ: exit 0 / 1
+  $ diktor --type-check aliasclue_b.kel | grep 型エラー
+  ! aliasclue_b.kel:2:23: 型エラー: 型構成子 Option の第1引数のカインドが一致しません: Type を期待しましたが ς1 は EffectRow です
+
+newtype と型エイリアスのパラメータのカインドは、束縛子に書いたものだけで決まり、本体での使い方は手がかりにならない(§3.2)。
+G[_] と書いた N は、本体が Ph[G] でも Int32 でも受理される。[_] を書かない N は、どちらの本体でも拒否される。
+Ph[G] を書いた側は N の宣言が、Int32 に展開した側は N[F] が型エラーになる:
+
+  $ cat > aliascluector_a.kel <<'KEL'
+  > type Ph[F[_]] = Int32
+  > newtype N[G[_]] = MkN(Ph[G])
+  > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
+  > echoln(show(f(MkN(3), Some(1))))
+  > KEL
+  $ cat > aliascluector_b.kel <<'KEL'
+  > type Ph[F[_]] = Int32
+  > newtype N[G[_]] = MkN(Int32)
+  > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
+  > echoln(show(f(MkN(3), Some(1))))
+  > KEL
+  $ cat > aliascluetype_a.kel <<'KEL'
   > type Ph[F[_]] = Int32
   > newtype N[G] = MkN(Ph[G])
   > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
   > echoln(show(f(MkN(3), Some(1))))
   > KEL
-  $ cat > aliasclue_b.kel <<'KEL'
+  $ cat > aliascluetype_b.kel <<'KEL'
   > type Ph[F[_]] = Int32
   > newtype N[G] = MkN(Int32)
   > let f[F[_]](n: N[F], y: F[Int32]): Int32 = n match { case MkN(k) => k }
   > echoln(show(f(MkN(3), Some(1))))
   > KEL
+  $ inv aliascluector_a.kel aliascluector_b.kel
+  same: exit 0
+  $ inv aliascluetype_a.kel aliascluetype_b.kel
+  same: exit 1
+  $ diktor --type-check aliascluetype_a.kel | grep 型エラー
+  ! aliascluetype_a.kel:2:20: 型エラー: 型エイリアス Ph の型引数のカインドが一致しません: [_] Type を期待しましたが A は Type です
+  $ diktor --type-check aliascluetype_b.kel | grep 型エラー
+  ! aliascluetype_b.kel:3:16: 型エラー: 型構成子 N の第1引数のカインドが一致しません: Type を期待しましたが ς1 は [_] Type です
+
+§18.4。Id のパラメータと結果に : EffectRow を書けば、型宣言の中の Id[X] を X に展開しても、ほかの位置に書いた Id[E] の読み方は変わらない。
+aliasid は newtype の本体で、aliascls は型クラスのメソッドの型で展開する。どちらの側も受理され、結果も同じである:
+
   $ cat > aliasid_a.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
-  > type Id[A] = A
-  > newtype N[X] = MkN(Callback[Id[X]])
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype N[X: EffectRow] = MkN(Callback[Id[X]])
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
   $ cat > aliasid_b.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
-  > type Id[A] = A
-  > newtype N[X] = MkN(Callback[X])
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype N[X: EffectRow] = MkN(Callback[X])
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
   $ cat > aliascls_a.kel <<'KEL'
-  > type Id[A] = A
-  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > type class C[A] { val m[E]: (A, Callback[Id[E]]) => Int32 }
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
   $ cat > aliascls_b.kel <<'KEL'
-  > type Id[A] = A
-  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > type class C[A] { val m[E]: (A, Callback[E]) => Int32 }
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
-  $ inv aliasclue_a.kel aliasclue_b.kel
-  differ: exit 0 / 1
   $ inv aliasid_a.kel aliasid_b.kel
-  differ: exit 0 / 1
+  same: exit 0
   $ inv aliascls_a.kel aliascls_b.kel
-  differ: exit 0 / 1
+  same: exit 0
+
+注釈を書かない type Id[A] = A のパラメータのカインドは Type で、Id の使い方では変わらない(§3.2)。
+エフェクト行を渡す Id[X] と Id[E] も、@ の右に書いた Id[E] も型エラーになるので、展開する前も後も拒否される:
+
+  $ cat > aliasidtype_a.kel <<'KEL'
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > newtype N[X: EffectRow] = MkN(Callback[Id[X]])
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliasidtype_b.kel <<'KEL'
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > newtype N[X: EffectRow] = MkN(Callback[X])
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliasclstype_a.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type class C[A] { val m[E]: (A, Callback[Id[E]]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ cat > aliasclstype_b.kel <<'KEL'
+  > type Id[A] = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type class C[A] { val m[E]: (A, Callback[E]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
+  $ inv aliasidtype_a.kel aliasidtype_b.kel
+  same: exit 1
+  $ inv aliasclstype_a.kel aliasclstype_b.kel
+  same: exit 1
+  $ diktor --type-check aliasidtype_a.kel | grep 型エラー
+  ! aliasidtype_a.kel:3:40: 型エラー: 型エイリアス Id の型引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
+  $ diktor --type-check aliasidtype_b.kel | grep 型エラー
+  ! aliasidtype_b.kel:4:27: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: ς1 :: Type
+  $ diktor --type-check aliasclstype_a.kel | grep 型エラー
+  ! aliasclstype_a.kel:3:33: 型エラー: 型構成子 Callback の第1引数のカインドが一致しません: EffectRow を期待しましたが A は Type です
+  $ diktor --type-check aliasclstype_b.kel | grep 型エラー
+  ! aliasclstype_b.kel:4:27: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: ς1 :: Type
 
 §18.4 の例外。pub の宣言の注釈で使うエイリアスの右辺を、@ を省略した矢印を持つエイリアスに置き換える形(§15.2)と、
 行を取る型引数の位置の空の行 {} を、カインドが Type のエイリアス Unit に置き換える形(§3.3)である:
@@ -1288,12 +1391,12 @@ aliasclue は newtype のパラメータのカインドが変わり、aliasid �
   > echoln(show(f(fn(x) => x)))
   > KEL
   $ cat > aliasunit_a.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > let c: Callback[{}] = Callback(fn() => 1)
   > echoln(c match { case Callback(g) => show(g()) })
   > KEL
   $ cat > aliasunit_b.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > let c: Callback[Unit] = Callback(fn() => 1)
   > echoln(c match { case Callback(g) => show(g()) })
   > KEL
@@ -1320,12 +1423,12 @@ aliasclue は newtype のパラメータのカインドが変わり、aliasid �
   > echoln(show((u._0)(1)))
   > KEL
   $ cat > aliastail_a.kel <<'KEL'
-  > type V[E]: EffectRow = E
+  > type V[E: EffectRow]: EffectRow = E
   > let f[E](g: () => Int32 @ {V[E], Console}): Int32 @ {V[E], Console} = g()
   > echoln(show(f(fn() => 1)))
   > KEL
   $ cat > aliastail_b.kel <<'KEL'
-  > type V[E]: EffectRow = E
+  > type V[E: EffectRow]: EffectRow = E
   > let f[E](g: () => Int32 @ {Console extends E}): Int32 @ {Console extends E} = g()
   > echoln(show(f(fn() => 1)))
   > KEL
@@ -1334,9 +1437,9 @@ aliasclue は newtype のパラメータのカインドが変わり、aliasid �
   $ inv aliastail_a.kel aliastail_b.kel
   same: exit 0
 
-§18.2 の例外。Heap の引数に使う型を、値の型としても使う形である。
-s1 と s2 は互いを参照しないが、先に検査した文によって、q の行を使うたびに開くかどうか(§13.2)が変わる。
-q の行を共有すると、2 回の tie の Heap の引数が一致し、a の型が Int64 に決まる:
+§18.2。リージョンのカインド Region は、値の型のカインド Type とは別である(§3.2、§14.1)。
+Heap の引数に書いた型パラメータ H を値の型としても使う tie は、宣言が型エラーになる。
+互いを参照しない s1 と s2 のどちらを先に書いても、拒否される:
 
   $ cat > orderheap_a.kel <<'KEL'
   > type class Sz[T] { val sz: (T) => Int32 }
@@ -1369,70 +1472,177 @@ q の行を共有すると、2 回の tie の Heap の引数が一致し、a の
   > echoln(show(t()))
   > KEL
   $ inv orderheap_a.kel orderheap_b.kel
-  differ: exit 0 / 0
+  same: exit 1
+  $ diktor --type-check orderheap_a.kel | grep 型エラー
+  ! orderheap_a.kel:6:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: ς1 :: Type
+  $ diktor --type-check orderheap_b.kel | grep 型エラー
+  ! orderheap_b.kel:6:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: ς1 :: Type
+
+値の型のパラメータ H と、リージョンのパラメータ K を分けた形は、どちらの順序でも受理され、結果も同じである。
+先に検査した文によって、q の行を使うたびに開くかどうか(§13.2)は変わるが、q の行が決めるのは K だけで、
+a の型は tie の 1 つ目の引数から Int32 に決まる:
+
+  $ cat > orderheapsplit_a.kel <<'KEL'
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[H, K](x: H, f: () => Unit @ Heap[K]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(1, q); let b = tie(1i64, q); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheapsplit_b.kel <<'KEL'
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[H, K](x: H, f: () => Unit @ Heap[K]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(1, q); let b = tie(1i64, q); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderheapsplit_a.kel orderheapsplit_b.kel
+  same: exit 0
+  $ cat orderheapsplit_a.kel.out
+  4
 
 §18.3 の例外。行変数で終わるヴァリアント型のエイリアスは、最後の要素にだけ書ける(§9):
 
   $ cat > labelopen_a.kel <<'KEL'
-  > type O[R] = #A | R
+  > type O[R: Row] = #A | R
   > let f[R](x: #B | O[R]): Int32 = 1
   > echoln(show(f(#A)))
   > KEL
   $ cat > labelopen_b.kel <<'KEL'
-  > type O[R] = #A | R
+  > type O[R: Row] = #A | R
   > let f[R](x: O[R] | #B): Int32 = 1
   > echoln(show(f(#A)))
   > KEL
   $ inv labelopen_a.kel labelopen_b.kel
   differ: exit 0 / 1
 
-§18.4 の例外。注釈を省略したエイリアスは、行のカインドに決まっていても、行の要素には書けない(§3.3):
+§18.4。結果のカインドを : EffectRow と注釈したエイリアスは、エフェクト行の要素に書ける(§3.3)。
+要素 P を Id[P] に置き換えても、受理も結果も変わらない:
 
   $ cat > aliaselem_a.kel <<'KEL'
-  > type Id[A] = A
-  > newtype Cb[E] = Cb(() => Unit @ E)
-  > newtype N0[X] = MkN0(Cb[Id[X]])
-  > type W[E]: EffectRow = {Console extends E}
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
+  > newtype N0[X: EffectRow] = MkN0(Cb[Id[X]])
+  > type W[E: EffectRow]: EffectRow = {Console extends E}
   > type P: EffectRow = {Console}
   > let f(x: () => Unit @ {Print, P}): Int32 = 1
-  > echoln(show(1))
+  > echoln(show(f(fn() => ())))
   > KEL
   $ cat > aliaselem_b.kel <<'KEL'
-  > type Id[A] = A
-  > newtype Cb[E] = Cb(() => Unit @ E)
-  > newtype N0[X] = MkN0(Cb[Id[X]])
-  > type W[E]: EffectRow = {Console extends E}
+  > type Id[A: EffectRow]: EffectRow = A
+  > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
+  > newtype N0[X: EffectRow] = MkN0(Cb[Id[X]])
+  > type W[E: EffectRow]: EffectRow = {Console extends E}
   > type P: EffectRow = {Console}
   > let f(x: () => Unit @ {Print, Id[P]}): Int32 = 1
-  > echoln(show(1))
+  > echoln(show(f(fn() => ())))
   > KEL
   $ inv aliaselem_a.kel aliaselem_b.kel
-  differ: exit 0 / 1
+  same: exit 0
 
-カインドがまだ決まっていないパラメータへの型引数の {} は、空レコード型と読む(§3.2)。
-型クラスの宣言は書いた順に読むので、D を読む時点では Id のパラメータのカインドが決まっておらず、Id[{}] は空の行を指さない:
+§18.4 の例外。結果の注釈を省略したエイリアスのカインドは Type で、エフェクト行の要素には書けない(§3.3)。
+type Id[A] = A の Id[P] に置き換えた側は、拒否される。
+パラメータにだけ : EffectRow を書いた Id は、本体のカインドが Type でないので、宣言が型エラーになる:
+
+  $ cat > aliaselemtype_a.kel <<'KEL'
+  > type Id[A] = A
+  > type P: EffectRow = {Console}
+  > let f(x: () => Unit @ {Print, P}): Int32 = 1
+  > echoln(show(f(fn() => ())))
+  > KEL
+  $ cat > aliaselemtype_b.kel <<'KEL'
+  > type Id[A] = A
+  > type P: EffectRow = {Console}
+  > let f(x: () => Unit @ {Print, Id[P]}): Int32 = 1
+  > echoln(show(f(fn() => ())))
+  > KEL
+  $ cat > aliaselemtype_c.kel <<'KEL'
+  > type Id[A: EffectRow] = A
+  > type P: EffectRow = {Console}
+  > let f(x: () => Unit @ {Print, P}): Int32 = 1
+  > echoln(show(f(fn() => ())))
+  > KEL
+  $ inv aliaselemtype_a.kel aliaselemtype_b.kel
+  differ: exit 0 / 1
+  $ diktor --type-check aliaselemtype_b.kel | grep 型エラー
+  ! aliaselemtype_b.kel:3:23: 型エラー: エフェクト行に Type エイリアス Id は置けません(: EffectRow を付けてください)
+  $ diktor --type-check aliaselemtype_c.kel | grep 型エラー
+  ! aliaselemtype_c.kel:1:25: 型エラー: Type エイリアス Id の本体のカインドが Type ではありません: ς1 :: EffectRow(エフェクト行に名前を付けるには : EffectRow を付けてください)
+
+§18.4。型引数の {} は、渡す先のパラメータのカインドに従って読む(§3.2)。Id のパラメータは : EffectRow なので、Id[{}] は空のエフェクト行を指す。
+Callback[{}] を Callback[Id[{}]] に置き換えても、型クラス D の宣言を、Id を使う型クラス C の前に書いても後に書いても、受理される:
 
   $ cat > aliasorder_a.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
-  > type Id[A] = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
   > type class D[A] { val n: (A, Callback[{}]) => Int32 }
   > type class C[A] { val m[X]: (A, Callback[Id[X]]) => Int32 }
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
   $ cat > aliasorder_b.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Int32 @ E)
-  > type Id[A] = A
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
   > type class D[A] { val n: (A, Callback[Id[{}]]) => Int32 }
   > type class C[A] { val m[X]: (A, Callback[Id[X]]) => Int32 }
   > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
   > echoln(show(f(fn() => 1)))
   > KEL
+  $ cat > aliasorder_c.kel <<'KEL'
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A: EffectRow]: EffectRow = A
+  > type class C[A] { val m[X]: (A, Callback[Id[X]]) => Int32 }
+  > type class D[A] { val n: (A, Callback[Id[{}]]) => Int32 }
+  > let f[E](g: () => Int32 @ Id[E]): Int32 @ E = g()
+  > echoln(show(f(fn() => 1)))
+  > KEL
   $ inv aliasorder_a.kel aliasorder_b.kel
-  differ: exit 0 / 1
+  same: exit 0
+  $ inv aliasorder_b.kel aliasorder_c.kel
+  same: exit 0
 
-§18.2 の例外。同じ行変数を、エフェクト行とレコード型の行の両方に使う形である。
-q の行を共有すると、2 回の tie のレコードの行が一致し、フィールド x の型が Int64 に決まる:
+注釈を書かない Id のパラメータへの {} は、空のレコード型と読む。Callback の型引数はエフェクト行なので、D の宣言をどこに書いても型エラーになる:
+
+  $ cat > aliasordertype_a.kel <<'KEL'
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > type class D[A] { val n: (A, Callback[Id[{}]]) => Int32 }
+  > type class C[A] { val m[X]: (A, Callback[X]) => Int32 }
+  > echoln("ok")
+  > KEL
+  $ cat > aliasordertype_b.kel <<'KEL'
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > type Id[A] = A
+  > type class C[A] { val m[X]: (A, Callback[X]) => Int32 }
+  > type class D[A] { val n: (A, Callback[Id[{}]]) => Int32 }
+  > echoln("ok")
+  > KEL
+  $ inv aliasordertype_a.kel aliasordertype_b.kel
+  same: exit 1
+  $ diktor --type-check aliasordertype_a.kel | grep 型エラー
+  ! aliasordertype_a.kel:3:30: 型エラー: 型構成子 Callback の第1引数のカインドが一致しません: EffectRow を期待しましたが {} は Type です
+  $ diktor --type-check aliasordertype_b.kel | grep 型エラー
+  ! aliasordertype_b.kel:4:30: 型エラー: 型構成子 Callback の第1引数のカインドが一致しません: EffectRow を期待しましたが {} は Type です
+
+§18.2。エフェクト行のカインド EffectRow と、レコード型とヴァリアント型の行のカインド Row は別である(§3.2)。
+同じ行変数 E をエフェクト行とレコード型の行の両方に使う tie は、宣言が型エラーになる。
+互いを参照しない s1 と s2 のどちらを先に書いても、拒否される:
 
   $ cat > orderrow_a.kel <<'KEL'
   > let idf[T](x: T): T = x
@@ -1459,11 +1669,46 @@ q の行を共有すると、2 回の tie のレコードの行が一致し、�
   > echoln(show(t()))
   > KEL
   $ inv orderrow_a.kel orderrow_b.kel
-  differ: exit 0 / 0
+  same: exit 1
+  $ diktor --type-check orderrow_a.kel | grep 型エラー
+  ! orderrow_a.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  $ diktor --type-check orderrow_b.kel | grep 型エラー
+  ! orderrow_b.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
 
-§18.2 の文面では除かれない形。Heap の引数が、値の型を含む型 Tag[H] になる。
-Tag[H] は値の型として使わないので、§18.2 の 2 つ目の除外の文には当たらないが、a の型は q の行を共有するかどうかで変わる。
-§18.2 をどう直すかは決まっていない。この組は、いまの動作を記録する:
+レコード型の行変数 R と、エフェクト行の行変数 E を分けた形は、どちらの順序でも受理され、結果も同じである。
+q の行が決めるのは E だけで、フィールド x の型は、それぞれの tie の 1 つ目の引数から決まる:
+
+  $ cat > orderrowsplit_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[R, E](r: {extends R}, f: () => Unit @ E): {extends R} = r
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie({x = 2147483647}, q); let b = tie({x = 1i64}, q); a.x + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderrowsplit_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let tie[R, E](r: {extends R}, f: () => Unit @ E): {extends R} = r
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie({x = 2147483647}, q); let b = tie({x = 1i64}, q); a.x + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderrowsplit_a.kel orderrowsplit_b.kel
+  same: exit 0
+  $ cat orderrowsplit_a.kel.out
+  -2147483648
+
+§18.2。Heap の引数に書けるのは、リージョンだけである(§14.1)。
+値の型を含む型 Tag[H] を Heap の引数に書いた tie は、宣言が型エラーになるので、どちらの順序でも拒否される:
 
   $ cat > orderheaparg_a.kel <<'KEL'
   > let idf[T](x: T): T = x
@@ -1492,4 +1737,518 @@ Tag[H] は値の型として使わないので、§18.2 の 2 つ目の除外の
   > echoln(show(t()))
   > KEL
   $ inv orderheaparg_a.kel orderheaparg_b.kel
-  differ: exit 0 / 0
+  same: exit 1
+  $ diktor --type-check orderheaparg_a.kel | grep 型エラー
+  ! orderheaparg_a.kel:4:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Tag[ς1] :: Type
+  $ diktor --type-check orderheaparg_b.kel | grep 型エラー
+  ! orderheaparg_b.kel:4:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Tag[ς1] :: Type
+
+Tag[H] を値の引数の型に移し、Heap の引数をリージョンのパラメータ K にした形は、どちらの順序でも受理され、結果も同じである:
+
+  $ cat > orderheapargsplit_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > newtype Tag[A] = MkTag
+  > let tie[H, K](x: H, t: Tag[H], f: () => Unit @ Heap[K]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(2147483647, MkTag, q); let b = tie(1i64, MkTag, q); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheapargsplit_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > newtype Tag[A] = MkTag
+  > let tie[H, K](x: H, t: Tag[H], f: () => Unit @ Heap[K]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(2147483647, MkTag, q); let b = tie(1i64, MkTag, q); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderheapargsplit_a.kel orderheapargsplit_b.kel
+  same: exit 0
+  $ cat orderheapargsplit_a.kel.out
+  -2147483648
+
+§18.4 の例外。エイリアスのカインドによって、書けるかどうかが決まる位置(§3.3)。
+リージョンの位置には、どのエイリアスも書けない。空の行 {} は、EffectRow のパラメータへの型引数では空のエフェクト行と読むが、
+Row のエイリアス E0 は、空の行に展開されても、エフェクト行の位置に書けない:
+
+  $ cat > aliasregion_a.kel <<'KEL'
+  > type Id[A] = A
+  > let get[h](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)
+  > echoln(show(run h { get(Ref.new(1)) }))
+  > KEL
+  $ cat > aliasregion_b.kel <<'KEL'
+  > type Id[A] = A
+  > let get[h](r: Ref[Id[h], Int32]): Int32 @ Heap[h] = Ref.get(r)
+  > echoln(show(run h { get(Ref.new(1)) }))
+  > KEL
+  $ cat > aliasempty_a.kel <<'KEL'
+  > type E0: Row = {}
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > let c: Callback[{}] = Callback(fn() => 1)
+  > echoln(c match { case Callback(g) => show(g()) })
+  > KEL
+  $ cat > aliasempty_b.kel <<'KEL'
+  > type E0: Row = {}
+  > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
+  > let c: Callback[E0] = Callback(fn() => 1)
+  > echoln(c match { case Callback(g) => show(g()) })
+  > KEL
+  $ inv aliasregion_a.kel aliasregion_b.kel
+  differ: exit 0 / 1
+  $ inv aliasempty_a.kel aliasempty_b.kel
+  differ: exit 0 / 1
+  $ diktor --type-check aliasregion_b.kel | grep 型エラー
+  ! aliasregion_b.kel:2:15: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
+  $ diktor --type-check aliasempty_b.kel | grep 型エラー
+  ! aliasempty_b.kel:3:17: 型エラー: エフェクト位置に Row エイリアス E0 は使えません(エフェクト行とデータの行は別のカインドです)
+
+以下は、型パラメータのカインドの規則(§3.2)に関わる組である。
+カインドは束縛子に書いたものと、型を書いた位置だけで決まるので、ラベルの順序や宣言の順序は、受理も結果も変えない。
+規則が禁じる形の組は、2 つのプログラムの両方が型エラーになる。
+
+§18.3 のレコード型のラベルの順序。束縛子に [_] を書かない型パラメータには、型引数を付けられない。
+F[Out] と F[F[Out]] をエフェクト行の位置に書いたレコード型は、フィールドの順序によらず拒否される。
+F[_] と書いた形(labelapphk)も、F の引数と結果のカインドが Type なので、順序によらず拒否される:
+
+  $ cat > labelapp_a.kel <<'KEL'
+  > type Out: EffectRow = {Console}
+  > let f[F](x: {a: () => Unit @ F[F[Out]], b: () => Unit @ F[Out]}): Unit = ()
+  > echoln("ok")
+  > KEL
+  $ cat > labelapp_b.kel <<'KEL'
+  > type Out: EffectRow = {Console}
+  > let f[F](x: {b: () => Unit @ F[Out], a: () => Unit @ F[F[Out]]}): Unit = ()
+  > echoln("ok")
+  > KEL
+  $ cat > labelapphk_a.kel <<'KEL'
+  > type Out: EffectRow = {Console}
+  > let f[F[_]](x: {a: () => Unit @ F[F[Out]], b: () => Unit @ F[Out]}): Unit = ()
+  > echoln("ok")
+  > KEL
+  $ cat > labelapphk_b.kel <<'KEL'
+  > type Out: EffectRow = {Console}
+  > let f[F[_]](x: {b: () => Unit @ F[Out], a: () => Unit @ F[F[Out]]}): Unit = ()
+  > echoln("ok")
+  > KEL
+  $ inv labelapp_a.kel labelapp_b.kel
+  same: exit 1
+  $ inv labelapphk_a.kel labelapphk_b.kel
+  same: exit 1
+  $ diktor --type-check labelapp_a.kel | grep 型エラー
+  ! labelapp_a.kel:2:57: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
+  $ diktor --type-check labelapp_b.kel | grep 型エラー
+  ! labelapp_b.kel:2:54: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
+  $ diktor --type-check labelapphk_a.kel | grep 型エラー
+  ! labelapphk_a.kel:2:60: 型エラー: 型引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+  $ diktor --type-check labelapphk_b.kel | grep 型エラー
+  ! labelapphk_b.kel:2:59: 型エラー: 型引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+
+§18.3 のレコード型のラベルの順序と、型宣言のパラメータのカインド。
+labelkind は、型引数に直接書いた {Console} を、E: EffectRow と注釈した Tag に渡す。
+labelid は、@ の右にエイリアスの使用 Id[E] を書く。labelcls は、型クラスのメソッドの型とエフェクトの操作の型に、同じ形を書く。
+どの組も、フィールドの順序によらず受理され、結果も同じである:
+
+  $ cat > labelkind_a.kel <<'KEL'
+  > newtype Tag[E: EffectRow] = Tag
+  > type Test[E: EffectRow] = {a: Tag[{Console}], b: () => Tag[E] @ E}
+  > let t: Test[{Console}] = {a = Tag, b = fn() => { echoln("b"); Tag }}
+  > t.b()
+  > echoln("ok")
+  > KEL
+  $ cat > labelkind_b.kel <<'KEL'
+  > newtype Tag[E: EffectRow] = Tag
+  > type Test[E: EffectRow] = {b: () => Tag[E] @ E, a: Tag[{Console}]}
+  > let t: Test[{Console}] = {a = Tag, b = fn() => { echoln("b"); Tag }}
+  > t.b()
+  > echoln("ok")
+  > KEL
+  $ cat > labelid_a.kel <<'KEL'
+  > type Id[A: EffectRow]: EffectRow = A
+  > type Box[E: EffectRow] = {f: () => Unit @ Id[E], g: () => Unit @ E}
+  > let call[E](r: Box[E]): Unit @ E = { r.f(); r.g() }
+  > call({f = fn() => echoln("a"), g = fn() => echoln("b")})
+  > KEL
+  $ cat > labelid_b.kel <<'KEL'
+  > type Id[A: EffectRow]: EffectRow = A
+  > type Box[E: EffectRow] = {g: () => Unit @ E, f: () => Unit @ Id[E]}
+  > let call[E](r: Box[E]): Unit @ E = { r.f(); r.g() }
+  > call({f = fn() => echoln("a"), g = fn() => echoln("b")})
+  > KEL
+  $ cat > labelcls_a.kel <<'KEL'
+  > newtype Tag[E: EffectRow] = Tag
+  > type class Reader[A] {
+  >   val readTag[E]: (() => A @ E, {a: Tag[{}], b: Tag[E]}) => A
+  > }
+  > type Out: EffectRow = {Console}
+  > effect Test = { op: ({a: Tag[{}], b: Tag[Out]}) => Unit }
+  > echoln("ok")
+  > KEL
+  $ cat > labelcls_b.kel <<'KEL'
+  > newtype Tag[E: EffectRow] = Tag
+  > type class Reader[A] {
+  >   val readTag[E]: (() => A @ E, {b: Tag[E], a: Tag[{}]}) => A
+  > }
+  > type Out: EffectRow = {Console}
+  > effect Test = { op: ({b: Tag[Out], a: Tag[{}]}) => Unit }
+  > echoln("ok")
+  > KEL
+  $ inv labelkind_a.kel labelkind_b.kel
+  same: exit 0
+  $ inv labelid_a.kel labelid_b.kel
+  same: exit 0
+  $ inv labelcls_a.kel labelcls_b.kel
+  same: exit 0
+  $ cat labelkind_a.kel.out labelid_a.kel.out
+  b
+  ok
+  a
+  b
+
+同じ 3 組から注釈を除いた形。注釈を書かないパラメータのカインドは、どのフィールドを先に読んでも Type なので、
+フィールドの順序によらず拒否される:
+
+  $ cat > labelkindtype_a.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type Test[E] = {a: Tag[{Console}], b: () => Tag[E] @ E}
+  > echoln("ok")
+  > KEL
+  $ cat > labelkindtype_b.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type Test[E] = {b: () => Tag[E] @ E, a: Tag[{Console}]}
+  > echoln("ok")
+  > KEL
+  $ cat > labelidtype_a.kel <<'KEL'
+  > type Id[A] = A
+  > type Box[E] = {f: () => Unit @ Id[E], g: () => Unit @ E}
+  > let call[E](r: Box[E]): Unit @ E = { r.f(); r.g() }
+  > call({f = fn() => echoln("a"), g = fn() => echoln("b")})
+  > KEL
+  $ cat > labelidtype_b.kel <<'KEL'
+  > type Id[A] = A
+  > type Box[E] = {g: () => Unit @ E, f: () => Unit @ Id[E]}
+  > let call[E](r: Box[E]): Unit @ E = { r.f(); r.g() }
+  > call({f = fn() => echoln("a"), g = fn() => echoln("b")})
+  > KEL
+  $ cat > labelclstype_a.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type class Reader[A] {
+  >   val readTag[E]: (() => A @ E, {a: Tag[{}], b: Tag[E]}) => A
+  > }
+  > echoln("ok")
+  > KEL
+  $ cat > labelclstype_b.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type class Reader[A] {
+  >   val readTag[E]: (() => A @ E, {b: Tag[E], a: Tag[{}]}) => A
+  > }
+  > echoln("ok")
+  > KEL
+  $ cat > labelefftype_a.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type Out: EffectRow = {Console}
+  > effect Test = { op: ({a: Tag[{}], b: Tag[Out]}) => Unit }
+  > echoln("ok")
+  > KEL
+  $ cat > labelefftype_b.kel <<'KEL'
+  > newtype Tag[E] = Tag
+  > type Out: EffectRow = {Console}
+  > effect Test = { op: ({b: Tag[Out], a: Tag[{}]}) => Unit }
+  > echoln("ok")
+  > KEL
+  $ inv labelkindtype_a.kel labelkindtype_b.kel
+  same: exit 1
+  $ inv labelidtype_a.kel labelidtype_b.kel
+  same: exit 1
+  $ inv labelclstype_a.kel labelclstype_b.kel
+  same: exit 1
+  $ inv labelefftype_a.kel labelefftype_b.kel
+  same: exit 1
+  $ diktor --type-check labelkindtype_a.kel | grep 型エラー
+  ! labelkindtype_a.kel:2:54: 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
+  $ diktor --type-check labelkindtype_b.kel | grep 型エラー
+  ! labelkindtype_b.kel:2:45: 型エラー: エフェクトラベルはこの位置(レコード型)では使えません
+  $ diktor --type-check labelidtype_a.kel | grep 型エラー
+  ! labelidtype_a.kel:2:55: 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
+  $ diktor --type-check labelidtype_b.kel | grep 型エラー
+  ! labelidtype_b.kel:2:51: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: ς1 :: Type
+  $ diktor --type-check labelclstype_a.kel | grep 型エラー
+  ! labelclstype_a.kel:3:49: 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
+  $ diktor --type-check labelclstype_b.kel | grep 型エラー
+  ! labelclstype_b.kel:3:37: 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
+  $ diktor --type-check labelefftype_a.kel | grep 型エラー
+  ! labelefftype_a.kel:3:38: 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+  $ diktor --type-check labelefftype_b.kel | grep 型エラー
+  ! labelefftype_b.kel:3:26: 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+
+§18.2 の宣言の並べ替えと、[_] を書かない型パラメータへの適用。
+h1 の G[E] は、G がエフェクト行を受け取る型構成子 Pr に決まることを当てにした形で、宣言が型エラーになる。
+互いを参照しない s1 と s2 のどちらを先に書いても、拒否される。orderctorinst は、tie の結果の型でインスタンスを選ぶ形である:
+
+  $ cat > orderctor_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G, E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F, G, H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctor_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G, E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F, G, H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctorinst_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G, E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F, G, H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(1, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctorinst_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > type class Sz[T] { val sz: (T) => Int32 }
+  > type instance Sz[Int32] { let sz(x) = 4 }
+  > type instance Sz[Int64] { let sz(x) = 8 }
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G, E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F, G, H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(1, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); sz(a) }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderctor_a.kel orderctor_b.kel
+  same: exit 1
+  $ inv orderctorinst_a.kel orderctorinst_b.kel
+  same: exit 1
+  $ diktor --type-check orderctor_a.kel | grep 型エラー
+  ! orderctor_a.kel:5:17: 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
+  $ diktor --type-check orderctor_b.kel | grep 型エラー
+  ! orderctor_b.kel:5:17: 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
+  $ diktor --type-check orderctorinst_a.kel | grep 型エラー
+  ! orderctorinst_a.kel:8:17: 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
+  $ diktor --type-check orderctorinst_b.kel | grep 型エラー
+  ! orderctorinst_b.kel:8:17: 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
+
+G[_] と F[_] を書いた形も、G[E] の E のカインドが Type に決まり、@ の右に書けないので、どちらの順序でも拒否される。
+型構成子のパラメータを使わず、値の型 H とエフェクト行 E を分けた形(orderctorsplit)は、どちらの順序でも受理され、結果も同じである:
+
+  $ cat > orderctorhk_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G[_], E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F[_], G[_], H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctorhk_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[G[_], E](p: G[E], f: () => Unit @ E): Unit = ()
+  > let tie[F[_], G[_], H](x: H, w: G[F[H]]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctorsplit_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[E](p: Pr[E], f: () => Unit @ E): Unit = ()
+  > let tie[H, E](x: H, w: Pr[E]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s1() = same(p, q)
+  > let s2() = same(Some(mk()), Some(p))
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderctorsplit_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let mk(): () => Unit @ {} = fn() => ()
+  > newtype Pr[E: EffectRow] = Pr(Option[() => Unit @ E])
+  > let h1[E](p: Pr[E], f: () => Unit @ E): Unit = ()
+  > let tie[H, E](x: H, w: Pr[E]): H = { h1(w, fn() => ()); x }
+  > let p = idf(fn() => ())
+  > let q = idf(fn() => ())
+  > let s2() = same(Some(mk()), Some(p))
+  > let s1() = same(p, q)
+  > let t() = { let a = tie(2147483647, Pr(Some(q))); let b = tie(1i64, Pr(Some(q))); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderctorhk_a.kel orderctorhk_b.kel
+  same: exit 1
+  $ inv orderctorsplit_a.kel orderctorsplit_b.kel
+  same: exit 0
+  $ diktor --type-check orderctorhk_a.kel | grep 型エラー
+  ! orderctorhk_a.kel:5:42: 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
+  $ diktor --type-check orderctorhk_b.kel | grep 型エラー
+  ! orderctorhk_b.kel:5:42: 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
+  $ cat orderctorsplit_a.kel.out
+  -2147483648
+
+§18.2 の文の並べ替えと、Heap の引数。値の型を含む型 Option[H] を Heap の引数に書いた tie は、宣言が型エラーになる。
+q の行を、レコードのフィールドを通して共有する形(orderheaprec)、無名関数の仮引数として共有する形(orderheaplam)、
+ローカル関数を通して共有する形(orderheaplocal)のどれでも、文の順序によらず拒否される:
+
+  $ cat > orderheaprec_a.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let same2[E](a: () => Unit @ E, b: () => Unit @ E): Unit = ()
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf({go = fn() => ()})
+  > let q = idf({go = fn() => ()})
+  > let s1() = same2(p.go, q.go)
+  > let s2() = same(Some(mk()), Some(p.go))
+  > let t() = { let a = tie(2147483647, q.go); let b = tie(1i64, q.go); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaprec_b.kel <<'KEL'
+  > let idf[T](x: T): T = x
+  > let same[T](a: T, b: T): T = a
+  > let same2[E](a: () => Unit @ E, b: () => Unit @ E): Unit = ()
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let p = idf({go = fn() => ()})
+  > let q = idf({go = fn() => ()})
+  > let s2() = same(Some(mk()), Some(p.go))
+  > let s1() = same2(p.go, q.go)
+  > let t() = { let a = tie(2147483647, q.go); let b = tie(1i64, q.go); a + 1 }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaplam_a.kel <<'KEL'
+  > let same[T](a: T, b: T): T = a
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let t() = {
+  >   let h = fn(p, q) => {
+  >     same(p, q)
+  >     same(Some(mk()), Some(p))
+  >     let a = tie(2147483647, q); let b = tie(1i64, q); a + 1
+  >   }
+  >   h(fn() => (), fn() => ())
+  > }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaplam_b.kel <<'KEL'
+  > let same[T](a: T, b: T): T = a
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let t() = {
+  >   let h = fn(p, q) => {
+  >     same(Some(mk()), Some(p))
+  >     same(p, q)
+  >     let a = tie(2147483647, q); let b = tie(1i64, q); a + 1
+  >   }
+  >   h(fn() => (), fn() => ())
+  > }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaplocal_a.kel <<'KEL'
+  > let same[T](a: T, b: T): T = a
+  > let same2[E](a: () => Unit @ E, b: () => Unit @ E): Unit = ()
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let t() = {
+  >   let h = fn(p, q) => {
+  >     let w() = p()
+  >     let q2() = q()
+  >     same2(w, q2)
+  >     same(Some(mk()), Some(p))
+  >     let a = tie(2147483647, q2)
+  >     let b = tie(1i64, q2)
+  >     a + 1
+  >   }
+  >   h(fn() => (), fn() => ())
+  > }
+  > echoln(show(t()))
+  > KEL
+  $ cat > orderheaplocal_b.kel <<'KEL'
+  > let same[T](a: T, b: T): T = a
+  > let same2[E](a: () => Unit @ E, b: () => Unit @ E): Unit = ()
+  > let tie[H](x: H, f: () => Unit @ Heap[Option[H]]): H = x
+  > let mk(): () => Unit @ {} = fn() => ()
+  > let t() = {
+  >   let h = fn(p, q) => {
+  >     let w() = p()
+  >     let q2() = q()
+  >     same(Some(mk()), Some(p))
+  >     same2(w, q2)
+  >     let a = tie(2147483647, q2)
+  >     let b = tie(1i64, q2)
+  >     a + 1
+  >   }
+  >   h(fn() => (), fn() => ())
+  > }
+  > echoln(show(t()))
+  > KEL
+  $ inv orderheaprec_a.kel orderheaprec_b.kel
+  same: exit 1
+  $ inv orderheaplam_a.kel orderheaplam_b.kel
+  same: exit 1
+  $ inv orderheaplocal_a.kel orderheaplocal_b.kel
+  same: exit 1
+  $ diktor --type-check orderheaprec_a.kel | grep 型エラー
+  ! orderheaprec_a.kel:4:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type
+  $ diktor --type-check orderheaprec_b.kel | grep 型エラー
+  ! orderheaprec_b.kel:4:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type
+  $ diktor --type-check orderheaplam_a.kel | grep 型エラー
+  ! orderheaplam_a.kel:2:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type
+  $ diktor --type-check orderheaplam_b.kel | grep 型エラー
+  ! orderheaplam_b.kel:2:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type
+  $ diktor --type-check orderheaplocal_a.kel | grep 型エラー
+  ! orderheaplocal_a.kel:3:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type
+  $ diktor --type-check orderheaplocal_b.kel | grep 型エラー
+  ! orderheaplocal_b.kel:3:39: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: Option[ς1] :: Type

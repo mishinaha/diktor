@@ -215,10 +215,10 @@ f の行 Async2 が、操作の返り値の型にある矢印の行(@ を省略�
   ! launder.kel:3:47: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ Cb のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。§9)
   [1]
 
-行を伝えるには、sample.kel §9 の Callback[E] のように行変数を型パラメータに取る。E のカインドは推論で EffectRow に決まる:
+行を伝えるには、sample.kel §9 の Callback[E] のように行変数を型パラメータに取る。E のカインドは、束縛子に E: EffectRow と書いて決める:
 
   $ cat > spec9.kel <<'KEL'
-  > newtype Callback[E] = Callback(() => Unit @ E)
+  > newtype Callback[E: EffectRow] = Callback(() => Unit @ E)
   > let make[E](f: () => Unit @ E): Callback[E] = Callback(f)
   > let fire[E](c: Callback[E]): Unit @ E = c match { case Callback(f) => f() }
   > fire(make(fn() => echo("fired\n")))
