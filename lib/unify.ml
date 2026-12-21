@@ -48,7 +48,7 @@
    | 特徴 | 本章での扱い |
    |---|---|
    | 矢印が 3 要素 | `TArrow` は引数の閉じた `_item` 行、返り値、エフェクト行を持つ |
-   | カインド変数がある | `KVar` があるので、カインドの比較には `same_kind` を使う |
+   | カインド変数がある | `KVar` があるので、カインドは構造の等しさでは比べず、`kind_fits` で調べる |
    | 予約述語 | 数値リテラルの `Integral` / `Fractional` を、クラス制約と同じ集合に入れる |
    | `Rigid` が 2 役 | スコーレム定数(スコープの中で固定した型を表す定数。コードでは `Rigid`)が、`run` のリージョン変数と、注釈の検査で固定する型パラメータの両方を表す |
    | 多パラメータ型クラスを持たない | 型スキーム専用の型を持たない |
@@ -73,17 +73,16 @@ open Type
    高カインドの型変数への適用 `F[A]` では `F` のカインドと照合する。
    どちらも、型引数を読んだその場で照合する。
 
-   `drop_arrows` には `KVar` の場合がある。
+   `drop_arrows` は矢印の左を捨て、右だけを返す。
+   矢印でないカインドに型引数が付いていれば、型エラーにする。
+   未解決のカインド変数 `KVar` も、矢印でないカインドである。
    関数の型パラメータの束縛子は、`[A]` も `[R]` も `[E]` も同じ書き方で書けて、
-   そのときは、型なのか行なのかが使われた位置からしか分からない。
-   `F[_]` のように `[_]` が書いてあれば、その場でカインドが `KArrow` に決まる。
-
-   そのため、型引数を適用する時点で、適用される型のカインドがまだ分からないことは普通に起きる。
-   `drop_arrows` は `KVar` に出会うと、
-   その `KVar` を `KArrow (新しいカインド変数, 新しいカインド変数)` に決めて先へ進む。
-   本実装のカインド推論はこれだけである。
-   ここで決めた定義域を型引数と照合するのは、上に書いたとおり精緻化の側である。
-   `drop_arrows` 自身は矢印の左を捨て、右だけを返す。
+   そのときは、型なのか行なのかが使われた位置からしか分からないので、カインド変数を持つ。
+   しかし、型構成子の型パラメータは `F[_]` のように `[_]` を付けて書き、
+   そのカインドは書いた時点で `KArrow` に決まる。
+   カインド変数が `KArrow` に決まることはない(第1章 §1.3)。
+   `[_]` を付けない型パラメータに型引数を付けた形は、
+   第11章の `elab_type` が、型を組み立てる前に専用の診断で型エラーにする。
    未解決のまま残った `KVar` は、第1章の `default_kind` が `KStar` に決める(既定化、defaulting)。
    既定化の時期は型パラメータの種類で異なり、第1章 §1.6 にまとめてある。
 
@@ -100,12 +99,7 @@ let rec drop_arrows k n =
   else
     match kind_repr k with
     | KArrow (_, r) -> drop_arrows r (n - 1)
-    | KVar r ->
-        (* 使われた位置でカインドを確定させる *)
-        let res = new_kind_var () in
-        set_klink r (Some (KArrow (new_kind_var (), res)));
-        drop_arrows res (n - 1)
-    | KStar | KRow -> type_error "型構成子ではない型に型引数が適用されています"
+    | KStar | KRow | KVar _ -> type_error "型構成子ではない型に型引数が適用されています"
 
 let var_info_of r = match !r with Unbound i | Generic i | Rigid i -> i | Link _ -> bug "var_info_of: Link"
 
@@ -234,7 +228,7 @@ let rec occurs_adjust tv lvl t =
    `t` の形で場合分けして解決する。
 
    最初にカインドを調べる。
-   ここで `=` ではなく `same_kind` を使う理由は §8.6 で述べる。
+   ここで `=` ではなく `kind_fits` を使う理由は §8.6 で述べる。
 
    | `t` の形 | 処理 |
    |---|---|
@@ -521,7 +515,7 @@ let rec add_class ?via t c =
     in
     type_error (mk shown ^ suffix ^ match advice with None -> "" | Some a -> "。" ^ a)
   in
-  if not (same_kind ci.ci_param_kind (kind_of t)) then
+  if not (kind_fits ci.ci_param_kind (kind_of t)) then
     type_error
       ("クラス " ^ display_of c ^ " は " ^ show_kind ci.ci_param_kind ^ " のクラスですが、" ^ show t ^ " に要求されました");
   match repr t with
@@ -596,7 +590,7 @@ let settle_deferred ?(keep = fun _ -> false) ~since () =
    `bind` は次の 4 つの手順を、この順に行う。
    順序を入れ替えると正しく動かない。
 
-   1. `same_kind` でカインドが一致するかを調べ、あわせて `KVar` を解決する
+   1. `kind_fits` でカインドが一致するかを調べる
    2. `occurs_adjust` で occurs check、レベル調整、脱出検査を行う
    3. 変数に付いていた制約を、代入する型へ伝播する(`add_class`)
    4. `Link` を張る
@@ -617,7 +611,7 @@ let settle_deferred ?(keep = fun _ -> false) ~since () =
 let bind v t =
   match !v with
   | Unbound ({ vlevel; vkind; vcls; _ } as i) ->
-      if not (same_kind vkind (kind_of t)) then
+      if not (kind_fits vkind (kind_of t)) then
         type_error ("カインドが一致しません: " ^ show (TVar v) ^ " :: " ^ show_kind vkind ^ " と " ^ show t);
       occurs_adjust v vlevel t;
       List.iter
@@ -684,15 +678,15 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
    行変数のレベルで作った新しい変数は、呼び出し元の `unify` が `bind` を通して相手の型と単一化する。
    そのとき `occurs_adjust` が実行され、相手の型に含まれる変数のレベルも下がる。
 
-   ### 注意点 2:行変数のカインドは same_kind で調べる
+   ### 注意点 2:行変数のカインドは kind_fits で調べる
 
-   変数が行変数かどうかは、`vkind = KRow` という構造の比較ではなく、`same_kind` で判定する。
+   変数が行変数かどうかは、`vkind = KRow` という構造の比較ではなく、`kind_fits` で判定する。
    第11章(elab.ml)の `make_rigids` は、
    arity が 0 でカインドの注釈もない型パラメータ(`let fst[A, R](...)` の `R` のような束縛子)に、
    `new_kind_var ()` を渡す。
    §8.1 で述べたとおり、束縛子のカインドは使われた位置で決まるからである。
    この `R` が行の位置で使われると、そのカインドは `KStar` でも `KRow` でもなく、
-   リンク先が `KRow` である `KVar` になる。
+   集合が `KRow` だけになった `KVar` になる。
    構造の比較ではこれを行変数と判定できない。
 
    構造の比較で判定すると、仕様の中心的な例が型エラーになる。
@@ -702,14 +696,15 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
    もう 1 つは、sample.kel:209-215 の `describe` に `#Other` を渡す例で、
    構造的ヴァリアントの残りの行を使う。
    この呼び出しは `test/verify_fixes.t` にある。
-   第1章(syntax.ml)の `default_kind` が `KVar` を `KStar` に決めるまで(時期は第1章 §1.6)、
-   カインドは決まっていないことがある。
-   `vkind` に入った `KVar` は、カインドが決まった後も既定化した後も、
-   リンクを持つ `KVar` のまま残る。
-   そのため、カインドは構造では比較せず、`same_kind` で比較する。
+   `vkind` に入った `KVar` は、カインドが決まった後も既定化した後も、`KVar` のまま残る。
+   そのため、カインドは構造では比較しない。
 
-   `same_kind` は比較しながら `KVar` を相手のカインドに単一化するので、
-   ここを通った時点で `R` のカインドが `Row` に決まる。 *)
+   `kind_fits` は変数を書き換えない。
+   単一化は、型パラメータのカインドを決めない。
+   値の本体での使い方は、型注釈を除いて、カインドの手がかりにならないからである(LangSpec §3.2)。
+   型パラメータが単一化する型に現れるのは、型注釈に書かれたときだけである。
+   型注釈を読む第11章の関数は、型パラメータを読んだその場で、書かれた位置のカインドに決める(第1章の `same_kind`)。
+   したがって、ここに来る `R` のカインドは、すでに決まっている。 *)
 
 (* 最も左の label を先頭へ移し、(フィールド型, 残り) を返す。
    新しい変数は行変数自身のレベルで作る(§8.6 の注意点 1) *)
@@ -722,10 +717,10 @@ let rec rewrite_row row label =
       (f2, TRowExtend (l, f, rest2))
   | TVar v -> (
       match !v with
-      (* カインドは構造の比較でなく same_kind で調べる。[R] のような arity 0 の
+      (* カインドは構造の比較でなく kind_fits で調べる。[R] のような arity 0 の
          型パラメータは new_kind_var() を受け取り、行の位置で使われると
-         KVar{→KRow} になるので、KRow との構造の比較では行変数と判定できない *)
-      | Unbound { vlevel; vkind; vcls; _ } when same_kind vkind KRow ->
+         集合が KRow だけの KVar になるので、KRow との構造の比較では行変数と判定できない *)
+      | Unbound { vlevel; vkind; vcls; _ } when kind_fits vkind KRow ->
           let f2 = new_var vlevel in
           let rest2 = new_row_var vlevel in
           let ext = TRowExtend (label, f2, rest2) in
@@ -733,7 +728,7 @@ let rec rewrite_row row label =
           List.iter (fun c -> add_class ext c) vcls;
           set_tv v (Link ext);
           (f2, rest2)
-      | Rigid { vkind; _ } when same_kind vkind KRow ->
+      | Rigid { vkind; _ } when kind_fits vkind KRow ->
           (* 注釈で固定された行にはラベルを追加できない。高階のエフェクト
              注釈を書き間違えたときに最初に出る診断なので、「行型では
              ありません: ς1」ではなく原因を述べる。§8.8 の Heap の

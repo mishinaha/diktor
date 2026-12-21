@@ -749,15 +749,13 @@ let check_pub_annots ~tparams ~params ~ret =
    この違いは型の表示では区別できず、値を入れて初めて分かる(`test/kinds.t` の rowarg)。
 
    読み方を選ぶ判定には `kind_repr` の構造の一致を使い、照合には `same_kind` を使う。
-   カインドは原則として `same_kind` で比較する(第1章 §1.6)が、読み方を選ぶ判定はその例外である。
-   `same_kind` は未確定のカインド変数 `KVar` を比較対象のカインドに決めるので、
-   判定は、カインドを決めない構造の一致で行う。
-   同じ理由で `same_kind` を避ける箇所は、ほかに 3 つある。
-   型引数の照合(`arg_kind_ok`)と、レコード行の `extends` の右とヴァリアント型の末尾は、
-   型変数への適用だけを構造の一致で調べる。
-   §11.6 の `elab_eff` の最後の分岐は、読んだ結果をすべて構造の一致で調べる。
-   照合のほうは、`KVar` を決めてよい。
-   関数の型パラメータのように、カインドが未確定の型引数は、照合でパラメータのカインドに決まる。
+   型構成子と型エイリアスのパラメータのカインドは、登録の時点で決まっているので、
+   判定の対象に未解決のカインド変数 `KVar` は来ない。
+   §11.6 の `elab_eff` の最後の分岐も、読んだ結果を構造の一致で調べる。
+   照合は `KVar` を決める。
+   関数の型パラメータのように、カインドが未解決の型引数は、照合でパラメータのカインドに決まる(第1章 §1.6)。
+   型パラメータのカインドは基底のカインドにしか決まらないので、
+   型構成子を取るパラメータに、`[_]` を書かない型パラメータを渡した形は、この照合で型エラーになる。
 
    名前は次の優先順位で引く。
 
@@ -780,7 +778,10 @@ let check_pub_annots ~tparams ~params ~ret =
    グローバルな名前でもう一度引く点が、型の位置と違う。
 
    `EApply` で適用される側が型パラメータのときだけは、扱いが違う。
-   `tapp` で適用を組み立て、カインドは使用時に `kind_of` と `drop_arrows` が決める。
+   `tapp` で適用を組み立て、カインドは使用時に `kind_of` と `drop_arrows` が求める。
+   適用される側は、束縛子に `F[_]` と書いた型パラメータでなければならない。
+   `[_]` を書かない型パラメータに型引数を付けた形(`let f[F, E](x: F[E])`)は、
+   どの宣言でも型エラーである(LangSpec §3.2)。
    高カインド型(`F[_]`)の実装は、ほぼこれだけである。
    型レベルのλを持たないので、`f a ~ List Int` は `f ~ List, a ~ Int` に構造的に分解でき、
    単一化は一階のままで済む。
@@ -837,19 +838,14 @@ let check_pub_annots ~tparams ~params ~ret =
 
 (* 値の型の位置のカインドの照合と、エフェクト位置のカインドの照合が共通に使う診断。
    what は、検査する型を指す名詞句で、「… の型」か「型注釈」で終わる。
-   カインドが未確定の KVar のときは、メッセージにカインドを添えない。
-   KVar を ?k997 の形で表示すると、その番号がプレリュードの行数で変わるからである。
+   カインドが未解決の KVar のときは、メッセージにカインドを添えない。
    値の型の位置の照合は same_kind で行うので、KVar は Type に決まって照合に通り、
    この分岐は実行されない。
-   この分岐が実行されるのは、構造の一致で判定するエフェクト位置だけだが、
-   メッセージを作る箇所を 1 つにまとめている *)
+   構造の一致で判定するエフェクト位置にも、未解決のカインドを持つ型は来ない(§11.6) *)
 let kind_error what ~expected ty =
   let k = kind_repr (Unify.kind_of ty) in
   let annot = match k with KVar _ -> "" | _ -> " :: " ^ show_kind k in
   type_error (what ^ "のカインドが " ^ expected ^ " ではありません: " ^ Show.show ty ^ annot)
-
-(* 型のカインドが未確定の KVar なら真を返す。型変数への適用 F[E] のカインドがそうなる *)
-let unresolved_kind ty = match kind_repr (Unify.kind_of ty) with KVar _ -> true | _ -> false
 
 let check_value_kind what ty = if not (same_kind (Unify.kind_of ty) KStar) then kind_error what ~expected:"Type" ty
 
@@ -863,7 +859,7 @@ let check_value_kind what ty = if not (same_kind (Unify.kind_of ty) KStar) then 
    本体が型構成子のエイリアス(type Q[F[_]] = F)も、宣言の位置でエラーにする。
    型エイリアスの結果のカインドは、Type、EffectRow、Row のどれかだからである。
    カインドは same_kind で照合せず kind_repr で調べるだけなので、
-   未確定のカインド変数を決めてしまうことはない *)
+   未解決のカインド変数を決めてしまうことはない *)
 let check_alias_body_kind name ty =
   match kind_repr (Unify.kind_of ty) with
   | KRow ->
@@ -917,7 +913,8 @@ let written_kind (tp : type_param) =
 
 (* 関数、メソッド、extern、ローカル関数の型パラメータのカインド。
    注釈か [_] があれば、書いた形で決まる。
-   どちらもなければカインド変数にし、使われた位置から推論する *)
+   どちらもなければカインド変数にし、使われた位置から推論する。
+   カインド変数は、基底のカインドのどれかに決まり、型構成子のカインドには決まらない *)
 let fn_kind (tp : type_param) =
   if kind_annot tp <> None || tp.tp_arity > 0 then written_kind tp else new_kind_var ()
 
@@ -986,13 +983,25 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
   | T.EApply ((_, T.EIdent (LongId [ n ])), args) -> (
       match SMap.find_opt n env.types with
       | Some t ->
-          (* 高カインドの型変数への適用。カインドは使用時に kind_of と drop_arrows が決める。
+          (* 高カインドの型変数への適用。
+             適用される側の型パラメータは、束縛子に [_] を書いたものでなければならない。
+             [_] を書かない型パラメータのカインドは、型構成子のカインドにならないからである。
+             カインドは使用時に kind_of と drop_arrows が求める。
              drop_arrows は定義域を捨てるので、定義域はここでしか照合できない。
              acc は tapp に渡す前の適用される側の型で、acc' は tapp の結果である。
              適用される側が TCon なら、tapp は引数を TCon の引数の末尾に加える(§1.7)。
-             kind_of acc' を先に呼ぶのは、acc のカインドがまだ KVar のときに、drop_arrows に
-             そのカインドを KArrow(新しい変数, 新しい変数)に決めさせるためである。
-             その後で kind_of acc を調べると、定義域を取り出せる *)
+             kind_of acc' を呼ぶのは、束縛子に書いた個数より多い型引数を、drop_arrows に
+             型エラーにさせるためである *)
+          (match repr t with
+          | TVar r -> (
+              match kind_repr (Unify.var_info_of r).vkind with
+              | KArrow _ -> ()
+              | _ ->
+                  type_error
+                    ("型パラメータ " ^ n ^ " に型引数は付けられません(型構成子のパラメータは、束縛子に " ^ n ^ "["
+                    ^ String.concat ", " (List.map (fun _ -> "_") args)
+                    ^ "] と書いてください)"))
+          | _ -> ());
           List.fold_left
             (fun acc a ->
               let at = elab_type env level ~expanding a in
@@ -1131,10 +1140,6 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
             if is_row_alias env t then type_error "extends の右に EffectRow の型エイリアスは書けません";
             match repr tt with
             | TRecord row -> row (* {x: T extends Point}: レコード型の行を後ろにつなぐ *)
-            | TApp _ as t' when unresolved_kind t' ->
-                (* 型変数への適用 F[E] の結果のカインドは未確定の KVar である。
-                   same_kind で Row に決めず、§11.5 の arg_kind_ok と同じくエラーにする *)
-                kind_error "extends の右の型" ~expected:"Row" t'
             | t' ->
                 if Unify.kind_of t' = KRow || same_kind (Unify.kind_of t') KRow then t'
                 else type_error "extends の右は行かレコード型でなければなりません")
@@ -1178,9 +1183,6 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
                     let _, tail = row_fields row in
                     if (not is_last) && repr tail <> TRowEmpty then type_error "ヴァリアント型の途中の要素は閉じていなければなりません"
                     else row
-                | TApp _ as t' when unresolved_kind t' ->
-                    (* 型変数への適用 F[E] は、extends の右と同じく構造の一致で調べる *)
-                    kind_error "ヴァリアント型の末尾の型" ~expected:"Row" t'
                 | t' ->
                     if same_kind (Unify.kind_of t') KRow then
                       if is_last then t' else type_error "ヴァリアント型の途中に行変数は置けません"
@@ -1296,10 +1298,10 @@ and elab_value_type env level ~expanding what t =
    診断も読みやすい。
    どちらで読むかの判定は kind_repr の構造の一致で行い、same_kind は使わない。
    newtype と型エイリアスのパラメータのカインドは、登録の時点で決まっている(§11.31)ので、
-   判定の対象に未確定のカインド変数は来ない(§1.6 の原則の例外)。
-   照合には same_kind を使ってよく、関数の型パラメータのように、カインドが未確定の型引数は、
+   判定の対象に未解決のカインド変数は来ない。
+   照合には same_kind を使い、関数の型パラメータのように、カインドが未解決の型引数は、
    この照合でパラメータのカインドに決まる。
-   ただし型変数への適用 F[E] だけは、arg_kind_ok が構造の一致で調べる。
+   呼び出し元が引数の個数を先に調べるので、k の矢印は args の個数だけある。
    elab_eff を ~check_row:false で呼ぶのは、読んだ結果が行にならなかったことを、
    すぐ下の照合が型構成子名と引数の位置を添えて報告するからである。
    elab_eff の側の検査を止めないと、
@@ -1309,7 +1311,9 @@ and elab_con_args env level ~expanding cname k args =
   let rec go k i = function
     | [] -> []
     | a :: rest ->
-        let pk, kr = match kind_repr k with KArrow (a', r) -> (a', r) | _ -> (new_kind_var (), KStar) in
+        let pk, kr =
+          match kind_repr k with KArrow (a', r) -> (a', r) | _ -> bug ("elab_con_args: " ^ cname ^ " の引数がカインドの矢印より多い")
+        in
         let a = check_no_hole a in
         let t =
           match kind_repr pk with KRow -> elab_eff ~check_row:false env level ~expanding a | _ -> elab_type env level ~expanding a
@@ -1322,28 +1326,20 @@ and elab_con_args env level ~expanding cname k args =
   go k 0 args
 
 (* 型引数のカインドを照合する。elab_con_args と expand_alias が共通に使う。
-   照合は same_kind で行うが、Row のパラメータに型変数への適用(F[E])を渡した形だけは、
-   読んだ結果のカインドを構造の一致で調べる。
-   arity 0 の束縛子に引数を付けると、drop_arrows が結果のカインドを新しい KVar にする。
-   これを same_kind で照合すると、検査ではなく Row への既定化になる。
-   F のカインドが「何かを取って Row を返す」に固定されるが、
-   そのようなカインドの型構成子は言語にないので、
-   閉じた行を渡す使用点で、内部名を含む単一化のエラーになる。
-   §11.6 の elab_eff の最後の分岐が @ F[E] をエラーにするのと同じ規則である。
-   型変数そのもの(エイリアスの展開結果が型パラメータそのものになる形を含む)は、
-   same_kind で Row に決めてよい。
-   それは行変数のカインドの推論である *)
-and arg_kind_ok pk t =
-  match (kind_repr pk, repr t) with
-  | KRow, TApp _ -> kind_repr (Unify.kind_of t) = KRow
-  | _ -> same_kind pk (Unify.kind_of t)
+   照合は same_kind で行う。
+   カインドが未解決の型パラメータ(エイリアスの展開結果が型パラメータそのものになる形を含む)は、
+   この照合でパラメータのカインドに決まる。
+   それは型パラメータのカインドの推論である。
+   型変数への適用 F[E] のカインドは Type か型構成子のカインドなので、行のパラメータには渡せない *)
+and arg_kind_ok pk t = same_kind pk (Unify.kind_of t)
 
-(* カインドが未確定のときは、kind_error が :: を添えないのと同じ理由(§11.3)で、
-   カインドを表示しない *)
+(* 照合が失敗したときに、型引数のカインドが未解決なのは、
+   型構成子を取るパラメータに、[_] を書かない型パラメータを渡したときだけである。
+   未解決のカインドは基底のカインドのどれとも合うので、基底のカインドのパラメータとの照合は失敗しない *)
 and arg_kind_mismatch pk t =
   let k = kind_repr (Unify.kind_of t) in
   show_kind pk ^ " を期待しましたが " ^ Show.show t
-  ^ match k with KVar _ -> " は行になりません" | _ -> " は " ^ show_kind k ^ " です"
+  ^ match k with KVar _ -> " は型構成子になりません(束縛子に [_] を書いていない型パラメータです)" | _ -> " は " ^ show_kind k ^ " です"
 
 and check_no_hole ((_, te) as t : T.type_exp) =
   match te with T.EHole -> type_error "_ はこの位置では使えません(インスタンスの対象の型の List[_] 専用)" | _ -> t
@@ -1561,18 +1557,15 @@ and expand_alias env level ~expanding info args =
    (`test/visibility.t` の visrow6 から visrow11)。
 
    1 の判定に `same_kind` を使うのは、arity 0 の型パラメータのカインドが、
-   宣言時には未確定(`KVar`)だからである。
+   宣言時には未解決(`KVar`)だからである。
    `[E]` と書いただけでは行なのか型なのか分からず、使われた位置で決まる。
    構造の一致で `KRow` かどうかを調べると、まだ `KVar` のままの行変数を漏らす。
-   第8章の `rewrite_row` も、同じ理由で `same_kind` を使う(§8.6)。
+   この判定が、エフェクト位置に書いた型パラメータのカインドを行に決める。
 
-   カインドを `same_kind` で比べるという原則には、例外が 2 つある。
+   カインドを構造の一致で調べる箇所は 2 つある。
    §11.5 の `elab_con_args` が型引数を型として読むか行として読むかを決める判定
    (同じ節の `expand_alias` も同じ規則で判定する)と、後で説明する最後の分岐の照合である。
-   型変数への適用 `F[E]` を行の位置で調べる箇所(§11.5 の `arg_kind_ok`、
-   レコード行の `extends` の右、ヴァリアント型の末尾)も、最後の分岐と同じ規則で構造を調べる。
-   どれも、`same_kind` が `KVar` を決めると未確定のカインドが固定されてしまう位置で、
-   構造で比べてよい理由をそれぞれの箇所に書いてある。
+   どちらにも、未解決のカインドは来ない。
 
    引数を取るラベルは `Heap[h]` だけで、ほかのラベルに引数を付けるとエラーにする(`elab_label_arg`)。
    行のラベルが持つ型がそのままエフェクトのパラメータで、
@@ -1649,29 +1642,18 @@ and expand_alias env level ~expanding info args =
    失敗しないこの検査は、念のために残してある。
 
    最後の分岐の照合だけは `kind_repr` の構造の一致で判定し、`same_kind` を使わない。
-   エフェクト位置ではカインドを推論させないためである。
    型パラメータだけを書いた形は 1 の判定が処理し、そこでは `same_kind` を使って、
    カインドがまだ `KVar` の型パラメータも行変数として受理する。
-   最後の分岐にも、カインドが未確定のまま来るものがある。
-   arity 0 の束縛子への適用(`let f[F, E](x: Int32): Int32 @ F[E]`)で、
-   `drop_arrows` が束縛子のカインドを `KArrow (KVar, KVar)` に決め、
-   その結果の側の新しい `KVar` が来る。
+   最後の分岐には、カインドが未解決のまま来るものがない。
+   型パラメータへの適用(`let f[F[_], E](x: Int32): Int32 @ F[E]`)のカインドは `Type` である。
    関数の型パラメータにエイリアスを適用した形(`type Id[A] = A` に対する `@ Id[X]`)では、
-   引数の照合が `X` のカインドを `Type` に決めるので、未確定のまま来ることはない。
-   つまり、構造で比べるのは、この分岐に未確定のカインドが来ないからではなく、来るからである。
-   ここで `same_kind` を呼ぶと、それは検査ではなく `Row` への既定化になる。
-   `F[E]` なら `F` のカインドが「Type を取って Row を返す」に固定されるが、
-   そのようなカインドの型構成子は言語にないので、
-   閉じた行を渡すと内部名を含む単一化のエラーになる `f` が、宣言として受理されてしまう。
-   カインドが未確定のときは、メッセージに `:: <カインド>` を添えない。
-   内部の連番を表示すると、番号がプレリュードの行数で変わり、診断が再現しなくなるからである
-   (§11.3 の `kind_error`)。
+   引数の照合が `X` のカインドを `Type` に決める。
+   どちらも、行でないので型エラーになる。
 
    この照合は、`?check_row` に false を渡すと行わない。
    false を渡すのは、型引数を読む 2 か所(`elab_con_args` と `expand_alias`)だけである。
    そこでは呼び出し元が、`型構成子 Callback の第1引数のカインドが一致しません` のように、
    型構成子名と引数の位置を添えて報告する(`test/kinds.t` の nest2)。
-   呼び出し元の照合(`arg_kind_ok`)も、型変数への適用にはこの分岐と同じ構造の一致を使う。
    既定値が `true` なので、`?check_row` を渡さない呼び出しはすべて照合する。
 
    エフェクト位置に名前や適用を書き、読んだ結果が行にならなかったときの診断は 3 通りある。
@@ -1748,7 +1730,7 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
                下の検査は、最後の分岐の照合が先にエラーにするので失敗しないが、
                念のために残してある(§11.6) *)
             let tt = elab_eff env level ~expanding t in
-            if same_kind (Unify.kind_of tt) KRow then tt else type_error "extends の右は行でなければなりません")
+            if kind_fits (Unify.kind_of tt) KRow then tt else type_error "extends の右は行でなければなりません")
       in
       List.fold_right
         (fun elem acc ->
@@ -1794,9 +1776,8 @@ and elab_eff ?(check_row = true) env level ~expanding ((_, te) as t : T.type_exp
          このうち型引数の経路は ~check_row:false を渡すので照合しない。
          修飾した EffectRow エイリアス(M.W / M.W[E])はこの分岐で正しく行になるので、
          エラーにはせず、読んだ結果のカインドを照合する。
-         判定は kind_repr の構造の一致で行い、same_kind は使わない。
-         カインドが未確定のまま来る経路があり(型変数への適用 F[E])、
-         same_kind で調べると、検査ではなく Row への既定化になるからである(§11.6) *)
+         判定は kind_repr の構造の一致で行う。
+         この分岐に、カインドが未解決の型は来ない(§11.6) *)
       let ty = elab_type env level ~expanding t in
       if check_row && kind_repr (Unify.kind_of ty) <> KRow then kind_error "エフェクト位置の型" ~expected:"Row" ty;
       ty
@@ -2089,13 +2070,13 @@ let check_tparam_constraints ~rigids dps =
     rigids
 
 (* 型パラメータ name に付けた制約のクラス c が、name のカインド kind を取ることを検査する。
-   kind は既定化した後のカインドなので、same_kind は比較だけを行う。
+   どちらのカインドも決まっているので、変数を書き換えない kind_fits で調べる。
    行変数に付けた型クラスの制約(LangSpec §12.1)も、この検査でエラーになる。
    クラスパラメータのカインドは Row にならないからである(§11.33)。
    who は、診断で name の前に置く語である *)
 let check_constraint_kind ~who name c kind =
   match Decls.find_class c with
-  | Some ci when not (same_kind ci.Decls.ci_param_kind kind) ->
+  | Some ci when not (kind_fits ci.Decls.ci_param_kind kind) ->
       type_error
         (who ^ " " ^ name ^ " に " ^ display_of c ^ " 制約を付けられません(クラス " ^ display_of c ^ " は "
        ^ show_kind ci.Decls.ci_param_kind ^ " のクラスですが、" ^ name ^ " のカインドは " ^ show_kind kind ^ " です)")
@@ -3576,6 +3557,7 @@ and method_scheme cls m =
    カインドは、`F[_]` と書くか、カインドの注釈(`[E: EffectRow]`)を書けば、その場で決まる(`fn_kind`)。
    `[A]` や `[E]` のようにどちらもなければ、カインド変数にしておき、
    使われた位置(`extends` の右か `@` の右か)で決める。
+   カインド変数は、型構成子のカインドには決まらない。
    未解決のまま残ったカインドは、
    スコーレム定数を解放するとき(§11.27 の `release_rigids`)に `KStar` に決める(既定化)。
 
@@ -4780,7 +4762,7 @@ let initial_env () =
    検査しないと、行カインドのパラメータや `EffectRow` エイリアスがそのまま値の型になり、
    値を作る箇所までエラーにならない。
    `newtype Bad[E: EffectRow] = Bad(() => Unit @ E, E)` は、第 2 フィールドでエラーになる。
-   判定には `same_kind` を使うが、パラメータのカインドは決まっているので、判定がカインドを決めることはない。
+   パラメータのカインドは決まっているので、この検査がカインドを決めることはない。
 
    この検査は、値の型の位置に対する一般の検査(§11.3)を、
    コンストラクタのフィールドに適用したものである。
@@ -4992,7 +4974,6 @@ let binding_name (b : T.let_binding') = match snd b.T.lb_name with T.PVar x -> S
    パラメータは、個数だけでなくカインドも決まっている。
    `tp_arity` が 0 なら `KStar`、`F[_]` なら `[_] Type` である。
    一般には、`tp_arity` 個の `Type` を取って `Type` を返すカインドになる。
-   newtype の束縛子と違い、クラスパラメータは `KVar` を経由しない(§1.12)。
    カインドをこう固定しているので、クラスパラメータは `EffectRow` を取れない。
    カインドを固定する理由は、インスタンス表のキー(§11.34)にある。
    インスタンス表のキーは(クラス, 型構成子)の組で、
@@ -5323,7 +5304,7 @@ let register_class env (c : T.class_decl') =
    これを同じカインドの規則から導かれることとして書いている(sample.kel:401-403)。
    仕様の文の主語は「インスタンスの対象の型のカインド」で、
    対象の型のカインドをクラスパラメータのカインドと比べる検査
-   (`register_instance` の `same_kind`)がこれに相当する。
+   (`register_instance` の `kind_fits`)がこれに相当する。
    ユーザから見えるのは `Callback` を `Functor` にできないという制限だけだが、
    仕様がこれを書いているので、この制限は実装の都合ではなく言語の規則である。 *)
 
@@ -5415,21 +5396,26 @@ let register_instance (i : T.instance_decl') =
   if not (Hashtbl.mem Decls.con_kinds con) then type_error ("未知の型構成子: " ^ display_of con);
   (* 対象の型のカインドは、型構成子を束縛子の個数だけ適用した後のカインドである。
      このカインドを求めながら、束縛子のカインドが、型構成子がその位置に要求する
-     カインドと一致することも検査する([F[_]: C] を List[_] の穴には対応させられない) *)
+     カインドと一致することも検査する([F[_]: C] を List[_] の穴には対応させられない)。
+     [_] を書かない束縛子は、型構成子を取る位置には対応させられない。
+     どちらのカインドも決まっているので、変数を書き換えない kind_fits で調べる *)
   let rec head_kind k tps =
     match tps with
     | [] -> k
     | tp :: rest -> (
         match kind_repr k with
         | KArrow (a, r) ->
-            let kb = if tp.tp_arity > 0 then k_arrow tp.tp_arity else new_kind_var () in
-            if not (same_kind a kb) then
+            let fits =
+              if tp.tp_arity > 0 then kind_fits a (k_arrow tp.tp_arity)
+              else match kind_repr a with KArrow _ -> false | KStar | KRow | KVar _ -> true
+            in
+            if not fits then
               type_error
                 ("インスタンスの型パラメータ " ^ tp.tp_name ^ " のカインドが対象の型 " ^ display_of con ^ " の引数と一致しません");
             head_kind r rest
         | _ -> bug "instance: 束縛子が対象の型のアリティを超えています(D96 の検査が先にエラーにするはず)")
   in
-  if not (same_kind ci.Decls.ci_param_kind (head_kind (Decls.con_kind con holes) i.T.ins_tparams)) then
+  if not (kind_fits ci.Decls.ci_param_kind (head_kind (Decls.con_kind con holes) i.T.ins_tparams)) then
     type_error
       ("インスタンスの対象の型 " ^ display_of con ^ " のカインドがクラス " ^ i.T.ins_class ^ " のパラメータと一致しません");
   (* 前提は(引数位置, クラス)の組である。束縛子 i は対象の型の引数位置 i に対応するので、

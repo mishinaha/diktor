@@ -258,7 +258,23 @@ module Type = struct
    使われた位置から決まらずに残った `KVar` は、`KStar` に決める。
    これを既定化(defaulting)と呼ぶ(既定化の時期は §1.6 で述べる)。
    カインドの推論は、カインドの単一化と、残ったカインド変数の既定化だけで行う。
-   カインド多相(PolyKinds)は扱わない。 *)
+   カインド多相(PolyKinds)は扱わない。
+
+   型構成子でないカインド(`KStar` と `KRow`)を**基底のカインド**と呼ぶ。
+   カインド変数が取れるのは、基底のカインドだけである。
+   `[_]` を書かない束縛子は型構成子にならない(LangSpec §3.2)ので、
+   カインド変数が `KArrow` に決まることはない。
+   `KArrow` の中にカインド変数が現れることもない。
+   型構成子のカインドは、どれも書いた形から作るからである。
+
+   カインド変数は、取りうる基底のカインドの集合 `k_set` を持つ。
+   集合は、基底のカインドごとに 1 ビットを割り当てた整数で表す(§1.6 の `base_bit`)。
+   作った直後の集合は、基底のカインドの全部である。
+   集合の要素が 1 つになった変数は、そのカインドに決まった変数であり、
+   §1.6 の `kind_repr` はこれを基底のカインドそのものとして返す。
+   2 つの変数を合わせるときは、片方をもう片方にリンクし(`k_link`)、リンク先に 2 つの集合の積を持たせる。
+   カインド変数は識別子を持たない。
+   同じ変数かどうかは、セルの物理的な等しさで調べる。 *)
 
   type kind =
     | KStar
@@ -266,7 +282,7 @@ module Type = struct
     | KArrow of kind * kind (* F[_] *)
     | KVar of kind_ref (* 使われた位置から推論し、残れば KStar へ既定化する(時期は §1.6) *)
 
-  and kind_ref = { k_id : oid; mutable k_link : kind option }
+  and kind_ref = { mutable k_link : kind option; mutable k_set : int }
 
 (* ## 1.4 型変数に付くもの
 
@@ -310,8 +326,8 @@ module Type = struct
    ランクによる併合はしない。
    型は木なので、経路圧縮だけで `Link` の連鎖は実用上十分に短くなる。
 
-   型変数とカインド変数のセルは、必ず §1.6 の `set_tv` と `set_klink` で書き換える。
-   書き換えの記録(`trailing`)が有効な間、この 2 つの関数は、
+   型変数とカインド変数のセルは、必ず §1.6 の `set_tv`、`set_klink`、`set_kset` で書き換える。
+   書き換えの記録(`trailing`)が有効な間、この 3 つの関数は、
    書き換える前の内容に戻すクロージャを `trail` に追加する。
    対話的な実行(REPL、第16章)は、型検査や実行に失敗した入力が行った書き換えを、
    この記録を使って元に戻す。
@@ -409,39 +425,54 @@ module Type = struct
 
 (* ## 1.6 カインドの単一化と既定化
 
-   カインドが `KVar` を持つので、カインドの比較はすべて単一化で行う。
-   構造の等しさ(`=`)で比べると、未解決の `KVar` は、
-   同じ変数どうしでない限りどのカインドとも一致しない。
+   カインドが `KVar` を持つので、カインドは構造の等しさ(`=`)では比べない。
+   構造の等しさで比べると、未解決の `KVar` は、同じ変数どうしでない限りどのカインドとも一致しない。
+   比べる関数は 2 つあり、変数を書き換えるかどうかが違う。
 
-   `same_kind` は、2 つのカインドが一致するかどうかを返す。
-   片方が未解決の `KVar` なら、もう片方にリンクして一致させる。
-   返り値を `bool` にしているのは、
+   `same_kind` は、2 つのカインドを合わせて、合ったかどうかを返す。
+   片方が未解決の `KVar` で、もう片方が基底のカインドなら、
+   変数の集合がそのカインドを含むときに合い、変数の集合をそのカインドだけにする。
+   両方が未解決の `KVar` なら、2 つの集合の積を取る。
+   積が空でなければ合い、片方をもう片方にリンクして、リンク先の集合を積にする。
+   `KVar` と `KArrow` は合わない。
+   `KArrow` どうしは、引数と結果をそれぞれ合わせる。
+   この関数を呼ぶのは、型注釈の中で型パラメータを使った位置から、そのカインドを決める箇所である。
+   たとえば第11章の `check_value_kind` は、値の型の位置に書いた型パラメータのカインドを `Type` に決める。
+
+   `kind_fits` は、2 つのカインドが合うかどうかを返すだけで、変数を書き換えない。
+   返り値は、その時点で `same_kind` を呼んだときの返り値と同じである。
+   カインドの手がかりにしない位置は、この関数で調べる。
+   第8章の単一化(`bind`、`rewrite_row`、`add_class`)と、
+   宣言のカインドどうしの照合(第11章の `check_constraint_kind`、`register_instance`)がそうである。
+   値の本体での使い方は、型注釈を除いて、型パラメータのカインドを決めない(LangSpec §3.2)。
+
+   どちらも返り値を `bool` にしているのは、
    呼び出し元がカインドの不一致を自分のエラーメッセージで報告するためである。
    たとえば第8章の `bind` は、どちらのカインドが期待されたもので、どちらが実際のものかを知っている。
 
-   `KVar` をリンクする前に、`same_kind` は相手のカインドの中に同じ `KVar` が現れないことを確かめる。
-   この検査を occurs check と呼ぶ。
-   現れるときにリンクすると、カインドが自分自身を含む循環になる。
-   たとえば `let f[X](x: X[X]): Int32 = 1` では、
-   適用 `X[X]` を調べた時点で `X` のカインドが `[?d] ?r` に決まる(第8章の `drop_arrows`)。
-   続いて引数 `X` のカインドを定義域 `?d` と照合するので、`?d` を `[?d] ?r` にリンクすることになる。
-   循環したカインドは有限の形に書けず、カインドをたどる再帰も終わらない。
-   そこで、このときだけは偽を返さずに型エラーを投げる。
-   偽を返すと、呼び出し元の不一致のメッセージに未解決のカインド `?k7` が現れてしまう。
+   カインドは、いつも有限の形をしている。
+   カインド変数は基底のカインドにしか決まらず、`KArrow` の中には現れないので、
+   変数を決めても、カインドが自分自身を含む形にはならない。
+   変数どうしのリンクも循環しない。
+   `same_kind` は両辺を `kind_repr` でたどってから比べるので、
+   リンクするのは、リンクを持たない別々の変数どうしだけである。
+   `let f[X](x: X[X]): Int32 = 1` のような宣言は、
+   `[_]` を書かない型パラメータに型引数を付けた形として、第11章の `elab_type` が型エラーにする。
 
    ### 構造の一致を使わない理由と、既定化の時期
 
    第8章の `rewrite_row` は、変数が行変数かどうかを、
-   `vkind = KRow` という構造の一致ではなく `same_kind` で判定する。
+   `vkind = KRow` という構造の一致ではなく `kind_fits` で判定する。
    関数の型パラメータのうち、`[_]` もカインドの注釈も書かないもののカインドは `new_kind_var ()` で作るので、
-   行の位置で使われた変数のカインドは、`KVar` が `KRow` にリンクした形になる。
+   行の位置で使われた変数のカインドは、集合が `KRow` だけになった `KVar` である。
    構造の一致では、この形を行のカインドと判定できない。
    構造の一致で判定すると、次の 2 つが型エラーになる。
    1 つは sample.kel:195 の `fst` に `{x = 1, _item = ...}` を渡す式で、
    :201-203 のコメントがこれを説明している。
    もう 1 つは、:210-215 の `describe` に `#Other` を渡す `describe(#Other)` である。
    `describe(#Other)` の例は仕様の本文ではなく、回帰テスト test/verify_fixes.t にある。
-   したがって、カインドを直接パターンで調べるコードは、誤りである可能性が高い。
+   カインドをパターンで調べるコードは、先に `kind_repr` を通す。
+   `kind_repr` は、集合の要素が 1 つの変数を、基底のカインドそのものにして返す。
 
    `default_kind` を呼ぶ時期は、型パラメータの種類によって異なる。
    newtype と型エイリアスのパラメータのカインドは、パラメータに書いた形だけで決まるので、既定化しない。
@@ -450,11 +481,18 @@ module Type = struct
    let の型パラメータと extern の型パラメータ(§11.40)は、スコーレム定数として作るので、
    `release_rigids` がスコーレム定数を解放するとき(§11.27)に既定化する。
    クラスメソッドの型パラメータは、メソッドの型を組み立てた直後(§11.33)に既定化する。
-   既定化しないと、`?k7` のような未解決のカインドが表示に現れ、
-   使われる位置のない型パラメータのカインドがいつまでも決まらない。
+   既定化しないと、使われる位置のない型パラメータのカインドがいつまでも決まらない。
 
    `show_kind` は Keleut の表記(`Type` / `Row` / `[_, _] Type`)に合わせる。
-   `?k` の付いた表記は未解決の `KVar` を表し、既定化の後には現れないはずである。 *)
+   未解決の `KVar` は、集合に残っている基底のカインドを並べて表示する。
+   既定化の後には現れないはずである。
+
+   ### 書き換えの記録
+
+   `set_klink` はカインド変数のリンクを、`set_kset` は集合を、`set_tv` は型変数のセルを書き換える。
+   記録が有効な間は、3 つとも、書き換える前の内容に戻すクロージャを `trail` に追加する(§1.5)。
+   `same_kind` と `default_kind` が変数を絞るのは `set_kset` を通してなので、
+   対話的な実行が入力を取り消すと、その入力が絞った集合も元に戻る。 *)
 
   (* セルの書き換えの記録(§1.5)。trailing が真の間、型変数とカインド変数の
      書き換えを、元に戻すクロージャとして trail に追加する *)
@@ -468,54 +506,81 @@ module Type = struct
        trail := (fun () -> r.k_link <- old) :: !trail);
     r.k_link <- k
 
+  let set_kset (r : kind_ref) s =
+    (if !trailing then
+       let old = r.k_set in
+       trail := (fun () -> r.k_set <- old) :: !trail);
+    r.k_set <- s
+
   let set_tv (r : tvar ref) v =
     (if !trailing then
        let old = !r in
        trail := (fun () -> r := old) :: !trail);
     r := v
 
+  (* 基底のカインドの一覧と、集合の中でそれぞれを表すビット。
+     基底のカインドでないもののビットは 0 である *)
+  let base_kinds = [ KStar; KRow ]
+
+  let base_bit = function KStar -> 1 | KRow -> 2 | KArrow _ | KVar _ -> 0
+
+  let all_bases = List.fold_left (fun s k -> s lor base_bit k) 0 base_kinds
+
+  (* リンクをたどり、要素が 1 つの集合を持つ変数は、そのカインドにして返す。
+     返り値が KVar なら、それは未解決の変数である *)
   let rec kind_repr = function
     | KVar ({ k_link = Some k; _ } as r) ->
         let k' = kind_repr k in
         if k' != k then set_klink r (Some k');
         k'
+    | KVar { k_link = None; k_set } as k -> (
+        match List.find_opt (fun b -> base_bit b = k_set) base_kinds with Some b -> b | None -> k)
     | k -> k
 
-  let new_kind_var () = KVar { k_id = new_oid (); k_link = None }
+  let new_kind_var () = KVar { k_link = None; k_set = all_bases }
 
   (* arity 個の Type を取る型構成子のカインド。k_arrow 1 = KArrow (KStar, KStar) *)
   let rec k_arrow arity = if arity = 0 then KStar else KArrow (KStar, k_arrow (arity - 1))
 
-  (* カインド k の中に未解決の KVar r が現れるかどうかを返す *)
-  let rec kind_occurs r k =
-    match kind_repr k with
-    | KVar r' -> r' == r
-    | KArrow (a, b) -> kind_occurs r a || kind_occurs r b
-    | KStar | KRow -> false
-
-  (* 単一化して、一致したかどうかを返す。未解決の KVar は、もう片方のカインドにリンクする。
-     リンクの前に、相手のカインドの中にその KVar が現れないことを確かめる *)
+  (* 2 つのカインドを合わせ、合ったかどうかを返す。
+     未解決の KVar の集合は、相手と合う基底のカインドだけに絞る *)
   let rec same_kind a b =
     match (kind_repr a, kind_repr b) with
-    | KStar, KStar | KRow, KRow -> true
     | KArrow (a1, a2), KArrow (b1, b2) -> same_kind a1 b1 && same_kind a2 b2
-    | KVar r1, KVar r2 when r1 == r2 -> true
+    | KVar r1, KVar r2 ->
+        r1 == r2
+        ||
+        let s = r1.k_set land r2.k_set in
+        s <> 0
+        && (if s <> r2.k_set then set_kset r2 s;
+            set_klink r1 (Some (KVar r2));
+            true)
     | KVar r, k | k, KVar r ->
-        if kind_occurs r k then type_error "カインドの occurs check に失敗しました(無限カインドが発生します)";
-        set_klink r (Some k);
-        true
-    | _ -> false
+        let s = r.k_set land base_bit k in
+        s <> 0
+        && (set_kset r s;
+            true)
+    | a, b -> base_bit a <> 0 && base_bit a = base_bit b
 
-  (* 未解決の KVar を KStar へ既定化する(呼ぶ時期は §1.6) *)
-  let rec default_kind k =
+  (* 2 つのカインドが合うかどうかを返す。変数は書き換えない *)
+  let rec kind_fits a b =
+    match (kind_repr a, kind_repr b) with
+    | KArrow (a1, a2), KArrow (b1, b2) -> kind_fits a1 b1 && kind_fits a2 b2
+    | KVar r1, KVar r2 -> r1 == r2 || r1.k_set land r2.k_set <> 0
+    | KVar r, k | k, KVar r -> r.k_set land base_bit k <> 0
+    | a, b -> base_bit a <> 0 && base_bit a = base_bit b
+
+  (* 未解決の KVar を、基底のカインドの 1 つに決める(呼ぶ時期は §1.6)。
+     集合が KStar を含めば KStar に決める。含まなければ、base_kinds の並びで最初に集合に含まれるものに決める *)
+  let default_kind k =
     match kind_repr k with
-    | KVar r -> set_klink r (Some KStar)
-    | KArrow (a, b) ->
-        default_kind a;
-        default_kind b
-    | KStar | KRow -> ()
+    | KVar r -> (
+        match List.find_opt (fun b -> r.k_set land base_bit b <> 0) base_kinds with
+        | Some b -> set_kset r (base_bit b)
+        | None -> ())
+    | KStar | KRow | KArrow _ -> ()
 
-  let show_kind k =
+  let rec show_kind k =
     match kind_repr k with
     | KStar -> "Type"
     | KRow -> "Row"
@@ -524,7 +589,9 @@ module Type = struct
         let rec args = function KArrow (a, b) -> a :: args (kind_repr b) | _ -> [] in
         let n = List.length (args k) in
         "[" ^ String.concat ", " (List.init n (fun _ -> "_")) ^ "] Type"
-    | KVar r -> "?k" ^ string_of_int r.k_id
+    | KVar r ->
+        (* 未解決の変数は、集合に残っている基底のカインドを並べて表示する *)
+        String.concat " か " (List.map show_kind (List.filter (fun b -> r.k_set land base_bit b <> 0) base_kinds))
 
   (* ---- ty ---- *)
 
