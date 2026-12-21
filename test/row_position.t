@@ -568,3 +568,80 @@ module の外から見えないエイリアスを書いたときは、位置の�
   $ diktor rowhidden.kel
   ! rowhidden.kel:5:15: 型エラー: 型 M.O は module M の外からは参照できません(pub を付けてください)
   [1]
+
+レコード型の extends の右には、行のほかに、レコード型を書ける(§7.1)。右のレコード型のフィールドと
+末尾の行が、書いたフィールドの後ろに続く。Type のエイリアスは、展開した結果がレコード型であれば書ける。
+タプル型もレコード型である:
+
+  $ cat > extrec.kel <<'KEL'
+  > type P = {b: Int32}
+  > type Id[A] = A
+  > type F[A] = {b: A}
+  > let f1(r: {a: Int32 extends {b: Int32}}): Int32 = r.a + r.b
+  > let f2(r: {a: Int32 extends P}): Int32 = r.a + r.b
+  > let f3(r: {a: Int32 extends Id[{b: Int32}]}): Int32 = r.a + r.b
+  > let f4(r: {a: Int32 extends F[Int32]}): Int32 = r.a + r.b
+  > let f5[R](r: {a: Int32 extends {b: Int32 extends R}}): Int32 = r.a + r.b
+  > let f6(r: {extends P}): Int32 = r.b
+  > let f7(r: {a: Int32 extends {a: String}}): String = (r \ a).a
+  > let f8(r: {a: Int32 extends (Int32, Int32)}): Int32 = r.a + r._0 + r._1
+  > let f9(r: {a: Int32 extends ()}): Int32 = r.a
+  > let same(r: {a: Int32 extends P}): {b: Int32, a: Int32} = r
+  > let v = {a = 1, b = 2}
+  > echoln(show(f1(v) + f2(v) + f3(v) + f4(v) + f6({b = 2}) + same(v).b))
+  > echoln(show(f5({a = 1, b = 2, c = 3})))
+  > echoln(f7({a = 1 extends {a = "s"}}))
+  > echoln(show(f8({a = 1 extends (2, 3)}) + f9({a = 4})))
+  > KEL
+  $ diktor extrec.kel
+  16
+  3
+  s
+  10
+
+レコード型でない Type の型は、extends の右に書けない:
+
+  $ cat > extint.kel <<'KEL'
+  > let f(r: {a: Int32 extends Int32}): Int32 = r.a
+  > KEL
+  $ diktor extint.kel
+  ! extint.kel:1:10: 型エラー: extends の右は行かレコード型でなければなりません
+  [1]
+  $ cat > extnew.kel <<'KEL'
+  > newtype N = MkN({b: Int32})
+  > let f(r: {a: Int32 extends N}): Int32 = r.a
+  > KEL
+  $ diktor extnew.kel
+  ! extnew.kel:2:10: 型エラー: extends の右は行かレコード型でなければなりません
+  [1]
+  $ cat > extvar.kel <<'KEL'
+  > type Id[A] = A
+  > let f[B](r: {a: Int32 extends Id[B]}): Int32 = r.a
+  > KEL
+  $ diktor extvar.kel
+  ! extvar.kel:2:13: 型エラー: extends の右は行かレコード型でなければなりません
+  [1]
+  $ cat > extparam.kel <<'KEL'
+  > let f[B](x: B, r: {a: Int32 extends B}): Int32 = r.a
+  > KEL
+  $ diktor extparam.kel
+  ! extparam.kel:1:19: 型エラー: 型パラメータ B のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に B: Row と書いてください)
+  [1]
+
+ヴァリアント型の末尾と、Row のパラメータへの型引数には、フィールドを並べたレコード型に展開されるエイリアスを書けない:
+
+  $ cat > vartail.kel <<'KEL'
+  > type P = {b: Int32}
+  > let f(v: #A | P): Int32 = 1
+  > KEL
+  $ diktor vartail.kel
+  ! vartail.kel:2:10: 型エラー: ヴァリアント型の要素になれない型です: {b: Int32}
+  [1]
+  $ cat > rowargrec.kel <<'KEL'
+  > newtype Rec[R: Row] = MkRec({extends R})
+  > type P = {b: Int32}
+  > let f(r: Rec[P]): Int32 = 1
+  > KEL
+  $ diktor rowargrec.kel
+  ! rowargrec.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: Row を期待しましたが {b: Int32} は Type です
+  [1]
