@@ -44,8 +44,8 @@
   1
   2
 
-シグネチャによる前方参照は、最初に宣言した同名の束縛を指す。
-後で同名を再束縛しても、前方参照した関数は最初の束縛を呼び続ける:
+値は、宣言より前では使えない(LangSpec §6.4)。
+同じ名前の宣言が後ろに 2 つあっても、どちらも指さず、型エラーになる:
 
   $ cat > fwdrebind.kel <<'KEL'
   > let g(): Int32 @ Console = z()
@@ -55,8 +55,8 @@
   > echoln(show(z()))
   > KEL
   $ diktor fwdrebind.kel
-  1
-  2
+  ! fwdrebind.kel:1:28: 型エラー: 未束縛の変数: z(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
 
 クラスメソッドと同名のトップレベルの束縛は、それより後の非修飾名だけを隠す。
 修飾名はメソッドを指したままである:
@@ -77,7 +77,7 @@
   100
   2
 
-定義より前に評価される位置から前方参照すると、実行時エラーになる:
+宣言より前に評価される位置から、関数の本体を通して後ろの値を使う形も、型エラーになる。使う関数より前に宣言を移せば通る:
 
   $ cat > early.kel <<'KEL'
   > let early(): Int32 @ Console = late()
@@ -85,5 +85,8 @@
   > let late(): Int32 @ Console = 3
   > KEL
   $ diktor early.kel
-  実行時エラー: 未束縛の変数: late
-  [3]
+  ! early.kel:1:32: 型エラー: 未束縛の変数: late(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
+  $ sed -n '3p' early.kel > early2.kel; sed -n '1,2p' early.kel >> early2.kel
+  $ diktor early2.kel; echo "exit: $?"
+  exit: 0

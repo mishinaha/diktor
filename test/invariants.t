@@ -144,8 +144,8 @@ a の宣言(r(1))を先に書くと、その宣言の終わりの既定化で r 
   $ inv weakorder_a.kel weakorder_b.kel
   differ: exit 1 / 0
 
-§18.2 の条件 1 が除く形。v の初期化式は g を直接には書いていないが、f の本体をたどると g を参照する。
-2 つ目の組(c と d)では、値束縛 k の初期化式を経由して f を参照する:
+§18.2 の条件 1 が除く形。1 つ目の組(a と b)では、f が後ろの値 g を参照するので、v と g をどちらの順に並べても型エラーになる(§6.4)。
+2 つ目の組(c と d)では、v の初期化式が、値束縛 k の初期化式と use の本体をたどった先で、インスタンスを使う:
 
   $ cat > reorderindirect_a.kel <<'KEL'
   > let f(): Int32 = g()
@@ -160,20 +160,24 @@ a の宣言(r(1))を先に書くと、その宣言の終わりの既定化で r 
   > echoln(show(v))
   > KEL
   $ inv reorderindirect_a.kel reorderindirect_b.kel
-  differ: exit 3 / 0
+  same: exit 1
   $ cat > reorderindirect_c.kel <<'KEL'
-  > let f(): Int32 = g()
-  > let k = f
-  > let v: Int32 = k()
-  > let g(): Int32 @ {} = 42
-  > echoln(show(v))
+  > newtype L(String)
+  > type class R[A] { val r: (A) => String }
+  > let use(x: L): String = r(x)
+  > let k = use
+  > let v: String = k(L("a"))
+  > type instance R[L] { let r(x) = x match { case L(s) => s } }
+  > echoln(v)
   > KEL
   $ cat > reorderindirect_d.kel <<'KEL'
-  > let f(): Int32 = g()
-  > let k = f
-  > let g(): Int32 @ {} = 42
-  > let v: Int32 = k()
-  > echoln(show(v))
+  > newtype L(String)
+  > type class R[A] { val r: (A) => String }
+  > let use(x: L): String = r(x)
+  > let k = use
+  > type instance R[L] { let r(x) = x match { case L(s) => s } }
+  > let v: String = k(L("a"))
+  > echoln(v)
   > KEL
   $ inv reorderindirect_c.kel reorderindirect_d.kel
   differ: exit 3 / 0
@@ -1090,25 +1094,25 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   $ inv opclosed_a.kel opclosed_b.kel
   same: exit 1
 
-§18.1 の改名は、宣言より前にある参照も守る。use の本体の b は、後ろで宣言する b を指す(§6.4)。
+§18.1 の改名は、ほかの宣言を挟んだ参照も守る。use の本体の b は、2 つ前の宣言の b を指す。
 間にある関数を b に改名すると、b はその関数を指すようになる。名前が重ならない c への改名なら、結果は変わらない:
 
   $ cat > renfwd_a.kel <<'KEL'
-  > let use(): Int32 @ {} = b(1)
-  > let show(x: Int32): Int32 @ {} = 2
   > let b(x: Int32): Int32 @ {} = 1
+  > let show(x: Int32): Int32 @ {} = 2
+  > let use(): Int32 @ {} = b(1)
   > echoln(Show.show(use()))
   > KEL
   $ cat > renfwd_b.kel <<'KEL'
-  > let use(): Int32 @ {} = b(1)
-  > let b(x: Int32): Int32 @ {} = 2
   > let b(x: Int32): Int32 @ {} = 1
+  > let b(x: Int32): Int32 @ {} = 2
+  > let use(): Int32 @ {} = b(1)
   > echoln(Show.show(use()))
   > KEL
   $ cat > renfwd_c.kel <<'KEL'
-  > let use(): Int32 @ {} = b(1)
-  > let c(x: Int32): Int32 @ {} = 2
   > let b(x: Int32): Int32 @ {} = 1
+  > let c(x: Int32): Int32 @ {} = 2
+  > let use(): Int32 @ {} = b(1)
   > echoln(Show.show(use()))
   > KEL
   $ inv renfwd_a.kel renfwd_b.kel

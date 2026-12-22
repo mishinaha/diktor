@@ -1,6 +1,6 @@
 型クラスの辞書渡し(LangSpec §6.2、§12.1)のテストである。制約付きの束縛は辞書を
 引数に取る関数になり、渡す辞書は、型検査が呼び出し元の型から決める。高カインド型をパラメータに取るクラス、
-返り値型にだけクラスパラメータが現れるメソッド、構造的な等値比較、再帰群、前方参照と、
+返り値型にだけクラスパラメータが現れるメソッド、構造的な等値比較、再帰群、型パラメータの順序と、
 辞書が決まらない場合の曖昧性エラーを確かめる。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
@@ -365,15 +365,15 @@ s より後ろで宣言していても、辞書はファイル全体から決ま
   実行時エラー: 未実装のプリミティブ: foo
   [3]
 
-インスタンスのメソッドから、後ろで宣言する制約付きの関数を呼び出す。helper2 では、型パラメータの
+インスタンスのメソッドと関数から、前で宣言した制約付きの関数を呼び出す。helper2 では、型パラメータの
 順序(B, A)と、引数の型に現れる順序(A, B)が違うが、Eq と Show の辞書を取り違えない:
 
   $ cat > fwd.kel <<'KEL'
   > newtype Foo = Foo
-  > type instance Show[Foo] { let show(x) = helper(1, "a") }
-  > let user(): String = helper2(Foo, 2)
   > let helper[A: Show, B: Show](x: A, y: B): String @ {} = show(y) + show(x) + "!"
+  > type instance Show[Foo] { let show(x) = helper(1, "a") }
   > let helper2[B: Eq, A: Show](x: A, y: B): String @ {} = show(x) + show(y == y)
+  > let user(): String = helper2(Foo, 2)
   > echoln(show(Foo))
   > echoln(user())
   > KEL

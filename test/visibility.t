@@ -679,7 +679,7 @@ pub のない宣言の後ろから参照すると、その宣言を指すので�
   exit: 1
 
 参照が指す宣言に pub がなければ、後ろに同じ名前の pub の宣言があっても参照できない。
-宣言より前からの参照は、最初の完全なシグネチャの宣言を指すので、その宣言の可視性で決まる:
+どの宣言より前からの参照も、宣言の可視性によらず型エラーになる(§6.4):
 
   $ cat > visdecl3.kel <<'KEL'
   > module M { let a: Int32 = 1 }
@@ -695,7 +695,7 @@ pub のない宣言の後ろから参照すると、その宣言を指すので�
   > echoln(show(f()))
   > KEL
   $ diktor visdecl4.kel; echo "exit: $?"
-  ! visdecl4.kel:1:23: 型エラー: M.h は module M の外からは参照できません(pub を付けてください)
+  ! visdecl4.kel:1:23: 型エラー: 未束縛の変数: M.h(後ろで宣言しています。宣言をここより前に移してください)
   exit: 1
 
 let rec の群と extern の宣言も、それぞれの pub の有無で決まる:
@@ -723,7 +723,7 @@ let rec の群と extern の宣言も、それぞれの pub の有無で決ま�
   ! visdecl7.kel:6:9: 型エラー: M.sqrt は module M の外からは参照できません(pub を付けてください)
   exit: 1
 
-修飾を案内する診断も、その位置で修飾名が指す宣言に pub があるときだけ候補を挙げる:
+修飾を案内する診断も、その位置で修飾名が指す宣言に pub があるときに候補を挙げる。なければ、後ろの pub の宣言を挙げる:
 
   $ cat > visdecl8.kel <<'KEL'
   > module M { pub let a: Int32 = 1 }
@@ -739,7 +739,7 @@ let rec の群と extern の宣言も、それぞれの pub の有無で決ま�
   > module M { pub let a: Int32 = 2 }
   > KEL
   $ diktor visdecl9.kel; echo "exit: $?"
-  ! visdecl9.kel:2:9: 型エラー: 未束縛の変数: a
+  ! visdecl9.kel:2:9: 型エラー: 未束縛の変数: a(M.a は後ろで宣言しています。宣言をここより前に移し、M.a と修飾してください)
   exit: 1
 
 対話的な実行で、失敗した入力の宣言は、前の宣言の可視性に影響しない:

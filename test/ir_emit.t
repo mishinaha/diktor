@@ -867,20 +867,20 @@ import した単位のキーは、import を書いたファイルのキーのデ
         (field k (dbuiltin "builtin/Eq" "builtin/Int32"))
         (field v (dbuiltin "builtin/Eq" "builtin/Boolean")))
 
-初期化前のグローバルを参照したときの実行時エラーは、module の修飾を含む名前を表示する。
-この名前は、KIR のグローバルのシンボルに含まれる修飾名と同じである。
+module の値への参照は、KIR では、module の修飾を含む名前のシンボルを持つ global になる。
+初期化前のグローバルを参照したときの実行時エラーは、この修飾名を表示する(init_order.t)。
 
   $ cat > fwd.kel <<'EOF'
   > module M {
+  >   pub let h(): Int32 = 3
   >   pub let g(): Int32 = h()
   >   pub let z: Int32 = g()
-  >   pub let h(): Int32 = 3
   > }
   > echoln(show(M.z))
   > EOF
   $ diktor fwd.kel; echo "exit: $?"
-  実行時エラー: 未束縛の変数: M.h
-  exit: 3
+  3
+  exit: 0
   $ diktor --emit-ir-text fwd.kirt fwd.kel && grep -o '(global "main/M.h")' fwd.kirt
   (global "main/M.h")
 

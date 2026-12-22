@@ -277,8 +277,8 @@ f の行 Async2 が、操作の返り値の型にある矢印の行(@ を省略�
 
 型注釈の先頭が型エイリアスである値束縛では、展開して現れる矢印を入れ子の矢印として読む。そのため、
 @ を省略すれば @ {} になり、@ {} と書いた場合も閉じたまま束縛の型になる。閉じた行は呼び出すときに行の末尾を
-開くので、エフェクトのある文脈からも呼び出せる。前方参照のためのシグネチャ(第11章 §11.37)も同じ閉じた行を
-作るので、宣言の順序を入れ替えても結果は同じである:
+開くので、エフェクトのある文脈からも呼び出せる。値は宣言より前では使えない(LangSpec §6.4)ので、
+k を使う束縛を先に書いた alval2 は型エラーになる:
 
   $ cat > alval.kel <<'KEL'
   > type F = (Int32) => Int32
@@ -294,8 +294,8 @@ f の行 Async2 が、操作の返り値の型にある矢印の行(@ を省略�
   > let k: F = fn(x) => x
   > KEL
   $ diktor --type-check alval2.kel
-  user : () => Int32 @ {Console}
-  k : (Int32) => Int32 @ {}
+  ! alval2.kel:2:31: 型エラー: 未束縛の変数: k(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
   $ cat > alval3.kel <<'KEL'
   > type F = (Int32) => Int32
   > let k: F = fn(x) => x
@@ -399,16 +399,20 @@ let rec も同じで、@ を省略した束縛では、推論した行がその�
   ! valopen2.kel:2:30: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)
   [1]
 
-前方参照のためのシグネチャも、型注釈の先頭の矢印を最も外側の矢印として読む。そのため、呼び出し元の束縛を先に書いても
-型検査に通り、k の型は上の valopen と同じになる:
+型を注釈した値束縛も、宣言より前では使えない。k の宣言を user の前に置けば型検査に通り、
+k の型は上の valopen と同じになる:
 
   $ cat > valfwd.kel <<'KEL'
   > let user(): Int32 @ {Console, Print} = { println("p"); k(1) }
   > let k: (Int32) => Int32 @ Console = fn(x) => { echoln("v"); x }
   > KEL
   $ diktor --type-check valfwd.kel
-  user : () => Int32 @ {Console, Print}
+  ! valfwd.kel:1:56: 型エラー: 未束縛の変数: k(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
+  $ sed -n '2p' valfwd.kel > valfwd2.kel; sed -n '1p' valfwd.kel >> valfwd2.kel
+  $ diktor --type-check valfwd2.kel
   k : (Int32) => Int32 @ {Console}
+  user : () => Int32 @ {Console, Print}
 
 本体の行が閉じた行に決まっていても、型注釈の先頭の矢印に書いた閉じた行と一致すれば、型検査に通る。
 下の valclosed と valclosedfn は、値束縛で書くか関数束縛で書くかだけが違う。valclosedok のように型注釈を
@@ -452,8 +456,8 @@ Console の文脈から呼び出せる:
   M.k : (Int32) => Int32 @ {}
   use : () => Int32 @ {Console}
 
-前方参照のためのシグネチャは pub の値束縛にも作るので、この形も宣言の順序に依存しない。module M の
-宣言より前で M.k を呼び出しても型検査に通り、束縛の型は上の pubval と同じになる:
+pub の値束縛も、修飾名でも、宣言より前では使えない。module M の宣言より前で M.k を呼び出すと、
+型エラーになる:
 
   $ cat > pubvalfwd.kel <<'KEL'
   > let use(): Int32 @ Console = { echo("p"); M.k(1) }
@@ -462,8 +466,8 @@ Console の文脈から呼び出せる:
   > }
   > KEL
   $ diktor --type-check pubvalfwd.kel
-  use : () => Int32 @ {Console}
-  M.k : (Int32) => Int32 @ {}
+  ! pubvalfwd.kel:1:43: 型エラー: 未束縛の変数: M.k(後ろで宣言しています。宣言をここより前に移してください)
+  [1]
 
 @ を省略したときに純粋でなければならないのは、型注釈の先頭の矢印に対応する本体、つまり fn の本体である。
 本体がエフェクトを起こすと、pub の規則を明記した型エラーになる:
@@ -1032,8 +1036,8 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
 @ {} の関数と @ Console の関数を同じリストに入れて順に呼び出す形は、実行結果まで確かめる:
 
   $ cat > noheadrun.kel <<'KEL'
-  > let a(): Unit @ {} = echoln_never()
   > let echoln_never(): Unit @ {} = ()
+  > let a(): Unit @ {} = echoln_never()
   > let b(): Unit @ Console = echoln("b")
   > let rec run_all(fs: List[() => Unit @ Console]): Unit @ Console = fs match {
   >   case Nil => ()
@@ -1043,8 +1047,8 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   > echoln("done")
   > KEL
   $ diktor --type-check noheadrun.kel
-  a : () => {} @ {}
   echoln_never : () => {} @ {}
+  a : () => {} @ {}
   b : () => {} @ {Console}
   run_all : (List[() => {} @ {Console}]) => {} @ {Console}
   _ : {}
@@ -1120,8 +1124,8 @@ resume の引数に直接書いた無名関数の本体も、操作の返り値�
   $ diktor --type-check noheadmethod.kel
   xs : List[(Box) => Int32 @ {Console extends R1}]
 
-pub で @ を省略した関数は @ {} と読み、宣言より前で参照しても後で参照しても、
-同じ閉じた行として扱われる。下の 2 つは宣言の順序だけが違い、どちらも型検査に通る:
+pub で @ を省略した関数は @ {} と読み、後ろからの参照では閉じた行として扱われる。
+下の 2 つは宣言の順序だけが違う。宣言より前で参照する 1 つ目は、型エラーになる:
 
   $ cat > pubfwdlist.kel <<'KEL'
   > let use(): Int32 @ Console = {
@@ -1131,8 +1135,8 @@ pub で @ を省略した関数は @ {} と読み、宣言より前で参照し�
   > pub let a(): Int32 = 1
   > KEL
   $ diktor --type-check pubfwdlist.kel
-  use : () => Int32 @ {Console}
-  a : () => Int32 @ {}
+  ! pubfwdlist.kel:2:17: 型エラー: 未束縛の変数: a(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
   $ cat > pubbacklist.kel <<'KEL'
   > pub let a(): Int32 = 1
   > let use(): Int32 @ Console = {
@@ -1749,7 +1753,7 @@ module の中の値と型を、修飾せずに書いたとき:
   $ diktor advicetype2.kel
   3
 
-module の後ろの宣言とも、トップレベルの宣言とも読めるとき。完全なシグネチャには、エフェクト行も要る:
+module が後ろで宣言する値と同じ綴りの使用は、前のトップレベルの宣言を指す。修飾すれば module の値を指すので、宣言より前では型エラーになる:
 
   $ cat > adviceboth.kel <<'KEL'
   > let f(x: Int32): Int32 = x
@@ -1761,8 +1765,7 @@ module の後ろの宣言とも、トップレベルの宣言とも読めると�
   > echoln(show(M.g(1)))
   > KEL
   $ diktor adviceboth.kel
-  ! adviceboth.kel:3:28: 型エラー: f は、module M がこの後ろで宣言する f とも、トップレベルの f とも読めます(module M の f を指すなら f の宣言をここより前に移すか、f に完全なシグネチャを付けて M.f と書いてください)
-  [1]
+  1
   $ cat > adviceboth2.kel <<'KEL'
   > let f(x: Int32): Int32 = x
   > module M {
@@ -1773,7 +1776,8 @@ module の後ろの宣言とも、トップレベルの宣言とも読めると�
   > echoln(show(M.g(1)))
   > KEL
   $ diktor adviceboth2.kel
-  11
+  ! adviceboth2.kel:3:28: 型エラー: 未束縛の変数: M.f(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  [1]
 
 型の表示は、1 回しか現れない行変数だけの行を @ ごと省く(LangSpec §13.1)。その表示を注釈に写すと、
 入れ子の矢印では @ {} と読むので、エフェクトを起こす関数を渡せなくなる:

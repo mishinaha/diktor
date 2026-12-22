@@ -1,6 +1,6 @@
 module の中で修飾せずに書いた値の名前の探索のテストである(§15.1)。
 名前は、次の順に探す。
-局所の束縛、その module が前に宣言した値、module の外に書いたときに指すもの、その module が後ろで宣言する完全なシグネチャの値である。
+局所の束縛、その module が前に宣言した値、module の外に書いたときに指すものである。宣言より前では、その宣言の値を指さない。
 
 その module が前に宣言した値は、標準環境の同じ名前の値や型クラスのメソッドより先に指す。
 show と eq は標準環境の型クラスのメソッドの名前、neg は Neg のメソッドの名前である:
@@ -34,7 +34,7 @@ show と eq は標準環境の型クラスのメソッドの名前、neg は Neg
   2 100 6
   exit: 0
 
-外側に同じ名前の値がなければ、後ろで宣言する完全なシグネチャの値を前から参照でき、rec のない束縛が自分を参照できる:
+外側に同じ名前の値がなければ、宣言より前の使用と、rec のない束縛の自分の本体からの使用は、型エラーになる。宣言を前に移し、let rec で書けば通る:
 
   $ cat > mvs3.kel <<'KEL'
   > module M {
@@ -46,11 +46,15 @@ show と eq は標準環境の型クラスのメソッドの名前、neg は Neg
   > echoln(show(M.t()) + show(M.down(3)))
   > KEL
   $ diktor mvs3.kel; echo "exit: $?"
+  ! mvs3.kel:2:24: 型エラー: 未束縛の変数: h(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  exit: 1
+  $ sed -n '1p; 3,5p' mvs3.kel | sed 's/let down/let rec down/' > mvs3b.kel; sed -n '2p; 6,$p' mvs3.kel >> mvs3b.kel
+  $ diktor mvs3b.kel; echo "exit: $?"
   50
   exit: 0
 
-宣言より前の使用が、同じ名前のトップレベルの値を指すことになるときは、型エラーになる。
-トップレベルの値が module より後ろにあっても、完全なシグネチャを持てば前から参照できるので、同じである:
+同じ名前の値が module の後ろのトップレベルにあっても、宣言より前の使用はどちらも指さず、型エラーになる。
+案内は、同じ module の宣言を先に挙げる:
 
   $ cat > mvs4.kel <<'KEL'
   > module M {
@@ -61,10 +65,10 @@ show と eq は標準環境の型クラスのメソッドの名前、neg は Neg
   > echoln(show(M.t()))
   > KEL
   $ diktor mvs4.kel; echo "exit: $?"
-  ! mvs4.kel:2:24: 型エラー: h は、module M がこの後ろで宣言する h とも、トップレベルの h とも読めます(module M の h を指すなら M.h と書いてください)
+  ! mvs4.kel:2:24: 型エラー: 未束縛の変数: h(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
   exit: 1
 
-rec のない束縛の自分の本体からの使用も、宣言より前の使用である:
+rec のない束縛の自分の本体からの使用も、宣言より前の使用である。前に同じ名前のトップレベルの値があれば、それを指す:
 
   $ cat > mvs5.kel <<'KEL'
   > let fact(n: Int32): Int32 @ {} = 0
@@ -74,8 +78,8 @@ rec のない束縛の自分の本体からの使用も、宣言より前の使�
   > echoln(show(M.fact(4)))
   > KEL
   $ diktor mvs5.kel; echo "exit: $?"
-  ! mvs5.kel:3:61: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら M.fact と書いてください)
-  exit: 1
+  0
+  exit: 0
   $ cat > mvs6.kel <<'KEL'
   > module M {
   >   pub let fact(n: Int32): Int32 = if n == 0 then 1 else n * fact(n - 1)
@@ -84,11 +88,11 @@ rec のない束縛の自分の本体からの使用も、宣言より前の使�
   > echoln(show(M.fact(4)))
   > KEL
   $ diktor mvs6.kel; echo "exit: $?"
-  ! mvs6.kel:2:61: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら M.fact と書いてください)
+  ! mvs6.kel:2:61: 型エラー: 未束縛の変数: fact(自分の本体から参照するには、let rec で宣言してください)
   exit: 1
 
-module の宣言が完全なシグネチャを持たなくても、同じ型エラーになる。
-このときは M.fact と修飾しても未束縛なので、診断は、宣言を前に移すか、完全なシグネチャを付けてから修飾することを案内する:
+module の宣言が公開かどうか、注釈があるかどうかによらない。
+どの形でも、宣言より前の使用は、前のトップレベルの値を指す:
 
   $ cat > mvs7.kel <<'KEL'
   > let fact(n: Int32): Int32 @ {} = 0
@@ -99,8 +103,8 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7.kel; echo "exit: $?"
-  ! mvs7.kel:3:57: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら fact の宣言をここより前に移すか、fact に完全なシグネチャを付けて M.fact と書いてください)
-  exit: 1
+  0
+  exit: 0
 
   $ cat > mvs7b.kel <<'KEL'
   > let x: Int32 = 1
@@ -112,10 +116,10 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7b.kel; echo "exit: $?"
-  ! mvs7b.kel:3:13: 型エラー: x は、module M がこの後ろで宣言する x とも、トップレベルの x とも読めます(module M の x を指すなら x の宣言をここより前に移すか、x に完全なシグネチャを付けて M.x と書いてください)
-  exit: 1
+  1
+  exit: 0
 
-案内のとおりに、宣言を前に移すか、完全なシグネチャを付けて修飾すれば通る:
+module の値を指すには、宣言を前に移すか、let rec で書く:
 
   $ cat > mvs7c.kel <<'KEL'
   > let x: Int32 = 1
@@ -129,12 +133,12 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   $ diktor mvs7c.kel; echo "exit: $?"
   2
   exit: 0
-  $ sed '3s/): Int32 =/): Int32 @ {} =/; 3s/n \* fact/n * M.fact/' mvs7.kel > mvs7d.kel
+  $ sed '3s/let fact/let rec fact/' mvs7.kel > mvs7d.kel
   $ diktor mvs7d.kel; echo "exit: $?"
   24
   exit: 0
 
-互いに参照する関数では、宣言を前に移しても診断の向きが変わるだけなので、完全なシグネチャを付ける:
+互いに参照する関数では、宣言の順を変えても、片方の使用は宣言より前になるので、let rec と and でつなぐ:
 
   $ cat > mvs7e.kel <<'KEL'
   > let f(n: Int32): Int32 @ {} = 0
@@ -147,14 +151,14 @@ module の宣言が完全なシグネチャを持たなくても、同じ型エ�
   > echoln(show(M.go()))
   > KEL
   $ diktor mvs7e.kel; echo "exit: $?"
-  ! mvs7e.kel:4:50: 型エラー: g は、module M がこの後ろで宣言する g とも、トップレベルの g とも読めます(module M の g を指すなら g の宣言をここより前に移すか、g に完全なシグネチャを付けて M.g と書いてください)
-  exit: 1
-  $ sed '4,5s/): Int32 =/): Int32 @ {} =/; 4s/else g/else M.g/' mvs7e.kel > mvs7f.kel
+  0
+  exit: 0
+  $ sed '4s/let f/let rec f/; 5s/let g/and g/' mvs7e.kel > mvs7f.kel
   $ diktor mvs7f.kel; echo "exit: $?"
   2
   exit: 0
 
-import した値でも同じである:
+import した値でも同じで、宣言より前の使用は import した値を指す:
 
   $ mkdir mvs
   $ printf 'pub let fact(n: Int32): Int32 = 0\n' > mvs/p.kel
@@ -166,15 +170,15 @@ import した値でも同じである:
   > echoln(show(M.fact(4)))
   > KEL
   $ (cd mvs && diktor m.kel); echo "exit: $?"
-  ! m.kel:3:61: 型エラー: fact は、module M がこの後ろで宣言する fact とも、トップレベルの fact とも読めます(module M の fact を指すなら M.fact と書いてください)
-  exit: 1
+  0
+  exit: 0
 
-診断のとおりに修飾するか、let rec で書けば通る:
+let rec で書けば、同じ名前のトップレベルの値が前にあっても後ろにあっても、自分を指す:
 
   $ cat > mvs8.kel <<'KEL'
   > let fact(n: Int32): Int32 @ {} = 0
   > module M {
-  >   pub let fact(n: Int32): Int32 = if n == 0 then 1 else n * M.fact(n - 1)
+  >   pub let rec fact(n: Int32): Int32 = if n == 0 then 1 else n * fact(n - 1)
   >   pub let rec fact2(n: Int32): Int32 = if n == 0 then 1 else n * fact2(n - 1)
   > }
   > let fact2(n: Int32): Int32 @ {} = 0
@@ -184,8 +188,8 @@ import した値でも同じである:
   24 24
   exit: 0
 
-同じ名前のトップレベルの値が後ろにあっても、完全なシグネチャを持たなければ前から参照できないので、
-module の中の前方参照は module の宣言を指す:
+後ろのトップレベルの値が関数束縛でなくても、同じである。
+案内は、同じ module の宣言についてのものになる:
 
   $ cat > mvs9.kel <<'KEL'
   > module M {
@@ -196,10 +200,10 @@ module の中の前方参照は module の宣言を指す:
   > echoln(show(M.t()))
   > KEL
   $ diktor mvs9.kel; echo "exit: $?"
-  2
-  exit: 0
+  ! mvs9.kel:2:24: 型エラー: 未束縛の変数: h(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  exit: 1
 
-外側の同じ名前が標準環境の値か型クラスのメソッドのときは、型エラーにならず、宣言より前の使用は外側を指す。
+外側の同じ名前が標準環境の値か型クラスのメソッドのときも、宣言より前の使用は外側を指す。
 標準環境の値を、同じ名前の関数で包める:
 
   $ cat > mvs10.kel <<'KEL'
@@ -271,7 +275,7 @@ extern で宣言した値は、宣言より前から参照できない:
   > }
   > KEL
   $ diktor mvs14.kel; echo "exit: $?"
-  ! mvs14.kel:2:26: 型エラー: 未束縛の変数: sqrt
+  ! mvs14.kel:2:26: 型エラー: 未束縛の変数: sqrt(後ろで宣言しています。宣言をここより前に移してください)
   exit: 1
 
 同じ名前の module を複数のブロックに分けて書くと、1 つの module になる。
@@ -318,13 +322,13 @@ module の中のインスタンスの本体でも、同じ順で探す:
   meth
   exit: 0
 
-module が同じ名前を 2 回宣言しているとき、前からの参照は後ろの最初の完全なシグネチャの宣言を指し、
-後ろからの参照は直前の宣言を指す:
+module が同じ名前を 2 回宣言しているとき、参照は直前の宣言を指す。
+宣言に注釈があるかどうかによらない:
 
   $ cat > mvs16c.kel <<'KEL'
   > module M {
-  >   pub let t(): Int32 = h()
   >   pub let h(): Int32 = 1
+  >   pub let t(): Int32 = h()
   >   pub let u(): Int32 = h()
   >   pub let h(): Int32 = 2
   >   pub let v(): Int32 = h()
@@ -336,8 +340,8 @@ module が同じ名前を 2 回宣言しているとき、前からの参照は�
   exit: 0
   $ cat > mvs16d.kel <<'KEL'
   > module M {
-  >   pub let t(): Int32 = x()
   >   let x() = 1
+  >   pub let t(): Int32 = x()
   >   pub let u(): Int32 = x()
   >   pub let x(): Int32 = 2
   >   pub let v(): Int32 = x()
@@ -345,10 +349,10 @@ module が同じ名前を 2 回宣言しているとき、前からの参照は�
   > echoln(show(M.t()) + " " + show(M.u()) + " " + show(M.v()))
   > KEL
   $ diktor mvs16d.kel; echo "exit: $?"
-  2 1 2
+  1 1 2
   exit: 0
 
-後のブロックで宣言する完全なシグネチャの値も、前のブロックから参照できる:
+後のブロックで宣言する値は、前のブロックからは参照できない:
 
   $ cat > mvs16e.kel <<'KEL'
   > module M { pub let t(): Int32 = late() + 1 }
@@ -357,8 +361,8 @@ module が同じ名前を 2 回宣言しているとき、前からの参照は�
   > echoln(show(M.t()))
   > KEL
   $ diktor mvs16e.kel; echo "exit: $?"
-  42
-  exit: 0
+  ! mvs16e.kel:1:33: 型エラー: 未束縛の変数: late(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  exit: 1
 
 module の中の再帰群は、これまでどおり群の束縛を指す:
 
@@ -375,8 +379,8 @@ module の中の再帰群は、これまでどおり群の束縛を指す:
   exit: 0
 
 module が前に宣言した extern も、module が前に宣言した値である。
-後ろに同じ名前の完全なシグネチャの値があっても、その間の参照は extern を指し、
-同じ名前のトップレベルの値や標準環境のメソッドとは紛れない:
+後ろに同じ名前の値があっても、その間の参照は extern を指し、
+同じ名前のトップレベルの値や標準環境のメソッドは指さない:
 
   $ cat > mvs18.kel <<'KEL'
   > let sqrt(a: Float64): Float64 @ Blocking = 1.0
@@ -407,7 +411,7 @@ module が前に宣言した extern も、module が前に宣言した値であ�
   M.show : (Float64) => Float64 @ {Blocking}
   exit: 0
 
-extern より前の参照は、後ろの完全なシグネチャの値を指す:
+extern より前の参照は、extern も、その後ろの値も指さない:
 
   $ cat > mvs20.kel <<'KEL'
   > module M {
@@ -418,13 +422,13 @@ extern より前の参照は、後ろの完全なシグネチャの値を指す:
   > echoln(show(M.u()))
   > KEL
   $ diktor mvs20.kel; echo "exit: $?"
-  9.0
-  exit: 0
+  ! mvs20.kel:2:37: 型エラー: 未束縛の変数: sqrt(後ろで宣言しています。宣言をここより前に移してください)
+  exit: 1
 
 型検査だけを行うときと、KIR を経由する実行でも、同じ結果になる:
 
   $ diktor --type-check mvs4.kel; echo "exit: $?"
-  ! mvs4.kel:2:24: 型エラー: h は、module M がこの後ろで宣言する h とも、トップレベルの h とも読めます(module M の h を指すなら M.h と書いてください)
+  ! mvs4.kel:2:24: 型エラー: 未束縛の変数: h(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
   exit: 1
   $ diktor --via-ir mvs2.kel; echo "exit: $?"
   2 100 6

@@ -861,12 +861,12 @@ tell(0) しかないが、報告するのは、その後ろにある ask の節�
   42
   SHADOW
 
-パス 1c が登録したシグネチャを使う前方参照は、参照元と宣言の間に別の名前の再束縛があっても、後ろの宣言を指す:
+宣言と参照の間に別の名前の再束縛があっても、参照は前の宣言を指す:
 
   $ cat > fwd5.kel <<'EOF2'
-  > let f[E](): Int32 @ E = g(1)
-  > let show(x: Int32): String = "SHADOW"
   > let g[E](x: Int32): Int32 @ E = x + 1
+  > let show(x: Int32): String = "SHADOW"
+  > let f[E](): Int32 @ E = g(1)
   > echoln(f() match { case 2 => "two" case _ => "other" })
   > EOF2
   $ diktor fwd5.kel
@@ -886,21 +886,21 @@ tell(0) しかないが、報告するのは、その後ろにある ask の節�
   ! k3.kel:2:14: 型エラー: module Add の add は型クラス Add のメソッド add と修飾名が衝突します(module か メソッドを改名してください)
   [1]
 
-同じ名前の let が 2 つあるとき、前方参照は 1 つ目の束縛を指す(第11章 §11.36)。パス 1c は
-1 つ目のシグネチャだけを登録するので、型検査と実行は同じ束縛を使う。fwd6 では、f の g("s") を
-1 つ目の g の型で検査するので、型エラーになる:
+同じ名前の let が 2 つあるとき、その間にある参照は 1 つ目の束縛を指す。後ろにある 2 つ目の
+宣言は、型検査にも実行にも影響しない。fwd6 では、f の g("s") を 1 つ目の g の型で検査するので、
+型エラーになる:
 
   $ cat > fwd6.kel <<'EOF2'
-  > let f[E](): String @ E = g("s")
   > let g[E](x: Int32): Int32 @ E = 7
+  > let f[E](): String @ E = g("s")
   > let g[E](x: String): String @ E = "STR"
   > echoln(show(f()))
   > EOF2
   $ diktor fwd6.kel
-  ! fwd6.kel:1:28: 型エラー: 型が一致しません: String と Int32
+  ! fwd6.kel:2:28: 型エラー: 型が一致しません: String と Int32
   [1]
 
-クラスのメソッドと同じ名前のトップレベルの let を前方参照するときも、先にあるメソッドを指す。型検査は
+クラスのメソッドと同じ名前の let が後ろにあっても、それより前の参照はメソッドを指す。型検査は
 プレリュードの show の型で検査し、実行でも同じ show を呼び出す:
 
   $ cat > fwd7.kel <<'EOF2'

@@ -35,6 +35,7 @@
 メソッドが自分の型パラメータを持てないので、結果の変わらない形だけを置く:
 
   $ cat > rs4.kel <<'KEL'
+  > let pick[A, B](a: A, b: B): A @ {} = a
   > let blk(): String @ {} = {
   >   let rec f(n: Int32): String @ {} = g(n) + g("s")
   >   and g[T: Show](x: T): String @ {} = show(x)
@@ -49,7 +50,6 @@
   >   let rec one(n: Int32): String @ {} = two(n) + show(pick(n, "x")) + pick("y", n)
   >   and two(n: Int32): String @ {} = "2"
   > }
-  > let pick[A, B](a: A, b: B): A @ {} = a
   > echoln(blk() + " " + M.f(2) + " " + one(3))
   > KEL
   $ diktor rs4.kel; echo "exit: $?"

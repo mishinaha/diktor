@@ -127,20 +127,20 @@ import のエラーも 1 で終了する:
   ⚠ match が非網羅的です。たとえば 1 が漏れています
   exit: 1
 
-初期化前の呼び出し(§6.4)。完全なシグネチャを持つ、後ろで定義した関数は型検査に通るが、
-初期化の前に呼ぶと実行時エラーで 3 になる:
+本体が ??? の関数。??? は任意の型を持つので型検査に通るが、
+呼ぶと実行時エラーで 3 になる:
 
   $ cat > initcall.kel <<'KEL'
+  > let g(): Int32 @ {} = ???
   > let f(): Int32 = g()
   > echoln("before")
   > echoln(show(f()))
-  > let g(): Int32 @ {} = 42
   > KEL
   $ diktor initcall.kel 2> /dev/null; echo "exit: $?"
   before
   exit: 3
   $ diktor initcall.kel > /dev/null; echo "exit: $?"
-  実行時エラー: 未束縛の変数: g
+  実行時エラー: ??? に到達しました
   exit: 3
 
 インスタンスのメソッドも、インスタンス宣言を実行する前に使うと実行時エラーになり、3 で終了する:

@@ -501,24 +501,25 @@ module の中の宣言:
   _ : Option[Int32] = Some(1)
   _ : Option[Int32] = Some(1)
 
-注釈が完全な let が型引数を付けた形を含むと、そのシグネチャは前もって登録されない。前方から参照する束縛が、先に未束縛の変数を報告する:
+型エラーは宣言の順に報告する。型引数を付けた形を含む束縛より前に、その束縛を使う束縛があると、先に未束縛の変数を報告する:
 
   $ cat > fwdref.kel <<'KEL'
   > let g(): Int32 = f(1)
   > let f[F](x: F[Int32]): Int32 @ {} = 0
   > KEL
   $ diktor --type-check fwdref.kel
-  ! fwdref.kel:1:18: 型エラー: 未束縛の変数: f
+  ! fwdref.kel:1:18: 型エラー: 未束縛の変数: f(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
   [1]
 
-参照がなければ、その束縛そのものを報告する:
+前に型エラーがなければ、その束縛そのものを報告する:
 
   $ cat > fwdnoref.kel <<'KEL'
+  > let h(u: Int32): Int32 @ {} = u
   > let g(u: Int32): Int32 @ {} = h(u)
   > let f[F](x: F[Int32]): Int32 @ {} = 0
-  > let h(u: Int32): Int32 @ {} = u
   > KEL
   $ diktor --type-check fwdnoref.kel
+  h : (Int32) => Int32 @ {}
   g : (Int32) => Int32 @ {}
-  ! fwdnoref.kel:2:13: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
+  ! fwdnoref.kel:3:13: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
   [1]

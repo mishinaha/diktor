@@ -249,41 +249,41 @@ let rec の再帰群、ブロックの中の束縛、extern:
   ! absent8.kel:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   exit: 1
 
-完全なシグネチャを持つ束縛を、宣言の検査より先に使う形では、使う位置の型エラーが先に出ることがある。
-前方参照(k20forward、fwdvar、fwdeff)と、再帰群の中の自己参照(k09recfull)がその例である。
-使う位置の型変数が決まらないまま一般化されるときは、使う位置ではエラーにならず、宣言の位置で報告する(fwdgen):
+再帰群の中では、完全なシグネチャを持つ束縛を、宣言の検査より先に使えるので、使う位置の型エラーが先に出ることがある。
+後ろの束縛への参照(k20forward)と、自分への参照(k09recfull)がその例である。
+使う位置の制約が決まらないまま残るときは、使う位置ではエラーにならず、宣言の位置で報告する(fwdgen、fwdvar、fwdeff):
 
   $ cat > fwdgen.kel <<'KEL'
   > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
-  > let k(v) = g(v)
-  > let g[A: Fu](x: A): Int32 @ {} = 1
+  > let rec k(v) = g(v)
+  > and g[A: Fu](x: A): Int32 @ {} = 1
   > KEL
   $ diktor fwdgen.kel; echo "exit: $?"
   ! fwdgen.kel:3:5: 型エラー: 型パラメータ A に Fu 制約を付けられません(クラス Fu は [_] Type のクラスですが、A のカインドは Type です)
   exit: 1
 
   $ cat > k20forward.kel <<'KEL'
-  > let m() = f({a = 1, b = 2})
-  > let f[R: Show](x: {a: Int32 extends R}): Int32 @ {} = x.a
+  > let rec m() = f({a = 1, b = 2})
+  > and f[R: Show](x: {a: Int32 extends R}): Int32 @ {} = x.a
   > echoln("ok")
   > KEL
   $ diktor k20forward.kel; echo "exit: $?"
-  ! k20forward.kel:1:13: 型エラー: クラス Show は Type のクラスですが、{b[_A]} に要求されました
+  ! k20forward.kel:1:17: 型エラー: クラス Show は Type のクラスですが、{b[_A]} に要求されました
   exit: 1
 
   $ cat > fwdvar.kel <<'KEL'
-  > let a() = f(#A(1))
-  > let f[R: Show](v: #A(Int32) | R): Int32 @ {} = 1
+  > let rec a() = f(#A(1))
+  > and f[R: Show](v: #A(Int32) | R): Int32 @ {} = 1
   > KEL
   $ diktor fwdvar.kel; echo "exit: $?"
-  ! fwdvar.kel:1:11: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! fwdvar.kel:2:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
   exit: 1
   $ cat > fwdeff.kel <<'KEL'
-  > let m() = f(fn() => 1)
-  > let f[R: Show](x: () => Int32 @ R): Int32 @ {} = 1
+  > let rec m() = f(fn() => 1)
+  > and f[R: Show](x: () => Int32 @ R): Int32 @ {} = 1
   > KEL
   $ diktor fwdeff.kel; echo "exit: $?"
-  ! fwdeff.kel:1:11: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  ! fwdeff.kel:2:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは EffectRow です)
   exit: 1
 
   $ cat > k09recfull.kel <<'KEL'

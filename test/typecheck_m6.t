@@ -500,17 +500,17 @@ run の中の値制限。無名関数を入れた Ref の型は一般化しな�
   $ diktor doublestack2.kel
   inner:hi
 
-前方参照できる完全なシグネチャには、注釈の最も外側の矢印に @ があれば足りる(LangSpec §6.4)。
-入れ子の矢印で省略した @ は @ {} に決まるので、
-g の @ を省略していても、user は helper を前方参照できる:
+入れ子の矢印で省略した @ は @ {} に決まる(LangSpec §9)。
+helper の g の @ を省略していても、
+user は、純粋な無名関数を g に渡して helper を呼び出せる:
 
   $ cat > fwdsig.kel <<'KEL'
-  > let user(): Int32 @ Console = helper(fn() => (), fn(n) => n)
   > let helper[E](f: () => Unit @ E, g: (Int32) => Int32): Int32 @ {Console extends E} = ???
+  > let user(): Int32 @ Console = helper(fn() => (), fn(n) => n)
   > KEL
   $ diktor --type-check fwdsig.kel
-  user : () => Int32 @ {Console}
   helper : (() => {} @ R1, (Int32) => Int32 @ {}) => Int32 @ {Console extends R1}
+  user : () => Int32 @ {Console}
 
 onerow の 2 つの perform も、修飾すれば受理する。同じエフェクトが行に 2 回現れてもよい:
 

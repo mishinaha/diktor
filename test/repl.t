@@ -352,27 +352,28 @@ show が引数を照合するときも、評価した値を照合する。
 
 module の中の値の名前の探索は、入力をまたいでも、ファイルの中と同じである(§15.1)。
 前の入力で宣言した module に、後の入力で宣言を足せる。後の入力は、前の入力の module の値を修飾せずに参照できる。
-module が後ろで宣言する値と同じ名前のトップレベルの値が、前の入力にあるときは、型エラーになる:
+宣言より前の使用は、同じ名前のトップレベルの値か module の値が前の入力にあれば、それを指す:
 
   $ diktor --repl <<'EOF2'
-  > module N { pub let k(): Int32 = z(); pub let z(): Int32 = 1 }
+  > module N { pub let z(): Int32 = 1; pub let k(): Int32 = z() }
   > let z(): Int32 @ {} = 5
   > module N { pub let k2(): Int32 = z() }
   > N.k2()
   > N.k()
   > z()
   > module P { pub let q(): Int32 = z(); pub let z(): Int32 = 8 }
-  > module P { pub let q(): Int32 = P.z(); pub let z(): Int32 = 8 }
+  > module P { pub let q(): Int32 = P.z(); pub let z(): Int32 = 9 }
   > P.q()
   > EOF2
-  N.k : () => Int32 @ {} = <fn>
   N.z : () => Int32 @ {} = <fn>
+  N.k : () => Int32 @ {} = <fn>
   z : () => Int32 @ {} = <fn>
   N.k2 : () => Int32 @ {} = <fn>
   _ : Int32 = 1
   _ : Int32 = 1
   _ : Int32 = 5
-  ! <stdin>:7:33: 型エラー: z は、module P がこの後ろで宣言する z とも、トップレベルの z とも読めます(module P の z を指すなら P.z と書いてください)
+  P.q : () => Int32 @ {} = <fn>
+  P.z : () => Int32 @ {} = <fn>
   P.q : () => Int32 @ {} = <fn>
   P.z : () => Int32 @ {} = <fn>
   _ : Int32 = 8

@@ -119,28 +119,28 @@ let 多相と一般化。let で束縛した id は多相に使えるが、無�
   ! ml5c.kel:2:7: 型エラー: 注釈された返り値型を満たしません(スコープ付きの型 ς1 がスコープの外に漏れています(ς1 は型パラメータ A です。A のスコープの外の型と共有された、型の決まっていない変数(注釈のない引数の型や、一般化されない束縛の型など)に A を入れようとしています))
   [1]
 
-let rec と前方参照。引数と返り値の型を注釈し、最も外側の矢印の @ も書いた関数は、
-宣言より前から参照できる(LangSpec §6.4)。最も外側の @ を省略した関数は、
-前方参照できない:
+let rec と、前の宣言への参照。let rec の群の束縛は、注釈がなくても互いに参照できる。
+群の外では、注釈の有無によらず、宣言より後ろからだけ参照できる(LangSpec §6.4)。
+宣言より前から参照すると型エラーになる:
 
   $ cat > rec.kel <<'EOF'
   > let rec even(n) = n == 0 || odd(n - 1)
   > and odd(n) = !(n == 0) && even(n - 1)
-  > let forward(x: Int32): Int32 @ {} = helper(x)
   > let helper(y: Int32): Int32 @ {} = y + 1
+  > let user(x: Int32): Int32 @ {} = helper(x)
   > EOF
   $ diktor --type-check --no-prelude rec.kel
   even : (Int32) => Boolean
   odd : (Int32) => Boolean
-  forward : (Int32) => Int32 @ {}
   helper : (Int32) => Int32 @ {}
+  user : (Int32) => Int32 @ {}
 
   $ cat > fwdbad.kel <<'EOF'
-  > let forward(x: Int32): Int32 = helper(x)
-  > let helper(y: Int32): Int32 = y + 1
+  > let forward(x: Int32): Int32 @ {} = helper(x)
+  > let helper(y: Int32): Int32 @ {} = y + 1
   > EOF
   $ diktor --type-check --no-prelude fwdbad.kel
-  ! fwdbad.kel:1:32: 型エラー: 未束縛の変数: helper
+  ! fwdbad.kel:1:37: 型エラー: 未束縛の変数: helper(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
   [1]
 
 エフェクト行の付いた矢印型の注釈と、@ {} の注釈:
