@@ -572,3 +572,45 @@ import した値を指す形:
   before
   実行時エラー: Show[T] のインスタンスは宣言より前の位置では使えません(実行はまだ実体を持ちません。インスタンス宣言を使用より前に置いてください)
   exit: 3
+
+後ろのモジュールの公開していない値を修飾名で使う形も、まず宣言を前に移すことを案内する。前に移すと、pub が要ることを報告する:
+
+  $ cat > qualpriv.kel <<'KEL'
+  > let f(): Int32 @ {} = M.h()
+  > module M { let h(): Int32 = 1 }
+  > KEL
+  $ diktor qualpriv.kel; echo "exit: $?"
+  ! qualpriv.kel:1:23: 型エラー: 未束縛の変数: M.h(後ろで宣言しています。宣言をここより前に移してください)
+  exit: 1
+
+  $ cat > qualpriv2.kel <<'KEL'
+  > module M { let h(): Int32 = 1 }
+  > let f(): Int32 @ {} = M.h()
+  > KEL
+  $ diktor qualpriv2.kel; echo "exit: $?"
+  ! qualpriv2.kel:2:23: 型エラー: M.h は module M の外からは参照できません(pub を付けてください)
+  exit: 1
+
+  $ cat > qualpriv_ok.kel <<'KEL'
+  > module M { pub let h(): Int32 = 1 }
+  > let f(): Int32 @ {} = M.h()
+  > echoln(show(f()))
+  > KEL
+  $ diktor qualpriv_ok.kel; echo "exit: $?"
+  1
+  exit: 0
+
+コマンド行に並べたファイルは、書いた順に連結した 1 個のファイルとして扱う。前のファイルから後ろのファイルの値は使えず、並べる順を替えれば通る:
+
+  $ cat > file_f.kel <<'KEL'
+  > let f(): Int32 @ {} = g()
+  > KEL
+
+  $ cat > file_g.kel <<'KEL'
+  > let g(): Int32 @ {} = 1
+  > KEL
+  $ diktor file_f.kel file_g.kel; echo "exit: $?"
+  ! file_f.kel:1:23: 型エラー: 未束縛の変数: g(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)
+  exit: 1
+  $ diktor file_g.kel file_f.kel; echo "exit: $?"
+  exit: 0
