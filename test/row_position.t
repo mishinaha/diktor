@@ -806,3 +806,52 @@ trans を分けた形では、渡したレコードのフィールドは、結�
   _ : {}
   $ diktor splittrans.kel
   43true
+
+空のレコード型に展開される Type のエイリアスは、ヴァリアント型の末尾には書けない(§3.3)。行を閉じるときは、末尾に何も書かない(varianttail)。
+VariantRow のパラメータへの型引数に、エフェクト行(vararg_eff)、行でない型(vararg_type)、レコード型の行(vararg_rec)は書けない:
+
+  $ cat > varianttail.kel <<'KEL'
+  > type E = {}
+  > let ok(x: #A): Int32 = 1
+  > let f(x: #A | E): Int32 = 1
+  > KEL
+  $ diktor varianttail.kel
+  ! varianttail.kel:3:10: 型エラー: ヴァリアント型の要素になれない型です: {}
+  [1]
+  $ cat > vararg_eff.kel <<'KEL'
+  > type O: EffectRow = {}
+  > newtype V[Q: VariantRow] = MkV(#A | Q)
+  > let f(x: V[O]): Int32 = 1
+  > KEL
+  $ diktor vararg_eff.kel
+  ! vararg_eff.kel:3:12: 型エラー: ヴァリアントの行の位置に、エフェクト行は書けません
+  [1]
+  $ cat > vararg_type.kel <<'KEL'
+  > newtype V[Q: VariantRow] = MkV(#A | Q)
+  > let f(x: V[Int32]): Int32 = 1
+  > KEL
+  $ diktor vararg_type.kel
+  ! vararg_type.kel:2:10: 型エラー: 型構成子 V の第1引数のカインドが一致しません: VariantRow を期待しましたが Int32 は Type です
+  [1]
+  $ cat > vararg_rec.kel <<'KEL'
+  > newtype V[Q: VariantRow] = MkV(#A | Q)
+  > let f(x: V[{a: Int32}]): Int32 = 1
+  > KEL
+  $ diktor vararg_rec.kel
+  ! vararg_rec.kel:2:12: 型エラー: VariantRow のパラメータへの型引数に、フィールド a を並べた行は書けません(書けるのは、VariantRow の型パラメータ、空の行 {} です)
+  [1]
+
+RecordRow のパラメータへの型引数でも、module の中の Type のエイリアス V が、同じ名前のトップレベルの EffectRow のエイリアスを隠す。
+診断は、エフェクト行ではなく、module の中の V を展開した型を報告する(modrowargty):
+
+  $ cat > modrowargty.kel <<'KEL'
+  > type V[E: EffectRow]: EffectRow = E
+  > newtype Rec[R: RecordRow] = MkRec({a: Int32 extends R})
+  > module M {
+  >   type V[R: RecordRow] = {b: Int32 extends R}
+  >   pub let f[R](x: Rec[V[R]]): Int32 = 1
+  > }
+  > KEL
+  $ diktor modrowargty.kel
+  ! modrowargty.kel:5:19: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが {b: Int32 extends ς1} は Type です
+  [1]
