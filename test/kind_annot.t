@@ -951,3 +951,19 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   $ diktor --repl --prelude clspre.kel < clsin.txt
   ! clspre.kel:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
   [1]
+
+`[A: Type]` の Type は型クラスの名前として読む(LangSpec §3.2)。Type という名前の型クラスを宣言していれば、
+その型クラスの制約になる:
+
+  $ cat > typeclass.kel <<'KEL'
+  > type class Type[A] { val mention: (A) => String }
+  > type instance Type[Int32] { let mention(x) = show(x) }
+  > let speak[A: Type](a: A): String = mention(a)
+  > echoln(speak(2))
+  > echoln(speak("s"))
+  > KEL
+  $ diktor --type-check typeclass.kel
+  speak : [A: Type] (A) => String
+  _ : {}
+  ! typeclass.kel:5:14: 型エラー: String は Type のインスタンスではありません
+  [1]

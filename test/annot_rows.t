@@ -1774,3 +1774,19 @@ module の後ろの宣言とも、トップレベルの宣言とも読めると�
   > KEL
   $ diktor adviceboth2.kel
   11
+
+型の表示は、1 回しか現れない行変数だけの行を @ ごと省く(LangSpec §13.1)。その表示を注釈に写すと、
+入れ子の矢印では @ {} と読むので、エフェクトを起こす関数を渡せなくなる:
+
+  $ cat > copyshown.kel <<'KEL'
+  > let skip[E](f: () => Unit @ E): Unit = ()
+  > skip(fn() => echoln("unused"))
+  > let copy: (() => {}) => {} = skip
+  > copy(fn() => echoln("unused"))
+  > KEL
+  $ diktor --type-check copyshown.kel
+  skip : (() => {}) => {}
+  _ : {}
+  copy : (() => {} @ {}) => {}
+  ! copyshown.kel:4:14: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)
+  [1]

@@ -505,3 +505,38 @@ f は Int32 の show を、g は Boolean の show を使い、f を後でもう�
   false false false
   false false false
   false false
+
+単独の _ に束縛する let も、名前に束縛する let と同じく、右辺が構文上の値なら一般化する(LangSpec §6.2)。
+制約の付いた型変数が残れば評価しないので、??? に到達しない。ブロックの中の let でも同じである。
+制約が残らなければ評価するので、??? に到達する:
+
+  $ cat > dwild.kel <<'KEL'
+  > let _ = (???, show)
+  > let f(): Int32 = { let _ = (???, show); 1 }
+  > echoln(show(f()))
+  > KEL
+  $ diktor dwild.kel
+  1
+  $ cat > dwildval.kel <<'KEL'
+  > let _ = (???, 1)
+  > echoln("after")
+  > KEL
+  $ diktor dwildval.kel
+  実行時エラー: ??? に到達しました
+  [3]
+
+式文を一般化するのは、トップレベルの、構文上の値の式文だけである。ブロックの中の式文は一般化しないので、
+制約の付いた型変数が残ると型エラーになる。制約がなければ型検査に通る:
+
+  $ cat > dblockexp.kel <<'KEL'
+  > let f(): Int32 = { show; 1 }
+  > KEL
+  $ diktor --type-check dblockexp.kel
+  ! dblockexp.kel:1:20: 型エラー: 曖昧な制約: Show を満たす型が決まりません(結果の型に現れない型変数です。注釈で型を決めてください)
+  [1]
+  $ cat > dblockexp2.kel <<'KEL'
+  > let f(): Int32 = { fn(x) => x; 1 }
+  > echoln(show(f()))
+  > KEL
+  $ diktor dblockexp2.kel
+  1

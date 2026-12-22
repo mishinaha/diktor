@@ -339,3 +339,61 @@ C を 31,000 段つないだ形でも同じである:
   > PY
   $ timeout 20 diktor --type-check hkrec.kel | grep '⚠'
   ⚠ match が非網羅的です。たとえば MkN(_, _) が漏れています
+
+同じラベルのケースを 2 つ以上書いたヴァリアント型(LangSpec §9)。構築もパターンも最初のケースを指す:
+
+  $ cat > dupcase1.kel <<'KEL'
+  > type A = #K(Int32) | #K(String)
+  > let x: A = #K(3)
+  > echoln(show(x match { case #K(n) => n + 1 }))
+  > KEL
+  $ diktor dupcase1.kel
+  4
+
+2 番目のケースの値は作れず、2 番目のケースのペイロードとして取り出すこともできない:
+
+  $ cat > dupcase2.kel <<'KEL'
+  > type A = #K(Int32) | #K(String)
+  > let x: A = #K("s")
+  > KEL
+  $ diktor --type-check dupcase2.kel
+  ! dupcase2.kel:2:5: 型エラー: 注釈された型を満たしません(型が一致しません: Int32 と String)
+  [1]
+  $ cat > dupcase3.kel <<'KEL'
+  > type A = #K(Int32) | #K(String)
+  > let f(x: A): String = x match { case #K(s) => s }
+  > KEL
+  $ diktor --type-check dupcase3.kel
+  ! dupcase3.kel:2:5: 型エラー: 注釈された返り値型を満たしません(型が一致しません: String と Int32)
+  [1]
+
+値を持つかどうかの判定では、ラベルごとに最初のケースだけを数える。fst は最初のケースが Never なので
+値を持たず、網羅漏れを報告しない。snd は最初のケースが Int32 なので値を持つ:
+
+  $ cat > dupcase4.kel <<'KEL'
+  > let fst(x: (#K(Never) | #K(Int32), Boolean)): Int32 = x match { case (_, true) => 1 }
+  > let snd(x: (#K(Int32) | #K(Never), Boolean)): Int32 = x match { case (_, true) => 1 }
+  > KEL
+  $ diktor --type-check dupcase4.kel
+  fst : ((#K(Never) | #K(Int32), Boolean)) => Int32
+  snd : ((#K(Int32) | #K(Never), Boolean)) => Int32
+  ⚠ match が非網羅的です。たとえば (#K(_), false) が漏れています
+
+== は、値を作れない 2 番目のケースのペイロードの型にも Eq のインスタンスを求める(LangSpec §12.5):
+
+  $ cat > dupcase5.kel <<'KEL'
+  > type A = #K(Int32) | #K((Int32) => Int32)
+  > let x: A = #K(3)
+  > echoln(show(x == x))
+  > KEL
+  $ diktor --type-check dupcase5.kel
+  x : #K(Int32) | #K((Int32) => Int32 @ {})
+  ! dupcase5.kel:3:13: 型エラー: (Int32) => Int32 @ {} は Eq のインスタンスではありません
+  [1]
+  $ cat > dupcase6.kel <<'KEL'
+  > type A = #K(Int32) | #K(String)
+  > let x: A = #K(3)
+  > echoln(show(x == #K(3)) + " " + show(x == #K(4)))
+  > KEL
+  $ diktor dupcase6.kel
+  true false

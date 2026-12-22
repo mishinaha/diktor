@@ -612,3 +612,44 @@ Region のパラメータへの型引数(kaliascell)のどれでも拒否する(
   $ diktor --type-check kinstshow.kel
   ! kinstshow.kel:2:1: 型エラー: インスタンスの型パラメータ h に Show 制約を付けられません(クラス Show は Type のクラスですが、h のカインドは Region です)
   [1]
+
+参照や可変配列をキャプチャした関数も、型に h が現れなければ run の結果にできる(LangSpec §14.1)。
+g は可変配列を読み書きしないので、型に Heap[h] が現れない。実行時エラーの診断には、可変配列の内容が現れる:
+
+  $ cat > capt.kel <<'KEL'
+  > let f: () => Unit @ {} = run h {
+  >   let a = MutableArray.new(2, 42)
+  >   let g() = (a, false) match { case (_, true) => () }
+  >   MutableArray.set(a, 0, 7)
+  >   g
+  > }
+  > f()
+  > KEL
+  $ diktor capt.kel
+  ⚠ match が非網羅的です。たとえば (_, false) が漏れています
+  実行時エラー: match のどの節にも一致しません: (<mutable [7, 42]>, false)
+  [3]
+
+可変配列を読む関数は、型に Heap[h] が残るので、run の結果にできない:
+
+  $ cat > captread.kel <<'KEL'
+  > let f = run h {
+  >   let a = MutableArray.new(2, 42)
+  >   fn() => MutableArray.get(a, 0)
+  > }
+  > KEL
+  $ diktor --type-check captread.kel
+  ! captread.kel:1:9: 型エラー: スコープ付きの型 ς1 がスコープの外に漏れています
+  [1]
+
+対話的な実行では、こうした関数は後の入力まで残る(LangSpec §6.6):
+
+  $ diktor --repl <<'EOF2'
+  > let f = run h { let a = Ref.new(5); let g(n: Int32): Int32 = (a, n) match { case (_, 2) => 1 }; g }
+  > f(2)
+  > f(1)
+  > EOF2
+  ⚠ match が非網羅的です。たとえば (_, 0) が漏れています
+  f : (Int32) => Int32 = <fn>
+  _ : Int32 = 1
+  実行時エラー: match のどの節にも一致しません: (<ref>, 1)
