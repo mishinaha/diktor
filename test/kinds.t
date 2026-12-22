@@ -1627,7 +1627,7 @@ G[_] と書いた形(hktrow8_hk)は、Box の型引数のカインドの不一�
   > newtype Box[R: RecordRow] = MkBox({x: Int32 extends R})
   > EOF
   $ diktor --type-check hktrow8_hk.kel
-  ! hktrow8_hk.kel:1:23: 型エラー: 型構成子 Box の第1引数のカインドが一致しません: RecordRow を期待しましたが F[Int32] は Type です
+  ! hktrow8_hk.kel:1:23: 型エラー: 型構成子 Box の第1引数のカインドが一致しません: RecordRow を期待しましたが F[Int32] はレコード型ではありません
   [1]
 
 型エイリアスの本体から、後ろで宣言する newtype に渡す場合も、上の hktrow5 と同じ診断になる:
