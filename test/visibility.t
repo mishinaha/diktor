@@ -886,7 +886,7 @@ import されるファイルに書いても、その宣言の位置で拒否す�
   t : String = "t"
 
 逆の順と、1 つの入力に両方を書いた形も拒否する。
-拒否した後も、M は先に宣言した型を指す:
+拒否した後も、M、Q、R は先に宣言した型を指す:
 
   $ diktor --repl <<'EOF2'
   > type M = String
@@ -899,6 +899,13 @@ import されるファイルに書いても、その宣言の位置で拒否す�
   > let c: C = 1
   > module P { pub type P = Int32 }; type P = String
   > type P = String; module P { pub type P = Int32 }
+  > newtype Q = MkQ(String)
+  > module Q { pub type Q = Int32 }
+  > let q: Q = MkQ("q")
+  > type R: EffectRow = {Console}
+  > module R { pub type R = Int32 }
+  > let r(): {} @ {R} = perform Console.write("r\n")
+  > r()
   > EOF2
   ! <stdin>:2:12: 型エラー: module M のコンパニオン型 M は既存の型 M と同名です(module 内の型とトップレベルの型は同名にできません)
   x : String = "a"
@@ -906,6 +913,11 @@ import されるファイルに書いても、その宣言の位置で拒否す�
   c : Int32 = 1
   ! <stdin>:9:12: 型エラー: module P のコンパニオン型 P は既存の型 P と同名です(module 内の型とトップレベルの型は同名にできません)
   ! <stdin>:10:29: 型エラー: module P のコンパニオン型 P は既存の型 P と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:12:12: 型エラー: module Q のコンパニオン型 Q は既存の型 Q と同名です(module 内の型とトップレベルの型は同名にできません)
+  q : Q = MkQ("q")
+  ! <stdin>:15:12: 型エラー: module R のコンパニオン型 R は既存の型 R と同名です(module 内の型とトップレベルの型は同名にできません)
+  r : () => {} @ {Console} = <fn>
+  r
 
 型検査か実行で受理しなかった入力のコンパニオン型は残らないので、同じ名前の型を宣言できる。
 :reset の後も同じである:
