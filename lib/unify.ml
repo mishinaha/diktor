@@ -1439,7 +1439,7 @@ let check_ambiguity ~all ~level tys =
    警告の一覧や第10章のキューを空にする処理と並べて呼ぶ。
    `start_input` は、対話的な実行の入力ごとの初期化として、同じように呼ぶ。
    `process_decls` はパス 2 に入る直前に呼ぶ。
-   これは、パス 1(インスタンスの対象の型や前方参照のシグネチャの instantiate)で追加された制約つき変数を、
+   これは、パス 1(インスタンスの対象の型の instantiate)で追加された制約つき変数を、
    宣言ごとの曖昧性の判定に持ち込まないためである。
    `type_check_decls` は `start_program` を 1 回呼び、
    `process_decls` をプレリュードとユーザの宣言に 1 回ずつ呼ぶので、

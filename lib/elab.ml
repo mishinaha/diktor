@@ -28,25 +28,24 @@
    ## 宣言処理のパス構成
 
    トップレベルの宣言は、1 回の走査では処理しきれない。
-   前方参照と、宣言どうしの相互再帰を型検査できるようにするために、宣言の並びを 4 回走査する。
-   前方参照の例は、sample.kel:458 の `user_names` が、
-   後ろで宣言される `println`(:510)を呼ぶ箇所である。
+   型、エフェクト、型クラス、インスタンスを、宣言の順序によらずに使えるようにするために、
+   宣言の並びを 4 回走査する。
+   値の名前は、宣言より後ろでだけ見える。
 
    | パス | 登録するもの | 独立のパスにする理由 |
    |---|---|---|
    | 1a | エイリアスの表、newtype の名前とカインド、effect の名前 | 型の本体を書く前に、型構成子のカインドとエフェクトの名前を引けるようにする |
    | 1b | newtype のコンストラクタ、effect の操作、class のメソッド | 型の本体を書くのでカインドの表とエフェクトの名前が必要である。カインドは 1a で決まっているので、宣言順に依存しない |
-   | 1c | インスタンスの対象の型、前方参照できる let のシグネチャ | 対象の型の検査にクラス表が必要である。シグネチャは前方参照に使う |
+   | 1c | インスタンスの対象の型 | 対象の型の検査にクラス表が必要である |
    | 2 | let / let rec / 式 / extern / インスタンス本体 | 本体を宣言順に推論し、順に型を表示する |
 
    1a〜1c は宣言の表を埋めるパス、2 は本体を推論するパスである。
    newtype とエイリアスの型パラメータのカインドは、パラメータに書いた形だけで決まるので、
    1a が登録した時点で、型構成子とエイリアスのカインドはすべて決まっている(§11.31)。
    1b の後に、独立のパスにしない後処理のループを 1 つ実行する(§11.39)。
-   1c がシグネチャを登録するのは、引数と返り値に注釈がある let のうち、
-   束縛の最も外側の `@` を書いたものと、`pub` のものだけである。
-   それ以外の let は登録しないので、その let を参照できるかどうかは宣言順に依存する。
-   この条件をこう決めた理由は §11.36 で述べる。
+   値の束縛は、パス 2 が処理したときに環境に入る。
+   宣言より前の使用と、`rec` のない束縛の本体からの自分の参照は、
+   外側に同じ名前の値がなければ `未束縛の変数` の型エラーになる。
 
    ## 主要関数の一覧
 
@@ -67,7 +66,7 @@
    | `open_closed_arrow` / `subsume_closed` | 閉じた行を、使用時に開く |
    | `register_newtype` ほか `register_*` | パス 1 で宣言を登録する |
    | `unwritten_effect` / `check_pub_annots` | pub の注釈が完全かどうかを検査する |
-   | `signature_of_binding` | パス 1c が登録する、前方参照のためのシグネチャを作る |
+   | `signature_of_binding` | 再帰群の中の参照に使う、完全なシグネチャの型を作る |
    | `check_instance_bodies` | インスタンス本体を包摂で検査する |
    | `process_decls` / `type_check_decls` / `type_check` | 型検査のエントリポイントである |
    | `start_session` / `check_input` | 対話的な実行のエントリポイントである |
@@ -150,16 +149,9 @@ let add_local env x t = { env with values = SMap.add x t env.values; tops = SMap
    公開表(§11.45)が pub の束縛の型を引くときに、参照先の宣言をキーにしてこの表を引く *)
 let top_types : (Tree.gref, ty) Hashtbl.t = Hashtbl.create 64
 
-(* プレリュードが宣言した値の参照先 *)
-let prelude_grefs : (Tree.gref, unit) Hashtbl.t = Hashtbl.create 64
-
-(* 完全なシグネチャを先に登録しただけで、まだ束縛していない名前 *)
-let pending_sigs : (string, unit) Hashtbl.t = Hashtbl.create 16
-
 (* トップレベルの宣言を環境に追加し、その型を top_types に記録する *)
 let add_top env x t g =
   Hashtbl.replace top_types g t;
-  if !Decls.in_prelude then Hashtbl.replace prelude_grefs g ();
   { env with values = SMap.add x t env.values; tops = SMap.add x g env.tops }
 
 let warnings : string list ref = ref []
@@ -310,30 +302,6 @@ let check_number_ranges () =
 (* 言語にない数値型の名前。
    宣言のない名前として引いたときに、未知の型の診断に、使える数値型の案内を添える *)
 let absent_numeric = [ "Int8"; "Int16"; "UInt8"; "UInt16"; "UInt32"; "UInt64"; "Float32" ]
-
-(* 未束縛の変数の診断。
-   scoped が Some のときは、名前が module のスコープで解決済みなのに、解決先が環境にない。
-   同じ module の中で後ろに宣言される値を、修飾なしで参照したときにそうなる。
-   このときは修飾名を案内しないメッセージにする。
-   scoped が None で、スコープの外に同じ名前の候補があるときだけ、修飾名を案内する *)
-let unbound_value env name scoped =
-  match scoped with
-  | Some _ -> type_error ("未束縛の変数: " ^ name)
-  | None -> (
-      (* 候補に挙げるのは pub の名前だけである。
-         pub でない名前を案内すると、そのとおりに書いても可視性のエラーになる。
-         修飾名がこの位置の環境にあれば、それが指す宣言の可視性で決める。
-         なければ、修飾名から引く表で決める *)
-      let visibility q =
-        match SMap.find_opt (name_of q) env.tops with
-        | Some (Tree.GDecl (decl, _)) -> Hashtbl.find_opt Decls.decl_visibility decl
-        | _ -> Hashtbl.find_opt Decls.value_visibility q
-      in
-      let pub_only = List.filter (fun q -> match visibility q with Some v -> v.Decls.vis_pub | None -> true) in
-      match pub_only (Decls.val_synonym_candidates (intern name)) with
-      | [] -> type_error ("未束縛の変数: " ^ name)
-      | qs ->
-          type_error ("未束縛の変数: " ^ name ^ "(" ^ String.concat " か " (List.map display_of qs) ^ " と修飾してください)"))
 
 (* パターンが構文上、反駁できない(どの値にも一致する)形なら真を返す。
    関数の引数、無名関数の引数、return 節のパターンの網羅性検査で、
@@ -601,7 +569,7 @@ let find_row_alias n =
 
 (* 注釈の中の矢印のうち、@ を省略したものを探す。
    pub の完全注釈検査、つまり check_pub_annots と、§11.31 の pub newtype のフィールドの検査が使う。
-   パス 1c が登録する前方参照のためのシグネチャは、先頭の矢印だけを調べる別の判定を使う(§11.36)。
+   再帰群の中の参照に使う完全なシグネチャは、先頭の矢印だけを調べる別の判定を使う(§11.36)。
 
    エイリアスは展開して読むものなので、注釈に書いたエイリアスの本体の矢印も、
    注釈の中の矢印として数える。
@@ -2493,10 +2461,114 @@ let rec has_constrained_unbound t =
   | TRowEmpty -> false
   | TRowExtend (_, f, rest) -> has_constrained_unbound f || has_constrained_unbound rest
 
-(* 完全なシグネチャを組み立てる関数(§11.37)への前方参照。
+(* 完全なシグネチャを組み立てる関数(§11.37)を、後で書き込む参照。
    再帰群の検査(§11.29)が、完全なシグネチャを持つ束縛を群の名前に束縛するときに使う。
    §11.37 の定義の直後に、実体を書き込む *)
 let signature_of_binding_fwd : (env -> T.let_binding' -> ty option) ref = ref (fun _ _ -> None)
+
+(* 再帰群の中の参照に使ったシグネチャの辞書パラメータと、本体から決めた束縛の型の辞書パラメータが、
+   位置とクラスで一致することを検査する。
+   群の中の参照の穴はシグネチャの正準順で、束縛の辞書パラメータは本体の型の正準順で並ぶ。
+   順序がずれると、エラーにならずに別の辞書が渡される。
+   どちらも同じ注釈から作るので一致するはずだが、ここでも検査する *)
+let check_signature_dicts node fn_ty sg =
+  let a = List.map snd (Unify.dkeys_of fn_ty) and b = List.map snd (Unify.dkeys_of sg) in
+  if a <> b then at_node node (fun () -> bug "シグネチャと本体の辞書パラメータが一致しません")
+
+(* まだ処理していない値の宣言。
+   名前(module の中では修飾した内部名)から、属する module、関数の束縛かどうか、pub の有無を引く。
+   未束縛の変数の診断(unbound_value)が、宣言を前に移す案内を出すためだけに使う。
+   名前の解決には使わず、型も持たない。
+   同じ名前の宣言が 2 個以上あれば、先に宣言するものから順に引ける *)
+type later_decl = { ld_module : string option; ld_fn : bool; ld_pub : bool }
+
+let later_decls : (string, later_decl) Hashtbl.t = Hashtbl.create 64
+
+(* 処理中の宣言が束縛する値の名前と、その宣言が関数の束縛かどうか。これも診断だけに使う *)
+let current_decl : (string list * bool) ref = ref ([], false)
+
+(* 関数の束縛(関数束縛か、右辺が無名関数の値束縛)なら真を返す。
+   let rec の右辺に書ける形と同じである *)
+let binds_function (b : T.let_binding') =
+  match (snd b.T.lb_name, b.T.lb_params, snd b.T.lb_body) with
+  | T.PVar _, Some _, _ | T.PVar _, None, T.Lambda _ -> true
+  | _ -> false
+
+(* 宣言が束縛する値の(名前, 関数の束縛かどうか, pub の有無)のリスト *)
+let declared_values ((_, d) : T.decl) =
+  let of_binding ((_, b) : T.let_binding) =
+    List.map (fun x -> (x, binds_function b, b.T.lb_pub)) (pat_var_names b.T.lb_name)
+  in
+  match d with
+  | T.DLet b -> of_binding b
+  | T.DLetRec bs -> List.concat_map of_binding bs
+  | T.DExtern ex -> [ (ex.T.ex_name, false, ex.T.ex_pub) ]
+  | _ -> []
+
+(* 宣言の並びの全体を later_decls に入れる。
+   Hashtbl.add は後に入れたものを先に返すので、後ろの宣言から順に入れる *)
+let collect_later_decls decls =
+  Hashtbl.reset later_decls;
+  current_decl := ([], false);
+  List.iter
+    (fun (node : T.decl) ->
+      let ld_module = Hashtbl.find_opt Decls.decl_module (Tree.oid_of node) in
+      List.iter (fun (x, ld_fn, ld_pub) -> Hashtbl.add later_decls x { ld_module; ld_fn; ld_pub }) (declared_values node))
+    (List.rev decls)
+
+(* 宣言 1 つの処理を始める。その宣言の名前を later_decls から除き、処理中の宣言として記録する *)
+let enter_decl node =
+  let values = declared_values node in
+  List.iter (fun (x, _, _) -> Hashtbl.remove later_decls x) values;
+  current_decl := (List.map (fun (x, _, _) -> x) values, values <> [] && List.for_all (fun (_, fn, _) -> fn) values)
+
+(* 未束縛の変数の診断。name はソースに書いた綴りである。
+   次の順に調べ、最初に当てはまったものを報告する。
+
+   1. 処理中の宣言そのものを指すなら、関数の束縛のときだけ let rec を案内する。
+      関数でない値束縛では、rec を付けても型エラーになるので、案内を付けない。
+   2. 前で宣言した module の公開の値と同じ綴りなら、修飾名を案内する。
+   3. 後ろの宣言を指すなら、宣言を前に移すことを案内する。
+      let rec と and でつなぐ書き方も案内するのは、使う側と参照先がどちらも関数の束縛で、
+      同じトップレベルか同じ module にあるときだけである。
+      let rec と and は、module の境をまたいでつなげない。
+   4. 後ろで宣言する module の公開の値と同じ綴りなら、宣言を前に移して修飾することを案内する。
+      修飾名だけを案内すると、そのとおりに書いても未束縛になる。 *)
+let unbound_value env name =
+  let fail note = type_error ("未束縛の変数: " ^ name ^ note) in
+  let names, in_fn = !current_decl in
+  (* 名前が指しうる宣言の内部名。module の中では、その module の値、トップレベルの値の順に調べる *)
+  let keys =
+    match !Decls.current_module with
+    | Some m when not (String.contains name '.') -> [ m ^ "." ^ name; name ]
+    | _ -> [ Decls.resolve_value ~bound:(fun x -> List.mem x names || Hashtbl.mem later_decls x) name ]
+  in
+  let qualified qs = String.concat " か " (List.map display_of qs) in
+  if List.exists (fun k -> List.mem k names) keys then fail (if in_fn then "(自分の本体から参照するには、let rec で宣言してください)" else "")
+  else
+    let candidates = Decls.val_synonym_candidates (intern name) in
+    (* 候補に挙げるのは pub の名前だけである。
+       pub でない名前を案内すると、そのとおりに書いても可視性のエラーになる *)
+    let earlier =
+      List.filter
+        (fun q ->
+          match SMap.find_opt (name_of q) env.tops with
+          | Some (Tree.GDecl (decl, _)) -> (
+              match Hashtbl.find_opt Decls.decl_visibility decl with Some v -> v.Decls.vis_pub | None -> true)
+          | Some _ -> true
+          | None -> false)
+        candidates
+    in
+    if earlier <> [] then fail ("(" ^ qualified earlier ^ " と修飾してください)")
+    else
+      match List.find_map (Hashtbl.find_opt later_decls) keys with
+      | Some d when in_fn && d.ld_fn && d.ld_module = !Decls.current_module ->
+          fail "(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)"
+      | Some _ -> fail "(後ろで宣言しています。宣言をここより前に移してください)"
+      | None -> (
+          match List.filter (fun q -> List.exists (fun d -> d.ld_pub) (Hashtbl.find_all later_decls (name_of q))) candidates with
+          | [] -> fail ""
+          | qs -> fail ("(" ^ qualified qs ^ " は後ろで宣言しています。宣言をここより前に移し、" ^ qualified qs ^ " と修飾してください)"))
 
 let rec elab_exp env level eff ((_, e) as node : T.exp) : ty =
   let t = at_node node (fun () -> elab_exp' env level eff node e) in
@@ -2548,24 +2620,12 @@ and elab_exp' env level eff node e =
    1 番目は局所の束縛である。値の環境にあって、
    トップレベルの宣言の表(`tops`)にない名前がそれである。
    2 番目は、その module がその位置より前に束縛した値である。
-   module の値の別名が指す修飾名が環境にあり、`pending_sigs` にないものがそれである。
-   `pending_sigs` は、完全なシグネチャを先に登録しただけで、まだ束縛していない名前の集合である。
-   パス 1c が名前を入れ、束縛の検査が終わったとき(再帰群では群の名前を束縛するとき)に除く。
-   同じ名前の extern を、完全なシグネチャの値より前に宣言したときは、extern を束縛するときに除く。
+   module の値の別名が指す修飾名が環境にあれば、それである。
    3 番目は、module の外に書いたときに指すもの、つまり環境をそのまま引いた結果である。
-   4 番目は、その module が後ろで宣言する完全なシグネチャの値である。
-   3 番目で見つかったものが、プレリュードの値でもクラスのメソッドでもない宣言、
-   つまりトップレベルの値か import した値であれば、型エラーにする。
-   module が後ろで宣言する同じ名前の値と、どちらを指すのかが、読み手に分からないからである。
-   診断は、module の値を指す書き方を案内する。
-   後ろの宣言が完全なシグネチャを持てば、修飾名で指せる。
-   持たなければ修飾名も未束縛になるので、宣言を前に移すか、
-   完全なシグネチャを付けてから修飾名で指す。
-   互いに参照する関数と、自分の本体からの参照では、宣言を前に移しても解決しないので、
-   両方を案内する。
-   プレリュードの値とメソッドは型エラーにしない。
-   標準環境の値を、同じ名前の module の関数で包む書き方を残すためである。
-   プレリュードが宣言した値の参照先は、`prelude_grefs` に記録してある。
+   module の値は、パス 2 が宣言を処理したときに初めて環境に入る。
+   そのため、module が後ろで宣言する同じ名前の値は、宣言より前の使用に影響しない。
+   宣言より前の使用と、`rec` のない束縛の本体からの使用は、外側の同じ名前の値を指す。
+   外側にもなければ `未束縛の変数` の型エラーで、診断は `unbound_value` が作る。
 
    大文字で始まる名前が値の環境になければ、引数のないコンストラクタとしてもう一度探す。
    `Nil()` と書かなくても `Nil` と書けるようにするためである。
@@ -2602,31 +2662,14 @@ and elab_exp' env level eff node e =
         | LongId [ _ ], Some m -> Hashtbl.find_opt Decls.module_val_synonyms (m, intern name)
         | _ -> None
       in
-      let own_bound = match own with Some q -> SMap.mem (name_of q) env.values && not (Hashtbl.mem pending_sigs (name_of q)) | None -> false in
-      let outer =
-        match SMap.find_opt name env.values with
-        | Some sch -> (
-            match (own, SMap.find_opt name env.tops) with
-            | None, _ | _, None -> Some sch
-            | Some _, Some _ when own_bound -> None
-            | Some _, Some g ->
-                (match g with
-                 | Tree.GDecl _ when not (Hashtbl.mem prelude_grefs g) ->
-                     let m = match !Decls.current_module with Some m -> Type.display m | None -> "" in
-                     (* 修飾名は、完全なシグネチャを先に登録してあるときだけ、宣言より前から引ける *)
-                     let registered = match own with Some q -> SMap.mem (name_of q) env.values | None -> false in
-                     let advice =
-                       if registered then m ^ "." ^ name ^ " と書いてください"
-                       else name ^ " の宣言をここより前に移すか、" ^ name ^ " に完全なシグネチャを付けて " ^ m ^ "." ^ name ^ " と書いてください"
-                     in
-                     type_error
-                       (name ^ " は、module " ^ m ^ " がこの後ろで宣言する " ^ name ^ " とも、トップレベルの " ^ name ^ " とも読めます(module " ^ m
-                      ^ " の " ^ name ^ " を指すなら " ^ advice ^ ")")
-                 | _ -> ());
-                Some sch)
-        | None -> None
+      (* 局所の束縛は tops にない。
+         module が前に束縛した値は、局所の束縛でない外側の名前を隠す *)
+      let name =
+        match own with
+        | Some q when SMap.mem (name_of q) env.values && (SMap.mem name env.tops || not (SMap.mem name env.values)) -> name_of q
+        | _ -> name
       in
-      match outer with
+      match SMap.find_opt name env.values with
       | Some sch ->
           (* 修飾名で module の値を参照するときの可視性の検査。
              module M の値 x の修飾名 M.x が、同名のクラス M のメソッド x の修飾名と
@@ -2647,35 +2690,12 @@ and elab_exp' env level eff node e =
           record_group_ref node sch hs;
           t
       | None -> (
-          (* 環境になかったときと、module が前に束縛した値が外側の名前を隠すときに、
-             module スコープの値の別名を引く。
-             スコープの外では別名を解決せず、診断にだけ使う候補の一覧から修飾名を案内する。
-             `未束縛の変数` とだけ報告すると、module の同名の let が原因であることを、
-             ユーザがたどれないからである *)
-          let scoped =
-            match !Decls.current_module with
-            | Some m -> Hashtbl.find_opt Decls.module_val_synonyms (m, intern name)
-            | None -> None
-          in
-          match Option.bind scoped (fun q -> SMap.find_opt (name_of q) env.values) with
-          | Some sch ->
-              (* 別名が指すのは module の中のトップレベルの値で、ローカルの束縛ではない *)
-              (match Option.bind scoped (fun q -> SMap.find_opt (name_of q) env.tops) with
-              | Some g -> Tree.set_resolved node (Tree.RVar g)
-              | None -> bug ("別名の参照先の宣言がありません: " ^ name));
-              let t, hs = Unify.instantiate_ev ~loc:(Tree.loc_of node) level sch in
-              if hs <> [] then Tree.set_dict node (Tree.DUse hs);
-              (* module の中では、再帰群の pre も非修飾名でこの経路から引くので、
-                 再帰群への参照をここでも記録する(§11.29) *)
-              record_group_ref node sch hs;
-              t
-          | None -> (
-              match li with
-              | LongId comps when comps <> [] && String.length (List.nth comps (List.length comps - 1)) > 0 ->
-                  let last = List.nth comps (List.length comps - 1) in
-                  if last.[0] >= 'A' && last.[0] <= 'Z' then elab_construct env level node li []
-                  else unbound_value env (show_long_id li) scoped
-              | _ -> unbound_value env (show_long_id li) scoped)))
+          match li with
+          | LongId comps when comps <> [] && String.length (List.nth comps (List.length comps - 1)) > 0 ->
+              let last = List.nth comps (List.length comps - 1) in
+              if last.[0] >= 'A' && last.[0] <= 'Z' then elab_construct env level node li []
+              else unbound_value env (show_long_id li)
+          | _ -> unbound_value env (show_long_id li)))
   | T.Hole -> new_var level
   | T.Lambda { l_params; l_body } ->
       let param_tys = List.map (fun _ -> new_var level) l_params in
@@ -4173,8 +4193,8 @@ and make_rigids ?kinds level tparams =
    検査をここまで遅らせるのは、本体の中の注釈ではじめてカインドが決まる型パラメータがあるからである。
    `signature_of_binding`(§11.39)も `release_rigids` を呼ぶが、そこでは検査しない。
    その関数は型エラーを捨てて `None` を返すので、検査を置くと、
-   診断が出ないまま前方参照のシグネチャだけが消える。
-   完全なシグネチャへの前方参照と、再帰群の中の自己参照は、この検査より先に型スキームを使うので、
+   診断が出ないまま、束縛が完全なシグネチャを持たないものとして扱われる。
+   再帰群の中の参照は、この検査より先に型スキームを使うので、
    使う位置の型エラーが先に出ることがある。 *)
 
 and release_rigids rigids =
@@ -4528,7 +4548,7 @@ and finish_binding_dicts node ~gen ~rigids hmark fn_ty =
    Diktor は、そうしたプログラムを型検査の段階で拒否する。
 
    束縛の名前をパターンにできないのも、同じ理由による。
-   相互再帰の前方参照には名前が必要である。
+   再帰群の中の参照には名前が必要である。
 
    一般化は、すべての右辺を推論し終えてから、再帰群の全体について一度に行う。
    一方の束縛だけを先に一般化すると、
@@ -4768,10 +4788,7 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
   let bind_names env names =
     List.fold_left2
       (fun env bn (x, t) ->
-        if top then (
-          Hashtbl.remove pending_sigs x;
-          add_top env x t (Tree.GDecl (Tree.oid_of bn, x)))
-        else add_local env x t)
+        if top then add_top env x t (Tree.GDecl (Tree.oid_of bn, x)) else add_local env x t)
       env bs names
   in
   (* 完全なシグネチャ(§11.36)を持つ束縛は、群の中からも、群の外からと同じ一般化した型で参照する。
@@ -5018,12 +5035,7 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
      一致しなければ、群の中の参照が渡す辞書の順序が、束縛の受け取る順序と食い違う。
      トップレベルの群、ブロックの群、インスタンスのメソッドの群のどれも、ここで検査する *)
   List.iter2
-    (fun ((_, b) as bn : T.let_binding) (_, t) ->
-      match !signature_of_binding_fwd env b with
-      | Some sg ->
-          if List.map snd (Unify.dkeys_of t) <> List.map snd (Unify.dkeys_of sg) then
-            at_node bn (fun () -> bug "シグネチャと本体の辞書パラメータが一致しません")
-      | None -> ())
+    (fun ((_, b) as bn : T.let_binding) (_, t) -> Option.iter (check_signature_dicts bn t) (!signature_of_binding_fwd env b))
     bs names;
   finish_group_dicts bs names tps g !member_marks;
   bind_names env names
@@ -5959,28 +5971,25 @@ let register_instance (i : T.instance_decl') =
        type_error (c ^ "[" ^ t ^ "] のインスタンスは、" ^ c ^ " か " ^ t ^ " を宣言したファイルにだけ書けます"));
   Decls.add_instance ~builtin:false ~cls ~con premises
 
-(* ## 11.36 前方参照できる束縛の条件
+(* ## 11.36 完全なシグネチャを持つ束縛の条件
 
-   パス 1c は、注釈が完全な `let` のシグネチャを登録する。
-   このシグネチャは前方参照のために使う。
-   sample.kel:458 の `user_names` が、後ろで定義される `println`(:510)を呼べるのは、
-   このシグネチャがあるからである。
+   `let rec` の再帰群の中の参照は、参照先が完全なシグネチャを持てば、
+   本体を調べる前から、シグネチャを一般化した型で検査する(§11.29)。
+   再帰群の外にある値は、宣言を処理した後でしか参照できないので、シグネチャを使わない。
 
-   「完全」をどう定義するかで、前方参照の健全性が決まる。
    本体を調べずに作るシグネチャは、決まっていない部分を含んではならない。
    注釈の先頭の矢印で `@` を省略すると、束縛自身の行は本体からしか決まらない。
    本体を推論するときは、この行が呼び出し元の `eff` と単一化される。
    しかし、本体を調べずにシグネチャだけを作ると、
    この行は何とも単一化されない行変数のまま一般化される。
    するとその関数はどんなエフェクトでも起こしてよいことになり、
-   エフェクトの検査に通るかどうかが宣言順で変わる。
-   前方参照した呼び出しは型検査に通り、同じ呼び出しを定義の後ろに書くとエラーになる。
+   エフェクトの検査に通るかどうかが、参照の位置で変わる。
 
    入れ子の矢印で省略した `@` は、`@ {}` に決まる(sample.kel §9)。
    この行は本体を調べなくても決まっているので、シグネチャを作る妨げにならない。
    決まらずに残るのは束縛自身の行だけなので、条件は次のようになる。
 
-   前方参照のシグネチャを作るのは、注釈の**先頭の矢印**で `@` を省略していない束縛か、
+   完全なシグネチャを持つのは、注釈の**先頭の矢印**で `@` を省略していない束縛か、
    `pub` の束縛だけである。
    関数束縛では、束縛自身の `@` を書いているか、束縛が `pub` であることを要求する。
    値束縛では、注釈の先頭が矢印なら、その `@` を書いているか、束縛が `pub` であることを要求する。
@@ -5990,31 +5999,16 @@ let register_instance (i : T.instance_decl') =
    関数束縛では束縛自身の `@`(`lb_eff`)を調べ、
    値束縛では注釈の先頭の矢印を `head_effected` で調べる。
    どちらも入れ子の矢印は調べないので、
-   `let helper[E](f: () => Unit @ E, g: (Int32) => Int32): Int32 @ {Console extends E}` は、
-   `g` の `@` を省略していてもシグネチャを作れる(`test/typecheck_m6.t` の fwdsig)。
-   入れ子の矢印にまで `@` を要求すると、
-   この 1 つの省略だけで前方参照が `未束縛の変数: helper` というエラーになり、
-   受理するかどうかが宣言順に依存する。
+   `helper[E](f: () => Unit @ E, g: (Int32) => Int32): Int32 @ {Console extends E}` は、
+   `g` の `@` を省略していても完全なシグネチャである。
    注釈の中のすべての矢印に `@` を要求する `unwritten_effect` は、
    pub の完全注釈検査(§11.31)が使う。
 
    値束縛でも、`pub` なら、`@` を省略した注釈からシグネチャを作る。
    `pub` で省略した `@` の意味は `@ {}`(本体は純粋)に決まっているので、
    関数束縛と同じ理由で、本体を調べずにシグネチャを作れる。
-   これを認めないと、`pub let k: (Int32) => Int32` を前方参照した呼び出しだけが、
-   `未束縛の変数` というエラーになり、受理するかどうかが宣言順に依存する。
    注釈の先頭の矢印で `@` を省略した、`pub` でない値束縛には、シグネチャを作らない。
-   行が本体からしか決まらないので、この形は前方参照できない。
-   前方参照を許すには、本体を調べる必要がある。
-
-   もう 1 つの規則として、同じ名前では先に宣言したほうを優先する。
-   1c は、環境にまだない名前についてだけシグネチャを登録する。
-   同名の `let` が 2 つあれば、1 つ目のシグネチャだけが前方参照に使われる。
-   プレリュードの束縛やクラスメソッドと同名の `let` にはシグネチャを登録せず、
-   その名前の前方参照は、すでにある宣言の型で検査する。
-   前方参照する関数は、最初にその名前を持った宣言を参照する。
-   評価器は、型検査が書いた参照先の宣言で値を引く(第14章 §14.4)ので、実行も同じ宣言を使う
-   (`test/resolved_names.t` の前方参照と再束縛のブロック)。 *)
+   行が本体からしか決まらないからである。 *)
 
 (* ## 11.37 シグネチャの構築
 
@@ -6026,22 +6020,17 @@ let register_instance (i : T.instance_decl') =
    注釈のない引数があれば、その型は本体からしか分からない。
 
    `signature_of_binding` は、精緻化が投げた型エラーと未実装の例外を黙って捨てて `None` を返す。
-   このパスの目的は、登録できるシグネチャを登録することで、エラーを報告することではない。
-   ここでエラーになる型注釈は、パス 2 で本体を推論するときにもう一度精緻化され、
+   この関数の目的は、使えるシグネチャを作ることで、エラーを報告することではない。
+   ここでエラーになる型注釈は、束縛の本体を推論するときにも精緻化され、
    そのときに、本体の検査の文脈でエラーとして報告される。
-   1c で先に報告すると、エラーを報告する位置が宣言順に依存する。
 
    例外を捨てる節には `Type_error_at` も並べる。
    位置付きの例外だけを捕捉しないでおくと、
-   1c が黙って捨てるはずの注釈のエラーを 1c の時点で報告してしまい、
-   位置付きのエラーに限って、報告する位置が宣言順に依存する。
-   この誤りは、`test/errloc.t` の sig.kel が検出する。
+   黙って捨てるはずの注釈のエラーを、本体の検査より前に報告してしまう。
 
-   シグネチャの型は、パス 2 で本体を検査した束縛の型と同じ規則で作る。
+   シグネチャの型は、本体を検査した束縛の型と同じ規則で作る。
    `pub` で省略した最も外側の `@` は、関数束縛でも値束縛でも閉じた空の行 `TRowEmpty` にする。
-   パス 2 の型も同じ閉じた行なので、前方参照と後方参照は同じ型を使う。
-   シグネチャの行だけを行変数にすると、前方参照した使用だけが型検査に通り、
-   受理するかどうかが宣言順に依存する。 *)
+   本体を検査した型も同じ閉じた行なので、再帰群の中の参照と外の参照は同じ型を使う。 *)
 
 let signature_of_binding env (b : T.let_binding') : ty option =
   let params_annotated =
@@ -6079,8 +6068,8 @@ let signature_of_binding env (b : T.let_binding') : ty option =
             let ret_ty = match b.T.lb_ret with Some t -> elab_value_type env_ty lvl "返り値の型注釈" t | None -> assert false in
             TArrow (TRecord (closed_item_row param_tys), ret_ty, fn_eff)
         | None -> (
-            (* 1c のシグネチャも、パス 2 と同じ規則で作る(§11.37)。規則が違うと、前方参照が
-               あるかどうかで値束縛の型が変わる。値の型を書く位置のカインドの検査(§11.3)も行う *)
+            (* 本体を検査した束縛の型と同じ規則で作る。規則が違うと、再帰群の中の参照と
+               外の参照で値束縛の型が変わる。値の型を書く位置のカインドの検査(§11.3)も行う *)
             match b.T.lb_ret with
             | Some t -> (
                 let ty = elab_value_type_outer env_ty lvl "型注釈" t in
@@ -6482,7 +6471,6 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    調べるのは、型の宣言だけでなく、`let`、`let rec`、`extern`、クラスのメソッド、
    インスタンスの前提とメソッドのリストである。
    ほかのパスは、重複のないリストだけを読む。
-   1c の `signature_of_binding` は型エラーを捨てるので、
    本体を推論するパス 2 で初めて調べると、別の診断が先に出ることがある。
    局所の `let` と `let rec` のリストは、`elab_exp` がその束縛を読む前に調べる。
    クラスパラメータと `effect` の型パラメータのリストは調べない。
@@ -6516,12 +6504,16 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    newtype とエイリアスのパラメータの制約はパス 1a で拒否する(`no_param_constraints`)。
    制約の位置に書けるのは、カインドの注釈の 1 語だけである。
 
-   **1c**：インスタンスの対象の型と、前方参照に使うシグネチャを登録する。
+   **1c**：インスタンスの対象の型を登録する。
    対象の型のカインドの検査にクラス表が必要なので、1b の後に行う。
-   シグネチャの登録は、本体を推論するパス 2 より前に済ませる(§11.36、§11.37)。
+   インスタンスは、宣言より前の関数の本体からも使えるので、
+   本体を推論するパス 2 より前に済ませる。
 
    **2**：本体を推論する。
    宣言順に推論し、束縛ごとに型を表示する。
+   値の名前は、宣言を処理した後の環境にだけある。
+   パス 2 の前に、まだ処理していない宣言の名前を `later_decls` に集める。
+   使うのは、未束縛の変数の診断だけである。
    表示の前に `default_numerics` を呼ぶ。
    予約述語の付いた弱い型変数が残ったまま表示すると、
    ユーザには意味のない内部の述語が見えるからである。
@@ -6569,7 +6561,7 @@ let register_companion tyname =
 
 (* 宣言が属する module と単位を current_module と current_unit に設定して f を呼ぶ。
    process_decls で宣言の並びを走査するループは、すべてこの関数で囲む。
-   1b の newtype のフィールドの型や、1c の signature_of_binding も、
+   1b の newtype のフィールドの型や、1c のインスタンスの対象の型も、
    module の中の型を修飾なしで参照するので、囲み忘れたパスがあると、
    そのパスだけがその型を未知の型として扱う。
    §11.41 の in_prelude と同じく、Fun.protect で元の値に戻す *)
@@ -6603,15 +6595,6 @@ let rec check_decl_tparams ((_, d) : T.decl) =
       check_dup_tparams i.T.ins_tparams;
       List.iter check_decl_tparams i.T.ins_body
   | _ -> ()
-
-(* パス 1c のシグネチャの辞書パラメータと、パス 2 で決めた束縛の型の辞書パラメータが、
-   位置とクラスで一致することを検査する。
-   前方参照の穴はシグネチャの正準順で、束縛の辞書パラメータは本体の型の正準順で並ぶ。
-   順序がずれると、エラーにならずに別の辞書が渡される。
-   どちらも同じ注釈から作るので一致するはずだが、ここでも検査する *)
-let check_signature_dicts node fn_ty sg =
-  let a = List.map snd (Unify.dkeys_of fn_ty) and b = List.map snd (Unify.dkeys_of sg) in
-  if a <> b then at_node node (fun () -> bug "シグネチャと本体の辞書パラメータが一致しません")
 
 let process_decls ?(toplevel_extra = []) env ~emit decls =
   let eff0 = toplevel_eff ~extra:toplevel_extra () in
@@ -6668,7 +6651,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       | _ -> ())
     decls;
   (* パス 1b: newtype のコンストラクタ、effect の操作、type class を登録する。
-     相互再帰と前方参照を許す。
+     宣言は、順序によらず互いを参照できる。
      クラスのメソッドの型パラメータの検査は class_checks に保持し、後処理で行う *)
   let class_checks = ref [] in
   let env =
@@ -6717,38 +6700,12 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           Option.iter (fun k -> k ()) (List.assq_opt c !class_checks)
       | _ -> ())
     decls;
-  (* パス 1c: インスタンスの対象の型と、前方参照できる let のシグネチャを登録する。
-     前方参照できる let の注釈の条件は §11.36 で述べる *)
-  let env =
-    List.fold_left
-      (fun env ((_, d) as node : T.decl) ->
-        at_node node @@ fun () ->
-        with_decl_module node @@ fun () ->
-        match d with
-        | T.DInstance i ->
-            register_instance i;
-            env
-        | T.DLet ((_, b) as bn) -> (
-            (* すでに環境にある名前は上書きしない。
-               先に登録された 1c のシグネチャ、クラスのメソッド、プレリュードの束縛がその例である。
-               前方参照は、その名前を最初に登録した宣言を指す *)
-            match (binding_name b, signature_of_binding env b) with
-            | Some x, Some ty when not (SMap.mem x env.values) ->
-                Hashtbl.replace pending_sigs x ();
-                add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
-            | _ -> env)
-        | T.DLetRec bs ->
-            List.fold_left
-              (fun env ((_, b) as bn : T.let_binding) ->
-                match (binding_name b, signature_of_binding env b) with
-                | Some x, Some ty when not (SMap.mem x env.values) ->
-                    Hashtbl.replace pending_sigs x ();
-                    add_top env x ty (Tree.GDecl (Tree.oid_of bn, x))
-                | _ -> env)
-              env bs
-        | _ -> env)
-      env decls
-  in
+  (* パス 1c: インスタンスの対象の型を登録する *)
+  List.iter
+    (fun ((_, d) as node : T.decl) ->
+      at_node node @@ fun () ->
+      with_decl_module node @@ fun () -> match d with T.DInstance i -> register_instance i | _ -> ())
+    decls;
   (* パス 2: 本体を宣言順に推論する *)
   let show_binding env ((_, b) : T.let_binding) =
     match binding_name b with Some x -> emit (Binding (Type.display x ^ " : " ^ Show.show (SMap.find x env.values))) | None -> ()
@@ -6770,8 +6727,8 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
    構文上の値である式文で、予約述語以外の制約が付いた単一化変数が残るものは一般化し、
    辞書パラメータを `DAbs` に書く。
    対話的な実行で、`show` のような名前だけの入力を受理するためである。
-   パス 1c のシグネチャを持つ束縛では、
-   シグネチャの制約の並びと束縛の辞書パラメータが、位置とクラスで一致することを検査する。
+   再帰群の束縛のうち完全なシグネチャを持つものでは、
+   シグネチャの制約の並びと束縛の辞書パラメータが、位置とクラスで一致することを検査する(§11.29)。
 
    `step` は宣言を 1 つ処理して、新しい環境を返す。
 
@@ -6818,6 +6775,7 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
     let env' =
       at_node node @@ fun () ->
       with_decl_module node @@ fun () ->
+      enter_decl node;
       let env' =
         match d with
       | T.DType t ->
@@ -6848,16 +6806,11 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           env
       | T.DLet b ->
           let env' = elab_binding env 0 eff0 b in
-          (match (binding_name (snd b), signature_of_binding env (snd b)) with
-          | Some x, Some sg -> check_signature_dicts b (SMap.find x env'.values) sg
-          | _ -> ());
           (* トップレベルの束縛子の参照先は、束縛ノードと名前の組(GDecl)で表す *)
           let env' =
             List.fold_left
               (fun e x ->
                 let g = Tree.GDecl (Tree.oid_of b, x) in
-                Hashtbl.remove pending_sigs x;
-                if !Decls.in_prelude then Hashtbl.replace prelude_grefs g ();
                 Option.iter (Hashtbl.replace top_types g) (SMap.find_opt x e.values);
                 { e with tops = SMap.add x g e.tops })
               env' (pat_var_names (snd b).T.lb_name)
@@ -6994,9 +6947,6 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           check_tparam_constraints ~rigids dps;
           if dps <> [] then Tree.set_dict node (Tree.DAbs dps);
           emit (Binding (Type.display ex.T.ex_name ^ " : " ^ Show.show ty));
-          (* 後ろに同じ名前の完全なシグネチャの値があると、パス 1c がその名前を登録している。
-             ここから後ろの参照は、この extern を指す *)
-          Hashtbl.remove pending_sigs ex.T.ex_name;
           add_top env ex.T.ex_name ty (Tree.GDecl (Tree.oid_of node, ex.T.ex_name))
       | T.DNewtype _ -> env (* パス 1 で登録済み。フィールドの型の検査も登録のときに済んでいる *)
       | T.DEffect _ -> env (* パス 1 で登録済み *)
@@ -7045,9 +6995,10 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
     env'
   in
   (* パス 1 でたまった制約つき変数は、宣言ごとの曖昧性の判定に関係しない。
-     インスタンスの対象の型やシグネチャを具体化したときに作った変数である。
+     インスタンスの対象の型を具体化したときに作った変数である。
      Unify.reset で制約つき変数や穴などの一覧を空にしてから、宣言を順に処理する *)
   Unify.reset ();
+  collect_later_decls decls;
   let env = Unify.with_deferral (fun _ -> true) (fun () -> List.fold_left step env decls) in
   (* 単位(ソースファイル、対話的な実行では 1 入力)の終わりまでに型の決まらない制約は、
      曖昧性エラーにする。
@@ -7097,9 +7048,6 @@ let start_program () =
   pub_pure_cells := []
 
 let check_prelude prelude =
-  (* プレリュードの値の参照先の記録は、対話的な実行の入力をまたいで残す。
-     記録し直すのは、プレリュードを処理し直すときだけである *)
-  Hashtbl.reset prelude_grefs;
   Decls.in_prelude := true;
   Fun.protect
     ~finally:(fun () -> Decls.in_prelude := false)
@@ -7373,11 +7321,7 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
                 Hashtbl.replace Decls.decl_module (Tree.oid_of (data, d')) sname;
                 (data, d')
               in
-              let vis decl x pub =
-                let v = { Decls.vis_module = sname; vis_pub = pub } in
-                Hashtbl.replace Decls.decl_visibility decl v;
-                Hashtbl.replace Decls.value_visibility (intern (sname ^ "." ^ x)) v
-              in
+              let vis decl pub = Hashtbl.replace Decls.decl_visibility decl { Decls.vis_module = sname; vis_pub = pub } in
               match bd with
               | T.DNewtype n ->
                   let qual = claim_con n.T.nt_name n.T.nt_pub in
@@ -7389,7 +7333,7 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
                   match snd b.T.lb_name with
                   | T.PVar x ->
                       claim_val x;
-                      vis (Tree.oid_of bn) x b.T.lb_pub;
+                      vis (Tree.oid_of bn) b.T.lb_pub;
                       [ record_module (bdata, T.DLet (bd2, { b with T.lb_name = (fst b.T.lb_name, T.PVar (sname ^ "." ^ x)) })) ]
                   | _ -> type_error ("module 内の let はパターン束縛にできません: module " ^ mname))
               | T.DLetRec bs ->
@@ -7402,7 +7346,7 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
                                match snd b.T.lb_name with
                                | T.PVar x ->
                                    claim_val x;
-                                   vis (Tree.oid_of bn) x b.T.lb_pub;
+                                   vis (Tree.oid_of bn) b.T.lb_pub;
                                    ((bd2, { b with T.lb_name = (fst b.T.lb_name, T.PVar (sname ^ "." ^ x)) }) : T.let_binding)
                                | _ -> type_error "module 内の let rec はパターン束縛にできません")
                              bs) );
@@ -7410,7 +7354,7 @@ let flatten_modules ?(imported_types = []) ?(unit = Decls.root_unit) (decls : T.
               | T.DInstance _ -> [ record_module (bdata, bd) ]
               | T.DExtern ex ->
                   claim_val ex.T.ex_name;
-                  vis (Tree.oid_of (bdata, bd)) ex.T.ex_name ex.T.ex_pub;
+                  vis (Tree.oid_of (bdata, bd)) ex.T.ex_pub;
                   [ record_module (bdata, T.DExtern { ex with T.ex_name = sname ^ "." ^ ex.T.ex_name }) ]
               | T.DModule _ -> noimpl "module の入れ子(M10)"
               | T.DEffect _ -> noimpl ("module 内の effect 宣言(M10): module " ^ mname)
@@ -7541,7 +7485,7 @@ let start_input () =
   warnings := [];
   warnings_count := 0;
   Hashtbl.reset top_types;
-  Hashtbl.reset pending_sigs;
+  collect_later_decls [];
   Unify.reset ();
   Exhaust.reset ();
   ranged_numbers := [];

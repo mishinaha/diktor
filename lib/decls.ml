@@ -316,7 +316,7 @@ let show_prim_known_signature (args, ret) =
 
    `con_kind` は、表にない型構成子のカインドを `k_arrow nargs` とみなす。
    これは、適用した引数の個数だけ `Type` を取って `Type` を返すカインドである。
-   前方参照のときや、パス 1 の途中で表を引いたときに、
+   パス 1 の途中で表を引いたときに、
    カインドの不一致という誤ったエラーを出さないための、保守的な既定である。
 
    この表は、パラメータのカインドも保持する。
@@ -381,8 +381,7 @@ let check_std_type_twin kind name =
      型の解決は表が出そろってから始まるので、宣言の順序に依存しない。
      評価器が実行時にインスタンスの対象の型を解決するときも、同じ規則で引ける。
    - **値は、module が前に宣言したものを先に引く**：elab は、module の中の値の名前を、
-     局所の束縛、その module が前に束縛した値、module の外に書いたときに指すもの、
-     その module が後ろで宣言する完全なシグネチャの値の順に引く。
+     局所の束縛、その module が前に束縛した値、module の外に書いたときに指すものの順に引く。
      値の名前を解決するのは elab だけで、評価器は elab が木に書いた参照先を使う(第14章 §14.4)。
      module 内の値の名前は、トップレベルの値の名前と同じでもよい。
 
@@ -408,12 +407,10 @@ let check_std_type_twin kind name =
    グローバルな別名の登録もパス 1a が行う。
 
    module の中で修飾せずに書いた値の名前は、局所の束縛、その module が前に宣言した値、
-   module の外に書いたときに指すもの、その module が後ろで宣言する完全なシグネチャの値の順に引く
-   (第11章 §11.11)。
+   module の外に書いたときに指すものの順に引く(第11章 §11.11)。
    module が前に宣言した値は、同じ名前のトップレベルの値やプレリュードの値より先に引かれる。
    宣言より前の使用と、rec のない束縛の自分の本体からの使用は、
-   外側に同じ名前のプレリュードの値かクラスのメソッドがあれば、そちらを指す。
-   外側にあるのがトップレベルの値か import した値なら、型エラーにする。
+   外側に同じ名前の値があれば、そちらを指し、なければ型エラーになる。
    評価器は elab が解決した参照先を使うので(第14章 §14.4)、型検査と評価器の解決は一致する。
 
    `con_hints` / `val_synonyms` は、診断だけに使う候補の表である。
@@ -427,8 +424,6 @@ let check_std_type_twin kind name =
    値の可視性を名前でなく宣言ごとに持つのは、
    1 個の module に、pub の有無の違う同じ名前の値を宣言できるからである。
    名前で引くと、後ろの宣言の pub の有無が、前の宣言を指す参照にも適用されてしまう。
-   `value_visibility` は修飾名から最後の宣言の可視性を引く表である。
-   まだ環境にない名前を診断の候補に挙げるかどうかを決めるためだけに使う。
    可視性の検査は module の境界でだけ行う。
    Diktor は複数のファイルを 1 つのプログラムに連結するので、ファイルの境界は調べない。
    コンストラクタの可視性は、所属する newtype の pub に従う。
@@ -618,14 +613,13 @@ let add_val_synonym short qual =
 
 let val_synonym_candidates short = List.filter here (Option.value ~default:[] (Hashtbl.find_opt val_synonyms short))
 
-(* 可視性の表。キーは修飾名 *)
+(* 宣言した module と、pub の有無 *)
 type visibility = { vis_module : string; vis_pub : bool }
-
-let value_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
 
 (* 値の宣言ノードの oid(Tree.GDecl が持つもの)→ その宣言の可視性 *)
 let decl_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
 
+(* 型の修飾名 → その宣言の可視性 *)
 let con_visibility : (oid, visibility) Hashtbl.t = Hashtbl.create 16
 
 (* 宣言ノードの oid(Tree.oid_of で取り出す)→ その宣言が属する module。
@@ -1480,7 +1474,6 @@ let reset () =
   Hashtbl.reset module_con_synonyms;
   Hashtbl.reset module_val_synonyms;
   Hashtbl.reset con_hints;
-  Hashtbl.reset value_visibility;
   Hashtbl.reset decl_visibility;
   Hashtbl.reset con_visibility;
   Hashtbl.reset decl_module;
@@ -1533,7 +1526,6 @@ let snapshot () =
       snapshot_tbl module_val_synonyms;
       snapshot_tbl con_hints;
       snapshot_tbl val_synonyms;
-      snapshot_tbl value_visibility;
       snapshot_tbl decl_visibility;
       snapshot_tbl con_visibility;
       snapshot_tbl decl_module;
