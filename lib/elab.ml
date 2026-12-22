@@ -5111,7 +5111,16 @@ let initial_env () =
    メッセージは `レコードのフィールド a の型のカインドが Type ではありません: R1 :: EffectRow` である。
    位置ごとに照合しないと、この宣言は受理され、
    行カインドのパラメータを値の型に持つ型スキームが宣言表に入る。
-   `test/kinds.t` の rowval / rowval2 / rowval3 / hktval が、この照合を確かめている。 *)
+   `test/kinds.t` の rowval / rowval2 / rowval3 / hktval が、この照合を確かめている。
+
+   1 つのコンストラクタの中でのフィールド名の重複は拒否する。
+   名前付き引数と名前付きのパターンは、名前から 1 つのフィールドを決めるので、
+   重複を受理すると、2 つ目のフィールドは名前では指定できない。
+   別のコンストラクタのフィールドとの重複は許す。
+   レコードの行は同じラベルを重ねて持てるが、コンストラクタのフィールドは行ではない。
+   構文木のフィールド名は位置を持たないので、診断は、2 つ目のフィールドの型を指す。
+   この検査は、宣言のすべてのフィールドの型を調べた後に行う。
+   そのため、未知の型やカインドの診断は、重複の診断より先に出る(`test/dup_field.t`)。 *)
 
 (* 1a が型構成子のカインドに入れた、パラメータごとのカインドを取り出して、
    パラメータの型環境を作る *)
@@ -5137,6 +5146,25 @@ let newtype_param_env env (n : T.newtype') =
       env.types n.T.nt_params params
   in
   (params, { env with types })
+
+(* 1 つのコンストラクタに、同じ名前のフィールドを 2 つ以上宣言していないことを検査する *)
+let check_dup_fields (n : T.newtype') =
+  let (T.NtCtors ctors) = n.T.nt_rhs in
+  List.iter
+    (fun (c : T.ctor_decl) ->
+      ignore
+        (List.fold_left
+           (fun seen (f : T.field_decl) ->
+             match f.T.fd_label with
+             | None -> seen
+             | Some l ->
+                 if SMap.mem l seen then
+                   at_node f.T.fd_ty (fun () ->
+                       type_error
+                         ("フィールド " ^ l ^ " が二重に宣言されています(コンストラクタ " ^ Type.display c.T.cd_name ^ ")"));
+                 SMap.add l () seen)
+           SMap.empty c.T.cd_fields))
+    ctors
 
 let register_newtype env (n : T.newtype') =
   (* newtype のパラメータのカインドは、パス 1a が、パラメータに書いた形から決めてある *)
@@ -5182,6 +5210,7 @@ let register_newtype env (n : T.newtype') =
             })
           ctors
       in
+      check_dup_fields n;
       Decls.add_data { Decls.dd_name = intern n.T.nt_name; dd_params = params; dd_ctors = ctors; dd_opaque = false }
 
 (* ## 11.32 effect の登録
