@@ -1,7 +1,7 @@
 束縛の名前だけが違うプログラムは、同じ結果になる(LangSpec §18.1)。
 
 rename.py は、決まった乱数の種からプログラムを作り、束縛の名前を割り当て直す。
-割り当てでは、内側の名前が外側の名前を隠す形、標準環境の名前を隠す形、後ろで宣言する名前と同じ綴りを使う形を許す。
+割り当てでは、内側の名前が外側の名前を隠す形、標準環境の名前を隠す形、宣言より前で、後ろの宣言と同じ綴りを使う形を許す。
 そのうえで、どの出現も元と同じ束縛を指すことを、名前の探索の規則(§15.1、§15.4)で確かめる。
 束縛には、値、関数、再帰関数、with、無名関数、末尾ブロック、節の引数、パターンの変数、型パラメータ、リージョン変数がある。
 
@@ -9,10 +9,11 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
 
   $ cat > rename.py <<'PY'
   > # 束縛の名前だけが違うプログラムの組を作る。
-  > #   rename.py SEED N K [old]   N 個の例を持つプログラムを K 本、ren0.kel から書く
+  > #   rename.py SEED N K [loose]   N 個の例を持つプログラムを K 本、ren0.kel から書く
   > # 1 本目は、どの束縛の名前も異なる。2 本目からは、少ない綴りを使い回す。
   > # 使い回せるのは、LangSpec の探索の規則(§15.1、§15.4)で、どの出現も同じ束縛を指すときだけである。
-  > # old を付けると、宣言より前にある参照を調べない。§18.1 の 2 つ目の条件が要ることを確かめるときに使う。
+  > # loose を付けると、出現が、間にあるほかのトップレベルかモジュールの宣言を指すようになる名前も使う。
+  > # §18.1 の 2 つ目と 3 つ目の条件が要ることを確かめるときに使う。
   > # 同じ SEED と N からは、いつも同じプログラムができる(乱数は自前の線形合同法)。
   > import sys
   > 
@@ -25,54 +26,39 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   > 
   > class Clash(Exception): pass
   > class B:
-  >     # 束縛 1 個。sort は v(値)か t(型パラメータ)、sig は完全なシグネチャを持つか
+  >     # 束縛 1 個。sort は v(値)か t(型パラメータ)
   >     all = []
-  >     def __init__(self, sort='v', sig=False, region=False):
-  >         self.sort, self.sig, self.region = sort, sig, region
+  >     def __init__(self, sort='v', region=False):
+  >         self.sort, self.region = sort, region
   >         self.name = ('h' if region else 'T' if sort == 't' else 'z') + str(len(B.all))
   >         B.all.append(self)
   > 
   > STD = {'v': {'show', 'echoln', 'echo'}, 't': {'Int32', 'String', 'Option', 'Ref', 'Heap', 'Console', 'Ask', 'Sz'}}
   > POOL = {'v': ['a', 'b', 'x', 'f', 'id', 'show', 'echo'], 't': ['A', 'T', 'e', 'Option', 'Console']}
   > 
-  > # 見える束縛。local は内側から順に並べる。top はトップレベル、mod はモジュールの、宣言の済んだものと後ろのもの
+  > # 見える束縛。local は内側から順に並べる。top はトップレベルの、mod はモジュールの、前で宣言したもの
   > class Env:
-  >     def __init__(self, local, top, later, mod=None, modlater=()):
-  >         self.local, self.top, self.later, self.mod, self.modlater = local, top, later, mod, modlater
+  >     def __init__(self, local, top, mod=()):
+  >         self.local, self.top, self.mod = local, top, mod
   >     def add(self, *bs):
-  >         return Env(list(bs) + self.local, self.top, self.later, self.mod, self.modlater)
-  > 
-  > def outside(name, env):
-  >     for b in reversed(env.top):
-  >         if b.name == name: return b
-  >     if name in STD['v']: return name
-  >     for b in env.later:
-  >         if b.name == name and b.sig: return b
-  >     return None
+  >         return Env(list(bs) + self.local, self.top, self.mod)
   > 
   > def find(name, sort, env):
   >     for b in env.local:
   >         if b.sort == sort and b.name == name: return b
   >     if sort == 't': return name if name in STD['t'] else None
-  >     if env.mod is not None:
-  >         for b in reversed(env.mod):
-  >             if b.name == name: return b
-  >         o = outside(name, env)
-  >         if isinstance(o, B) and any(b.name == name for b in env.modlater): raise Clash
-  >         if o is not None: return o
-  >         for b in env.modlater:
-  >             if b.name == name and b.sig: return b
-  >         return None
-  >     return outside(name, env)
+  >     for b in [*reversed(env.mod), *reversed(env.top)]:
+  >         if b.name == name: return b
+  >     return name if name in STD['v'] else None
   > 
   > def use(b, env):
   >     # 束縛 b(標準環境の名前なら文字列)を、この位置で指せることを確かめて、綴りを返す
   >     name = b.name if isinstance(b, B) else b
   >     sort = b.sort if isinstance(b, B) else 't' if b in STD['t'] else 'v'
   >     got = find(name, sort, env)
-  >     # 出現が、その名前を取った束縛のスコープの外(宣言より前)にある
-  >     early = isinstance(got, B) and (got in env.later or got in env.modlater)
-  >     if got is not b and not (OLD and early): raise Clash
+  >     # 間にあるほかの宣言が、その名前を取った
+  >     taken = isinstance(got, B) and (got in env.top or got in env.mod)
+  >     if got is not b and not (LOOSE and taken): raise Clash
   >     return name
   > 
   > def distinct(bs):
@@ -182,7 +168,7 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   > # ---- トップレベルの例。(宣言する束縛, 宣言の綴り, 式文の綴り) の列 ----
   > TOP = {}
   > def top_give():
-  >     f, g = B(sig=True), B(sig=True)
+  >     f, g = B(), B()
   >     TOP['give'], TOP['two'] = f, g
   >     def o1(env):
   >         x, k = P1; distinct(P1); i = env.add(*P1)
@@ -193,16 +179,16 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >     P1, P2 = [B(), B()], [B(), B()]
   >     return [([f], o1), ([g], o2)]
   > def top_fn(r):
-  >     # f は後ろの h を前方参照する。g は、h の宣言より前でだけ使う。
+  >     # f の本体は、間に g を挟んで、前の h を参照する。
   >     # g と h が同じ名前になると、f の本体の名前は g を指す
-  >     f, g, h, x, y, z = B(sig=True), B(sig=True), B(sig=True), B(), B(), B()
+  >     f, g, h, x, y, z = B(), B(), B(), B(), B(), B()
   >     a, b, c = expr(r, [x], 2), expr(r, [y], 2), expr(r, [z], 2)
   >     fn = lambda f, x, body: lambda env: f'let {f.name}({x.name}: Int32): Int32 @ {{}} = {body(env.add(x))}'
-  >     return [([f], fn(f, x, lambda e: f'{use(h, e)}({a(e)})')), ([g], fn(g, y, b)),
-  >             ([], lambda env: f'{use("echoln", env)}({use("show", env)}({use(g, env)}(2)))'), ([h], fn(h, z, c)),
-  >             ([], lambda env: f'{use("echoln", env)}({use("show", env)}({use(f, env)}(4) + {use(h, env)}(3)))')]
+  >     return [([h], fn(h, z, c)), ([], lambda env: f'{use("echoln", env)}({use("show", env)}({use(h, env)}(3)))'), ([g], fn(g, y, b)),
+  >             ([f], fn(f, x, lambda e: f'{use(h, e)}({a(e)})')),
+  >             ([], lambda env: f'{use("echoln", env)}({use("show", env)}({use(f, env)}(4) + {use(g, env)}(2)))')]
   > def top_generic(r):
-  >     f, x, k, t, e, v = B(sig=True), B(), B(), B('t'), B('t'), B()
+  >     f, x, k, t, e, v = B(), B(), B(), B('t'), B('t'), B()
   >     a = expr(r, [], 2)
   >     def o(env):
   >         distinct([t, e]); distinct([x, k]); i = env.add(t, e); j = i.add(x, k)
@@ -213,7 +199,7 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >     return [([f], o), ([], s)]
   > def top_decl(r, n):
   >     # 型宣言、型クラス、インスタンスの前提の型パラメータ
-  >     t, u, v, m, x, f = B('t'), B('t'), B('t'), B('t'), B(), B(sig=True)
+  >     t, u, v, m, x, f = B('t'), B('t'), B('t'), B('t'), B(), B()
   >     w, p, q = B(), B('t'), B('t')
   >     return [([], lambda env: f'type class Cl{n}[{p.name}] {{ val cm{n}[{q.name}]: ({use(p, env.add(p).add(q))}, {use(q, env.add(p).add(q))}) => Int32 }}'),
   >             ([], lambda env: f'newtype Bx{n}[{t.name}] = Bx{n}({use(t, env.add(t))}, {use("Option", env.add(t))}[{use(t, env.add(t))}])'),
@@ -222,15 +208,15 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >             ([f], lambda env: f'let {f.name}[{m.name}: {use("Sz", env.add(m))}]({w.name}: Al{n}[{use(m, env.add(m))}]): {use("Int32", env.add(m))} @ {{}} = sz({use(w, env.add(w))}.v) + {use(w, env.add(w))}.w'),
   >             ([], lambda env: f'{use("echoln", env)}({use("show", env)}({use(f, env)}({{v = Bx{n}(2, None), w = {n}}})))')]
   > def top_module(r, n):
-  >     # モジュールの値。後ろの値への参照と、外側の値への参照を含む
-  >     a, b, c, x, y, o, z = B(sig=True), B(sig=True), B(sig=True), B(), B(), B(sig=True), B()
+  >     # モジュールの値。前の値への参照と、外側の値への参照を含む
+  >     a, b, c, x, y, o, z = B(), B(), B(), B(), B(), B(), B()
   >     e1, e2 = expr(r, [x], 1), expr(r, [y], 1)
   >     def decl(env):
   >         distinct([a, b, c])
-  >         i = Env(env.local, env.top, env.later, [], [a, b, c]); j = Env(env.local, env.top, env.later, [a], [b, c]); k = Env(env.local, env.top, env.later, [a, b], [c])
-  >         return (f'module M{n} {{\n  pub let {a.name}({x.name}: Int32): Int32 @ {{}} = {use(c, i.add(x))}({e1(i.add(x))})\n'
-  >                 f'  pub let {b.name}({y.name}: Int32): Int32 @ {{}} = {use(a, j.add(y))}({e2(j.add(y))}) + {use(o, j.add(y))}(1)\n'
-  >                 f'  let {c.name}({z.name}: Int32): Int32 @ {{}} = {use(z, k.add(z))} + 10\n}}')
+  >         i, j, k = (Env(env.local, env.top, m) for m in ([], [c], [c, a]))
+  >         return (f'module M{n} {{\n  let {c.name}({z.name}: Int32): Int32 @ {{}} = {use(z, i.add(z))} + 10\n'
+  >                 f'  pub let {a.name}({x.name}: Int32): Int32 @ {{}} = {use(c, j.add(x))}({e1(j.add(x))})\n'
+  >                 f'  pub let {b.name}({y.name}: Int32): Int32 @ {{}} = {use(a, k.add(y))}({e2(k.add(y))}) + {use(o, k.add(y))}(1)\n}}')
   >     return [([o], lambda env: f'let {o.name}({z.name}: Int32): Int32 @ {{}} = {use(z, env.add(z))} * 3'),
   >             ([], decl),
   >             ([], lambda env: f'{use("echoln", env)}({use("show", env)}(M{n}.{a.name}(1) + M{n}.{b.name}(2)))')]
@@ -246,18 +232,17 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   > type instance Sz[Int32] { let sz(x) = x }
   > '''
   > def emit(items):
-  >     out, binds = [], [b for bs, _ in items for b in bs]
-  >     n = 0
+  >     out, binds = [], []
   >     for bs, o in items:
-  >         # 関数は完全なシグネチャを持つので、自分の本体からも、後ろの宣言として探される
-  >         out.append(o(Env([], binds[:n], binds[n:])))
-  >         n += len(bs)
+  >         # 関数は rec を持たないので、自分の本体の同じ綴りは、前の宣言を指す
+  >         out.append(o(Env([], binds)))
+  >         binds = binds + bs
   >     return PRE + '\n'.join(out) + '\n'
   > 
   > def main():
-  >     global OLD
+  >     global LOOSE
   >     seed, n, k = map(int, sys.argv[1:4])
-  >     OLD = False
+  >     LOOSE = False
   >     r = Rng(seed)
   >     items = top_give()
   >     for i in range(n):
@@ -266,10 +251,10 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >     unique = [b.name for b in B.all]
   >     reused = 0
   >     for j in range(1, k):
-  >         OLD = False
+  >         LOOSE = False
   >         q = Rng(seed * 1000 + j)
   >         for b, u in zip(B.all, unique): b.name = u
-  >         OLD = len(sys.argv) > 4
+  >         LOOSE = len(sys.argv) > 4
   >         order = B.all[:]
   >         for i in range(len(order) - 1, 0, -1):
   >             t = q.below(i + 1); order[i], order[t] = order[t], order[i]
@@ -282,7 +267,7 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >             reused += b.name != u
   >         open(f'ren{j}.kel', 'w').write(emit(items))
   >     print(f'束縛 {len(B.all)} 個、使い回した名前 {reused} 個')
-  > OLD = False
+  > LOOSE = False
   > main()
   > PY
 
@@ -296,11 +281,26 @@ rename.py は、決まった乱数の種からプログラムを作り、束縛�
   >   done
   >   echo "種 $s: $(grep -c . ren0.out) 行"
   > done
-  束縛 135 個、使い回した名前 392 個
+  束縛 135 個、使い回した名前 395 個
   種 1: 10 行
-  束縛 185 個、使い回した名前 537 個
+  束縛 185 個、使い回した名前 546 個
   種 2: 12 行
-  束縛 117 個、使い回した名前 336 個
+  束縛 117 個、使い回した名前 345 個
   種 3: 10 行
-  束縛 151 個、使い回した名前 436 個
+  束縛 151 個、使い回した名前 445 個
   種 4: 12 行
+
+条件が要ることを確かめる。loose を付けて条件を 1 つ外すと、1 本目と結果の変わるプログラムができる:
+
+  $ for s in 1 2; do
+  >   python3 rename.py $s 8 4 loose > /dev/null
+  >   for j in 0 1 2 3; do diktor ren$j.kel > ren$j.out 2>&1; echo "種 $s の $j 番目: $? $(cmp -s ren0.out ren$j.out && echo 同じ || echo 違う)"; done
+  > done
+  種 1 の 0 番目: 0 同じ
+  種 1 の 1 番目: 1 違う
+  種 1 の 2 番目: 1 違う
+  種 1 の 3 番目: 1 違う
+  種 2 の 0 番目: 0 同じ
+  種 2 の 1 番目: 1 違う
+  種 2 の 2 番目: 1 違う
+  種 2 の 3 番目: 1 違う
