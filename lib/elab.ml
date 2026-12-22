@@ -2566,11 +2566,7 @@ let unbound_value env name =
           fail "(後ろで宣言しています。宣言をここより前に移すか、let rec と and でつないでください)"
       | Some _ -> fail "(後ろで宣言しています。宣言をここより前に移してください)"
       | None -> (
-          (* 修飾名がすでに前の pub でない宣言を指すときは、後ろの宣言を挙げない *)
-          let later q =
-            (not (SMap.mem (name_of q) env.values)) && List.exists (fun d -> d.ld_pub) (Hashtbl.find_all later_decls (name_of q))
-          in
-          match List.filter later candidates with
+          match List.filter (fun q -> List.exists (fun d -> d.ld_pub) (Hashtbl.find_all later_decls (name_of q))) candidates with
           | [] -> fail ""
           | qs -> fail ("(" ^ qualified qs ^ " は後ろで宣言しています。宣言をここより前に移し、" ^ qualified qs ^ " と修飾してください)"))
 
