@@ -363,4 +363,3 @@ VariantRow のパラメータへの型引数で、ありうるケースがすべ
   f : (V[#Heap(Int32)]) => Int32
   ! heapinfer.kel:3:11: 型エラー: 型が一致しません: String と Int32
   [1]
-
