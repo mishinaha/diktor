@@ -1606,7 +1606,9 @@ and elab_arg env level ~expanding pk a =
    型構成子を取るパラメータに、[_] を書かない型パラメータを渡したときだけである。
    未解決のカインドは基底のカインドのどれとも合うので、
    基底のカインドのパラメータとの照合は失敗しない。
-   閉じた行の定数は、行とだけ述べる *)
+   閉じた行の定数は、行とだけ述べる。
+   VariantRow のパラメータに、空のレコード型に展開される型(Unit など)を渡したときは、
+   空の行として受理する {} と同じ綴りを表示するので、{} を直接書くことを案内する *)
 and arg_kind_mismatch pk k t =
   show_kind pk ^ " を期待しましたが " ^ Show.show t
   ^
@@ -1614,7 +1616,9 @@ and arg_kind_mismatch pk k t =
   | KVar _ -> " は型構成子になりません(束縛子に [_] を書いていない型パラメータです)"
   | KAnyRow -> " は行です"
   | KStar when kind_repr pk = KRecordRow -> " はレコード型ではありません"
-  | KStar when kind_repr pk = KVariantRow -> " はヴァリアント型ではありません"
+  | KStar when kind_repr pk = KVariantRow -> (
+      " はヴァリアント型ではありません"
+      ^ match repr t with TRecord row when repr row = TRowEmpty -> "(空の行は {} と直接書いてください)" | _ -> "")
   | k -> " は " ^ show_kind k ^ " です"
 
 and check_no_hole ((_, te) as t : T.type_exp) =
