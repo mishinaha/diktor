@@ -533,7 +533,7 @@ Region のパラメータへの型引数(kaliascell)のどれでも拒否する(
   [1]
   $ printf 'type IdH[h: Region]: Region = h\n' > kalias2.kel
   $ diktor --type-check kalias2.kel
-  ! kalias2.kel:1:1: 型エラー: 型エイリアス IdH の結果のカインドの注釈に Region は書けません(書けるのは Type、EffectRow、Row です)
+  ! kalias2.kel:1:1: 型エラー: 型エイリアス IdH の結果のカインドの注釈に Region は書けません(書けるのは Type、EffectRow です)
   [1]
   $ cat > kalias3.kel <<'KEL'
   > type Id[A] = A

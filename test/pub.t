@@ -383,7 +383,7 @@ EffectRow の型エイリアスの本体の矢印にも @ が必要である。�
   ! pubeffmod2.kel:4:11: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス M.Z の本体の矢印に @ がありません)
   [1]
   $ cat > pubeffmod3.kel <<'KEL'
-  > type R: Row = {}
+  > type R = {}
   > module M {
   >   type R = {h: () => Unit}
   >   pub let f(x: {a: Int32 extends R}): Int32 = 1

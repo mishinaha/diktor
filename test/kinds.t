@@ -3,7 +3,7 @@ newtype と型エイリアスの型パラメータについて、カインドの
 期待出力を変えるときは dune promote で更新し、差分を目で確認する。
 
 newtype と型エイリアスの型パラメータのカインドは、パラメータに書いた形だけで決まる(LangSpec §3.2、sample.kel:246-249)。
-[E: EffectRow]、[R: Row]、[h: Region] はカインドの注釈であり、[F[_]] は型構成子のパラメータである。
+[E: EffectRow]、[R: RecordRow]、[Q: VariantRow]、[h: Region] はカインドの注釈であり、[F[_]] は型構成子のパラメータである。
 [_] も注釈も書かなければ、カインドは Type である。
 本体やほかの宣言での使い方は、カインドを決めない。
 型引数の読み方は、対応するパラメータのカインドによって変わる(sample.kel:252-255)。
@@ -750,7 +750,7 @@ A19 の E は EffectRow と注釈したので、{} は空のエフェクト行�
   h : ((Int32) => {} @ {}) => {}
 
 どのパラメータにも注釈がなければ、B21 の型引数の {extends R} はレコード型として読まれる。
-レコード型の extends の右はデータの行の位置なので、診断は、R に Row の注釈を書くように案内する:
+レコード型の extends の右はレコードの行の位置なので、診断は、R に RecordRow の注釈を書くように案内する:
 
   $ cat > aliasunit3_bare.kel <<'EOF'
   > type Unit = {}
@@ -762,7 +762,7 @@ A19 の E は EffectRow と注釈したので、{} は空のエフェクト行�
   > let h(g: D21): Unit = g(2)
   > EOF
   $ diktor --type-check --no-prelude aliasunit3_bare.kel
-  ! aliasunit3_bare.kel:2:19: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! aliasunit3_bare.kel:2:19: 型エラー: 型パラメータ R のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に R: RecordRow と書いてください)
   [1]
 
 A26 は本体でパラメータを使わず、C26 はその型引数に {extends R} を渡す。
@@ -781,11 +781,11 @@ A26 の E と C26 の R を EffectRow と注釈すれば、aliasunit4 の C26[{}
   [1]
 
 A26 の E に注釈がなければ、型引数の {extends R} はレコード型である。
-このとき、R を Row と注釈すれば型検査に通り(aliasunit4c)、C26[{}] の {} は空のデータの行として読まれる。
+このとき、R を RecordRow と注釈すれば型検査に通り(aliasunit4c)、C26[{}] の {} は空のレコードの行として読まれる。
 R にも注釈がなければ、extends の右に書いた位置でエラーになる(aliasunit4_bare):
 
   $ cat > aliasunit4c.kel <<'EOF'
-  > type C26[R: Row] = A26[{extends R}]
+  > type C26[R: RecordRow] = A26[{extends R}]
   > type A26[E] = Int32
   > let v: C26[{}] = 1
   > EOF
@@ -797,7 +797,7 @@ R にも注釈がなければ、extends の右に書いた位置でエラーに�
   > let v: C26[{}] = 1
   > EOF
   $ diktor --type-check --no-prelude aliasunit4_bare.kel
-  ! aliasunit4_bare.kel:1:19: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! aliasunit4_bare.kel:1:19: 型エラー: 型パラメータ R のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に R: RecordRow と書いてください)
   [1]
 
 newtype のフィールドから、前で宣言したエイリアスに具体的な行({Print})を渡す場合(N22)である。
@@ -1611,23 +1611,23 @@ Callback を後ろで宣言しても(hktrow4)、上の hktrow2 と同じく、F[
   ! hktrow4.kel:1:40: 型エラー: 型パラメータ F に型引数は付けられません(型構成子のパラメータは、束縛子に F[_] と書いてください)
   [1]
 
-渡す先のパラメータが Row で、後ろで宣言されている場合である。
+渡す先のパラメータが RecordRow で、後ろで宣言されている場合である。
 この場合も、G[Int32] の位置で報告する(hktrow8)。
 G[_] と書いた形(hktrow8_hk)は、Box の型引数のカインドの不一致になる:
 
   $ cat > hktrow8.kel <<'EOF'
   > newtype H[G] = MkH(Box[G[Int32]])
-  > newtype Box[R: Row] = MkBox({x: Int32 extends R})
+  > newtype Box[R: RecordRow] = MkBox({x: Int32 extends R})
   > EOF
   $ diktor --type-check hktrow8.kel
   ! hktrow8.kel:1:24: 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
   [1]
   $ cat > hktrow8_hk.kel <<'EOF'
   > newtype H[G[_]] = MkH(Box[G[Int32]])
-  > newtype Box[R: Row] = MkBox({x: Int32 extends R})
+  > newtype Box[R: RecordRow] = MkBox({x: Int32 extends R})
   > EOF
   $ diktor --type-check hktrow8_hk.kel
-  ! hktrow8_hk.kel:1:23: 型エラー: 型構成子 Box の第1引数のカインドが一致しません: Row を期待しましたが F[Int32] は Type です
+  ! hktrow8_hk.kel:1:23: 型エラー: 型構成子 Box の第1引数のカインドが一致しません: RecordRow を期待しましたが F[Int32] は Type です
   [1]
 
 型エイリアスの本体から、後ろで宣言する newtype に渡す場合も、上の hktrow5 と同じ診断になる:
@@ -1849,7 +1849,7 @@ import したファイルのエイリアスでも、診断はそのファイル�
 
 本体が型構成子のカインドを持つエイリアスも、宣言の位置でエラーにする(LangSpec §3.3)。
 高カインドのパラメータを引数なしで書いた本体(aliasrow4 の Q)は、Type でも行でもない。
-エイリアスの結果のカインドは Type、EffectRow、Row のどれかなので、型構成子に名前を付けるエイリアスは、どこでも使わなくても書けない。
+エイリアスの結果のカインドは Type か EffectRow なので、型構成子に名前を付けるエイリアスは、どこでも使わなくても書けない。
 aliasrow4 では、後ろの App と get を読む前に、1 行目でエラーになる:
 
   $ cat > aliasrow4.kel <<'EOF'

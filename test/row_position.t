@@ -147,20 +147,20 @@ EffectRow のエイリアスは、ヴァリアント型の要素と、レコー�
   ! recmod.kel:2:10: 型エラー: extends の右に EffectRow の型エイリアスは書けません
   [1]
 
-エフェクト行の extends の右には書ける。Row の型パラメータは、ヴァリアント型の末尾にも、レコード型の extends の右にも書ける。
-同じ名前の型パラメータがあれば、名前は型パラメータを指す。newtype と型エイリアスのパラメータは、Row と注釈しなければ
+エフェクト行の extends の右には書ける。VariantRow の型パラメータはヴァリアント型の末尾に、RecordRow の型パラメータはレコード型の extends の右に書ける。
+同じ名前の型パラメータがあれば、名前は型パラメータを指す。newtype と型エイリアスのパラメータは、注釈しなければ
 カインドが Type なので、どちらの位置にも書けない(rowno、rowno2):
 
   $ cat > rowok.kel <<'KEL'
   > type O: EffectRow = {Console}
   > let f(x: Int32): Int32 @ {Print extends O} = x
-  > type Open[R: Row] = #A | R
+  > type Open[R: VariantRow] = #A | R
   > let g(x: Open[{}]): Int32 = x match { case #A => 1 }
-  > let h[O](x: {a: Int32 extends O}, y: #A | O): Int32 = x.a
-  > type Id[A: Row]: Row = A
-  > type V[R: Row] = #A | Id[R]
-  > let i(x: V[{}]): Int32 = x match { case #A => 2 }
-  > echoln(show(g(#A) + h({a = 3, b = 4}, #A) + i(#A)))
+  > let h[O, Q](x: {a: Int32 extends O}, y: #A | Q): Int32 = x.a
+  > type Id[A: RecordRow] = {extends A}
+  > type V[R: RecordRow] = {a: Int32 extends Id[R]}
+  > let i(x: V[{}]): Int32 = x.a
+  > echoln(show(g(#A) + h({a = 3, b = 4}, #A) + i({a = 2})))
   > KEL
   $ diktor rowok.kel
   6
@@ -168,17 +168,17 @@ EffectRow のエイリアスは、ヴァリアント型の要素と、レコー�
   > type Open[R] = #A | R
   > KEL
   $ diktor rowno.kel
-  ! rowno.kel:1:16: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! rowno.kel:1:16: 型エラー: 型パラメータ R のカインドは Type なので、ヴァリアントの行の位置には書けません(ヴァリアントの行のパラメータは、束縛子に R: VariantRow と書いてください)
   [1]
   $ cat > rowno2.kel <<'KEL'
   > newtype Ext[R] = Ext({a: Int32 extends R})
   > KEL
   $ diktor rowno2.kel
-  ! rowno2.kel:1:22: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! rowno2.kel:1:22: 型エラー: 型パラメータ R のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に R: RecordRow と書いてください)
   [1]
 
-エフェクト行のカインド EffectRow と、レコード型とヴァリアント型の行のカインド Row は、別のカインドである。
-1 個の型パラメータを、エフェクト行の位置とデータの行の位置の両方には使えない。注釈のない関数の型パラメータを
+エフェクト行のカインド EffectRow、レコード型の行のカインド RecordRow、ヴァリアント型の行のカインド VariantRow は、
+互いに別のカインドである。1 個の型パラメータを、エフェクト行の位置とデータの行の位置の両方には使えない。注釈のない関数の型パラメータを
 両方の位置で使っても(rowshare、rowshare2)、注釈と違う種類の行の位置で使っても(rowshare3、rowshare4)、
 型エラーになる。型パラメータを 2 個に分ければ、型検査に通る(rowsplit):
 
@@ -186,25 +186,25 @@ EffectRow のエイリアスは、ヴァリアント型の要素と、レコー�
   > let tie[E](r: {extends E}, f: () => Unit @ E): {extends E} = r
   > KEL
   $ diktor rowshare.kel
-  ! rowshare.kel:1:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! rowshare.kel:1:44: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
   $ cat > rowshare2.kel <<'KEL'
   > let tie[E](f: () => Unit @ E, v: #A | E): Int32 = 1
   > KEL
   $ diktor rowshare2.kel
-  ! rowshare2.kel:1:34: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! rowshare2.kel:1:34: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
   $ cat > rowshare3.kel <<'KEL'
-  > let tie[E: Row](f: () => Unit @ E): Int32 = 1
+  > let tie[E: RecordRow](f: () => Unit @ E): Int32 = 1
   > KEL
   $ diktor rowshare3.kel
-  ! rowshare3.kel:1:33: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! rowshare3.kel:1:39: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
   $ cat > rowshare4.kel <<'KEL'
   > newtype T[E: EffectRow] = T(() => Unit @ E, #A | E)
   > KEL
   $ diktor rowshare4.kel
-  ! rowshare4.kel:1:45: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! rowshare4.kel:1:45: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
   $ cat > rowsplit.kel <<'KEL'
   > let tie[E, Q](r: {extends Q}, f: () => Unit @ E): {extends Q} = r
@@ -213,48 +213,49 @@ EffectRow のエイリアスは、ヴァリアント型の要素と、レコー�
   $ diktor rowsplit.kel
   1
 
-レコード型の行とヴァリアント型の行は、同じカインド Row である。1 個の型パラメータを、両方に使える:
+レコード型の行とヴァリアント型の行も、別のカインドである。1 個の型パラメータを、両方には使えない:
 
   $ cat > rowboth.kel <<'KEL'
   > let f[R](x: #A | R, y: {a: Int32 extends R}): Int32 = y.a
-  > newtype Both[R: Row] = Both(#A | R, {a: Int32 extends R})
+  > newtype Both[R: RecordRow] = Both(#A | R, {a: Int32 extends R})
   > let g[R](b: Both[R]): Int32 = b match { case Both(_, r) => r.a }
   > echoln(show(f(#A, {a = 1}) + g(Both(#A, {a = 2}))))
   > KEL
   $ diktor rowboth.kel
-  3
+  ! rowboth.kel:2:35: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
 
 型エイリアスを通しても、2 つのカインドを取り違えられない。エイリアスの本体でパラメータを注釈と違う種類の行に
-使った宣言(aliasmis、aliasmis2)と、1 個の型パラメータを EffectRow のパラメータと Row のパラメータの両方に
+使った宣言(aliasmis、aliasmis2)と、1 個の型パラメータを EffectRow のパラメータと RecordRow のパラメータの両方に
 渡した使用(aliasarg)は、型エラーになる:
 
   $ cat > aliasmis.kel <<'KEL'
   > type W[E: EffectRow] = {a: Int32 extends E}
   > KEL
   $ diktor aliasmis.kel
-  ! aliasmis.kel:1:24: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! aliasmis.kel:1:24: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
   $ cat > aliasmis2.kel <<'KEL'
-  > type W[R: Row]: EffectRow = {Print extends R}
+  > type W[R: RecordRow]: EffectRow = {Print extends R}
   > KEL
   $ diktor aliasmis2.kel
-  ! aliasmis2.kel:1:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): R
+  ! aliasmis2.kel:1:50: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
   [1]
   $ cat > aliasarg.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > type R[Q: Row] = {x: Int32 extends Q}
+  > type R[Q: RecordRow] = {x: Int32 extends Q}
   > let f[Q](c: Cb[Q], r: R[Q]): Unit = ()
   > KEL
   $ diktor aliasarg.kel
-  ! aliasarg.kel:3:25: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): Q
+  ! aliasarg.kel:3:25: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): Q
   [1]
 
-型引数の {} は、パラメータのカインドに従って、空のエフェクト行とも、データの空の行とも読む:
+型引数の {} は、パラメータのカインドに従って、空のエフェクト行とも、レコードやヴァリアントの空の行とも読む:
 
   $ cat > rowempty.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Int32 @ E)
-  > type R[Q: Row] = {x: Int32 extends Q}
-  > type V[Q: Row] = #A | Q
+  > type R[Q: RecordRow] = {x: Int32 extends Q}
+  > type V[Q: VariantRow] = #A | Q
   > let c: Cb[{}] = Cb(fn() => 1)
   > let r: R[{}] = {x = 1}
   > let v: V[{}] = #A
@@ -264,154 +265,154 @@ EffectRow のエイリアスは、ヴァリアント型の要素と、レコー�
   $ diktor rowempty.kel
   3
 
-Row のエイリアスの右辺には、空の行 {} を書ける。そのエイリアスは、レコード型の extends の右、ヴァリアント型の末尾、
-Row のエイリアスの右辺、Row のパラメータへの型引数に書ける。フィールドを並べた行は、右辺に書けない:
+データの行のエイリアスは宣言できない(§3.3)。空のレコード型に展開される Type のエイリアスは、パラメータのない形も、
+RecordRow のパラメータに {} を渡した形も、レコード型の extends の右に書ける(emptyrow)。
+エイリアスの結果を RecordRow と注釈した宣言は、型エラーになる(rowfields):
 
   $ cat > emptyrow.kel <<'KEL'
-  > type E: Row = {}
-  > type V[R: Row]: Row = R
-  > type E2: Row = V[E]
-  > newtype Rec[R: Row] = MkRec({a: Int32 extends R})
+  > type E = {}
+  > type V[R: RecordRow] = {extends R}
+  > type E2 = V[{}]
+  > newtype Rec[R: RecordRow] = MkRec({a: Int32 extends R})
   > let g(x: {a: Int32 extends E}): Int32 = x.a
-  > let h(v: #A | #B(Int32) | E2): Int32 = v match { case #A => 1 case #B(n) => n }
-  > let k(x: Rec[E]): Int32 = x match { case MkRec(r) => r.a }
-  > echoln(show(g({a = 1}) + h(#B(5)) + k(MkRec({a = 7}))))
+  > let h(x: {b: Int32 extends E2}): Int32 = x.b
+  > let k(x: Rec[{}]): Int32 = x match { case MkRec(r) => r.a }
+  > echoln(show(g({a = 1}) + h({b = 5}) + k(MkRec({a = 7}))))
   > KEL
   $ diktor --type-check emptyrow.kel
   g : ({a: Int32}) => Int32
-  h : (#A | #B(Int32)) => Int32
+  h : ({b: Int32}) => Int32
   k : (Rec[{}]) => Int32
   _ : {}
   $ diktor emptyrow.kel
   13
   $ cat > rowfields.kel <<'KEL'
-  > type E: Row = {a: Int32}
+  > type E: RecordRow = {a: Int32}
   > KEL
   $ diktor rowfields.kel
-  ! rowfields.kel:1:15: 型エラー: Row エイリアス E の本体のカインドが Row ではありません: {a: Int32} :: Type
+  ! rowfields.kel:1:1: 型エラー: 型エイリアス E の結果のカインドの注釈に RecordRow は書けません(書けるのは Type、EffectRow です)
   [1]
 
-フィールドを並べたレコード型の行と、ケースを並べたヴァリアント型の行は、Row のパラメータへの型引数に書けない(§3.2)。
+フィールドを並べたレコード型の行と、ケースを並べたヴァリアント型の行は、RecordRow のパラメータへの型引数に書けない(§3.2)。
 newtype のパラメータ(rowargfields)でも、型エイリアスのパラメータ(rowargalias)でも同じである。
 ヴァリアント型は、値の型として読まれて拒否される(rowargvariant):
 
   $ cat > rowargfields.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let f(r: Rec[{y: Int32}]): Int32 = 1
   > KEL
   $ diktor rowargfields.kel
-  ! rowargfields.kel:2:14: 型エラー: Row のパラメータへの型引数に、フィールド y を並べた行は書けません(書けるのは、Row の型パラメータ、Row エイリアス、空の行 {} です)
+  ! rowargfields.kel:2:14: 型エラー: RecordRow のパラメータへの型引数に、フィールド y を並べた行は書けません(書けるのは、RecordRow の型パラメータ、空の行 {} です)
   [1]
   $ cat > rowargalias.kel <<'KEL'
-  > type Ext[R: Row] = {x: Int32 extends R}
+  > type Ext[R: RecordRow] = {x: Int32 extends R}
   > let f(r: Ext[{y: Int32}]): Int32 = 1
   > KEL
   $ diktor rowargalias.kel
-  ! rowargalias.kel:2:14: 型エラー: Row のパラメータへの型引数に、フィールド y を並べた行は書けません(書けるのは、Row の型パラメータ、Row エイリアス、空の行 {} です)
+  ! rowargalias.kel:2:14: 型エラー: RecordRow のパラメータへの型引数に、フィールド y を並べた行は書けません(書けるのは、RecordRow の型パラメータ、空の行 {} です)
   [1]
   $ cat > rowargvariant.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let f(r: Rec[#A | #B]): Int32 = 1
   > KEL
   $ diktor rowargvariant.kel
-  ! rowargvariant.kel:2:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: Row を期待しましたが #A | #B は Type です
+  ! rowargvariant.kel:2:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが #A | #B は Type です
   [1]
 
-Row のエイリアスは、展開した結果が空の行でも、エフェクト行の位置には書けない。@ の右(emptyat)、エフェクト行の
+Type のエイリアスは、展開した結果が空のレコード型でも、エフェクト行の位置には書けない。@ の右(emptyat)、エフェクト行の
 extends の右(emptyext)、EffectRow のエイリアスの右辺(emptyrhs)、EffectRow のパラメータへの型引数(emptyarg)の
-どれも型エラーになる。値の型の位置にも書けない(emptyty):
+どれも型エラーになる。値の型の位置には書ける(emptyty):
 
   $ cat > emptyat.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > let f(x: Int32): Int32 @ E = x
   > KEL
   $ diktor emptyat.kel
-  ! emptyat.kel:2:26: 型エラー: エフェクト位置に Row エイリアス E は使えません(エフェクト行とデータの行は別のカインドです)
+  ! emptyat.kel:2:26: 型エラー: エフェクト位置に Type エイリアス E は使えません(: EffectRow を付けてください)
   [1]
   $ cat > emptyext.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > let f(x: Int32): Int32 @ {Print extends E} = x
   > KEL
   $ diktor emptyext.kel
-  ! emptyext.kel:2:41: 型エラー: エフェクト位置に Row エイリアス E は使えません(エフェクト行とデータの行は別のカインドです)
+  ! emptyext.kel:2:41: 型エラー: エフェクト位置に Type エイリアス E は使えません(: EffectRow を付けてください)
   [1]
   $ cat > emptyrhs.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > type Bad: EffectRow = E
   > KEL
   $ diktor emptyrhs.kel
-  ! emptyrhs.kel:2:23: 型エラー: エフェクト位置に Row エイリアス E は使えません(エフェクト行とデータの行は別のカインドです)
+  ! emptyrhs.kel:2:23: 型エラー: エフェクト位置に Type エイリアス E は使えません(: EffectRow を付けてください)
   [1]
   $ cat > emptyarg.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > newtype Cb[X: EffectRow] = MkCb(() => Unit @ X)
   > let f(x: Cb[E]): Int32 = 1
   > KEL
   $ diktor emptyarg.kel
-  ! emptyarg.kel:3:13: 型エラー: エフェクト位置に Row エイリアス E は使えません(エフェクト行とデータの行は別のカインドです)
+  ! emptyarg.kel:3:13: 型エラー: エフェクト位置に Type エイリアス E は使えません(: EffectRow を付けてください)
   [1]
   $ cat > emptyty.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > let f(x: E): Int32 = 1
   > KEL
-  $ diktor emptyty.kel
-  ! emptyty.kel:2:10: 型エラー: 型注釈のカインドが Type ではありません: {} :: Row
-  [1]
+  $ diktor --type-check emptyty.kel
+  f : ({}) => Int32
 
-引数のある Row のエイリアスに空の行を渡した形 V[{}] も、展開した結果は空の行だが、エフェクト行の位置には書けない。
+引数のあるエイリアスに空の行を渡した形 V[{}] も、展開した結果は空のレコード型で、エフェクト行の位置には書けない。
 @ の右(appat)、EffectRow のエイリアスの右辺(apprhs)、EffectRow のパラメータへの型引数(apparg)のどれも型エラーになる。
-module の中の Row のエイリアスを修飾名で書いた形も同じである(qualat)。
-Row のエイリアスの右辺と、レコード型の extends の右には書ける(appok、qualok):
+module の中のエイリアスを修飾名で書いた形も同じである(qualat)。
+Type のエイリアスの右辺と、レコード型の extends の右には書ける(appok、qualok):
 
   $ cat > appat.kel <<'KEL'
-  > type V[R: Row]: Row = R
+  > type V[R: RecordRow] = {extends R}
   > let f(x: Int32): Int32 @ V[{}] = x
   > KEL
   $ diktor appat.kel
-  ! appat.kel:2:26: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Row
+  ! appat.kel:2:26: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Type
   [1]
   $ cat > apprhs.kel <<'KEL'
-  > type V[R: Row]: Row = R
+  > type V[R: RecordRow] = {extends R}
   > type Bad: EffectRow = V[{}]
   > KEL
   $ diktor apprhs.kel
-  ! apprhs.kel:2:23: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Row
+  ! apprhs.kel:2:23: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Type
   [1]
   $ cat > apparg.kel <<'KEL'
-  > type V[R: Row]: Row = R
+  > type V[R: RecordRow] = {extends R}
   > newtype Cb[X: EffectRow] = MkCb(() => Unit @ X)
   > let f(x: Cb[V[{}]]): Int32 = 1
   > KEL
   $ diktor apparg.kel
-  ! apparg.kel:3:10: 型エラー: 型構成子 Cb の第1引数のカインドが一致しません: EffectRow を期待しましたが {} は Row です
+  ! apparg.kel:3:10: 型エラー: 型構成子 Cb の第1引数のカインドが一致しません: EffectRow を期待しましたが {} は Type です
   [1]
   $ cat > qualat.kel <<'KEL'
-  > module M { pub type E: Row = {} }
+  > module M { pub type E = {} }
   > let f(x: Int32): Int32 @ M.E = x
   > KEL
   $ diktor qualat.kel
-  ! qualat.kel:2:26: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Row
+  ! qualat.kel:2:26: 型エラー: エフェクト位置の型のカインドが EffectRow ではありません: {} :: Type
   [1]
   $ cat > appok.kel <<'KEL'
-  > type V[R: Row]: Row = R
-  > type A3: Row = V[{}]
+  > type V[R: RecordRow] = {extends R}
+  > type A3 = V[{}]
   > let f(x: {a: Int32 extends A3}): Int32 = x.a
   > echoln(show(f({a = 1})))
   > KEL
   $ diktor appok.kel
   1
   $ cat > qualok.kel <<'KEL'
-  > module M { pub type E0: Row = {}
-  >   pub type VV[R: Row]: Row = R }
-  > type A: Row = M.VV[M.E0]
-  > let f(x: {a: Int32 extends A}): Int32 = x.a
-  > echoln(show(f({a = 2})))
+  > module M { pub type E0 = {}
+  >   pub type VV[R: RecordRow] = {a: Int32 extends R} }
+  > type A = M.VV[{}]
+  > let f(x: {extends A}, y: {b: Int32 extends M.E0}): Int32 = x.a + y.b
+  > echoln(show(f({a = 2}, {b = 0})))
   > KEL
   $ diktor qualok.kel
   2
 
-逆に、空の EffectRow のエイリアスは、エフェクト行の位置には書けるが(effempty)、Row のエイリアスの右辺(effrhs)と
-Row のパラメータへの型引数(effarg)には書けない。ヴァリアント型の要素に書けないことは、上の varempty で確かめた。
+逆に、空の EffectRow のエイリアスは、エフェクト行の位置には書けるが(effempty)、Type のエイリアスの右辺(effrhs)と
+RecordRow のパラメータへの型引数(effarg)には書けない。ヴァリアント型の要素に書けないことは、上の varempty で確かめた。
 レコード型の extends の右でも同じである(effext):
 
   $ cat > effempty.kel <<'KEL'
@@ -425,18 +426,18 @@ Row のパラメータへの型引数(effarg)には書けない。ヴァリア�
   3
   $ cat > effrhs.kel <<'KEL'
   > type O: EffectRow = {}
-  > type E: Row = O
+  > type E = O
   > KEL
   $ diktor effrhs.kel
-  ! effrhs.kel:2:15: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): {}
+  ! effrhs.kel:2:10: 型エラー: Type エイリアス E の本体のカインドが Type ではありません: {} :: EffectRow(エフェクト行に名前を付けるには : EffectRow を付けてください)
   [1]
   $ cat > effarg.kel <<'KEL'
   > type O: EffectRow = {}
-  > newtype Rec[R: Row] = MkRec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = MkRec({a: Int32 extends R})
   > let f(x: Rec[O]): Int32 = 1
   > KEL
   $ diktor effarg.kel
-  ! effarg.kel:3:14: 型エラー: データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません
+  ! effarg.kel:3:14: 型エラー: レコードの行の位置に、エフェクト行は書けません
   [1]
   $ cat > effext.kel <<'KEL'
   > type O: EffectRow = {}
@@ -446,15 +447,15 @@ Row のパラメータへの型引数(effarg)には書けない。ヴァリア�
   ! effext.kel:2:10: 型エラー: extends の右に EffectRow の型エイリアスは書けません
   [1]
 
-module の中の空の EffectRow のエイリアスを修飾名で書いた形も、Row のパラメータへの型引数には書けない:
+module の中の空の EffectRow のエイリアスを修飾名で書いた形も、RecordRow のパラメータへの型引数には書けない:
 
   $ cat > qualarg.kel <<'KEL'
   > module M { pub type W0: EffectRow = {} }
-  > newtype Rec[R: Row] = MkRec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = MkRec({a: Int32 extends R})
   > let f(x: Rec[M.W0]): Int32 = 1
   > KEL
   $ diktor qualarg.kel
-  ! qualarg.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: Row を期待しましたが {} は EffectRow です
+  ! qualarg.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが {} は EffectRow です
   [1]
 
 module の中の型が、トップレベルの EffectRow のエイリアスと同じ名前を持つときは、module の中の型を指す:
@@ -474,54 +475,54 @@ module の中の型が、トップレベルの EffectRow のエイリアスと�
   $ diktor modname.kel
   5
 
-Row のエイリアスでも同じである(§15.1)。Row のパラメータへの型引数とヴァリアント型の要素では、module の中の
-Row のエイリアス V が、同じ名前のトップレベルの EffectRow のエイリアスを隠す(modrowarg)。
-module の宣言は、Row のエイリアスでなくても、同じ名前のトップレベルのエイリアスを隠す。
+型引数に行変数を渡すエイリアスでも同じである(§15.1)。レコード型の extends の右とヴァリアント型の末尾では、module の中の
+Type のエイリアス V と U が、同じ名前のトップレベルの EffectRow のエイリアスを隠す(modrowarg)。
+module の宣言は、エイリアスでなくても、同じ名前のトップレベルのエイリアスを隠す。
 隠したのが newtype であれば、行の位置で型エラーになる(modrownew)。
-Row のエイリアスの右辺でも、module の中の宣言を指す。modrowrhs は、Row のエイリアス RA を持つ M の RB を通し、
+エイリアスの右辺でも、module の中の宣言を指す。modrowrhs は、RecordRow のパラメータを持つエイリアス RA のある M の RB を通し、
 newtype の RA を持つ M2 の RB を報告する:
 
   $ cat > modrowarg.kel <<'KEL'
   > type V[E: EffectRow]: EffectRow = E
-  > newtype Rec[R: Row] = MkRec({a: Int32 extends R})
+  > type U[E: EffectRow]: EffectRow = E
   > module M {
-  >   type V[R: Row]: Row = R
-  >   type U[R: Row]: Row = R
-  >   pub let f[R](x: Rec[V[R]]): Int32 = x match { case MkRec(r) => r.a }
-  >   pub let g[R](x: #A | U[V[R]]): Int32 = 2
+  >   type V[R: RecordRow] = {a: Int32 extends R}
+  >   type U[Q: VariantRow] = #B | Q
+  >   pub let f[R](x: {b: Int32 extends V[R]}): Int32 = x.a
+  >   pub let g[Q](x: #A | U[Q]): Int32 = 2
   > }
-  > echoln(show(M.f(MkRec({a = 1, b = 0})) + M.g(#B)))
+  > echoln(show(M.f({a = 1, b = 0}) + M.g(#B)))
   > KEL
   $ diktor --type-check modrowarg.kel
-  M.f : (Rec[R1]) => Int32 @ {}
-  M.g : (#A | R1) => Int32 @ {}
+  M.f : ({b: Int32, a: Int32 extends R1}) => Int32 @ {}
+  M.g : (#A | #B | R1) => Int32 @ {}
   _ : {}
   $ diktor modrowarg.kel
   3
   $ cat > modrownew.kel <<'KEL'
   > type V[E: EffectRow]: EffectRow = E
-  > newtype Rec[R: Row] = MkRec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = MkRec({a: Int32 extends R})
   > module M {
   >   newtype V[A] = MkV(A)
   >   pub let f(x: Rec[V[Int32]]): Int32 = 1
   > }
   > KEL
   $ diktor modrownew.kel
-  ! modrownew.kel:5:16: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: Row を期待しましたが M.V[Int32] は Type です
+  ! modrownew.kel:5:16: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが M.V[Int32] は Type です
   [1]
   $ cat > modrowrhs.kel <<'KEL'
-  > type RA[R: Row]: Row = R
+  > type RA[R: RecordRow] = {extends R}
   > module M {
-  >   type RA[R: Row]: Row = R
-  >   type RB[R: Row]: Row = RA[R]
+  >   type RA[R: RecordRow] = {extends R}
+  >   type RB[R: RecordRow] = RA[R]
   > }
   > module M2 {
   >   newtype RA[A] = MkRA(A)
-  >   type RB[R: Row]: Row = RA[R]
+  >   type RB[R: RecordRow] = RA[R]
   > }
   > KEL
   $ diktor modrowrhs.kel
-  ! modrowrhs.kel:8:26: 型エラー: 型構成子 RA の第1引数のカインドが一致しません: Type を期待しましたが ς1 は Row です
+  ! modrowrhs.kel:8:27: 型エラー: 型構成子 RA の第1引数のカインドが一致しません: Type を期待しましたが ς1 は RecordRow です
   [1]
 
 ヴァリアントのラベルの引数は 1 回だけ書ける。() も引数であり、#V(()) は #V(u) と同じ値である。
@@ -625,10 +626,10 @@ module の外から見えないエイリアスを書いたときは、位置の�
   > let f[B](x: B, r: {a: Int32 extends B}): Int32 = r.a
   > KEL
   $ diktor extparam.kel
-  ! extparam.kel:1:19: 型エラー: 型パラメータ B のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に B: Row と書いてください)
+  ! extparam.kel:1:19: 型エラー: 型パラメータ B のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に B: RecordRow と書いてください)
   [1]
 
-ヴァリアント型の末尾と、Row のパラメータへの型引数には、フィールドを並べたレコード型に展開されるエイリアスを書けない:
+ヴァリアント型の末尾と、RecordRow のパラメータへの型引数には、フィールドを並べたレコード型に展開されるエイリアスを書けない:
 
   $ cat > vartail.kel <<'KEL'
   > type P = {b: Int32}
@@ -638,10 +639,10 @@ module の外から見えないエイリアスを書いたときは、位置の�
   ! vartail.kel:2:10: 型エラー: ヴァリアント型の要素になれない型です: {b: Int32}
   [1]
   $ cat > rowargrec.kel <<'KEL'
-  > newtype Rec[R: Row] = MkRec({extends R})
+  > newtype Rec[R: RecordRow] = MkRec({extends R})
   > type P = {b: Int32}
   > let f(r: Rec[P]): Int32 = 1
   > KEL
   $ diktor rowargrec.kel
-  ! rowargrec.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: Row を期待しましたが {b: Int32} は Type です
+  ! rowargrec.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが {b: Int32} は Type です
   [1]

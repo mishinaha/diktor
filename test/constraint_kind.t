@@ -26,14 +26,14 @@
   > echoln(show(f({a = 1, b = 2})))
   > KEL
   $ diktor k03record.kel; echo "exit: $?"
-  ! k03record.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k03record.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
   $ cat > k04variant.kel <<'KEL'
   > let f[R: Show](v: #A(Int32) | R): Int32 = v match { case #A(n) => n case _ => 0 }
   > echoln(show(f(#B)))
   > KEL
   $ diktor k04variant.kel; echo "exit: $?"
-  ! k04variant.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k04variant.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは VariantRow です)
   exit: 1
 
 行のカインドが、本体の中の注釈ではじめて決まる形:
@@ -52,7 +52,7 @@
   > echoln(show(f({a = 1, b = 2})))
   > KEL
   $ diktor k06bodyrec.kel; echo "exit: $?"
-  ! k06bodyrec.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k06bodyrec.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
 
 行がまだ決まっていない引数を渡す関数の中でだけ使う形:
@@ -63,7 +63,7 @@
   > echoln(show(k({b = 1})))
   > KEL
   $ diktor k07via.kel; echo "exit: $?"
-  ! k07via.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k07via.kel:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
 
 let rec の再帰群、ブロックの中の束縛、extern:
@@ -82,7 +82,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k10recand.kel; echo "exit: $?"
-  ! k10recand.kel:1:9: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k10recand.kel:1:9: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
   $ cat > k11recsecond.kel <<'KEL'
   > let rec g(): Int32 = 1
@@ -107,7 +107,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > echoln("ok")
   > KEL
   $ diktor k13extern.kel; echo "exit: $?"
-  ! k13extern.kel:1:1: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! k13extern.kel:1:1: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
 
 型クラスのメソッド、インスタンスのメソッド、インスタンスの前提:
@@ -276,7 +276,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   > and f[R: Show](v: #A(Int32) | R): Int32 @ {} = 1
   > KEL
   $ diktor fwdvar.kel; echo "exit: $?"
-  ! fwdvar.kel:2:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! fwdvar.kel:2:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは VariantRow です)
   exit: 1
   $ cat > fwdeff.kel <<'KEL'
   > let rec m() = f(fn() => 1)
@@ -340,7 +340,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   ! k31classeff.kel:1:1: 型エラー: クラスパラメータ E にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、E[_] と書いた型構成子です)
   exit: 1
   $ cat > k31classrow.kel <<'KEL'
-  > type class C[R: Row] { val c: ({a: Int32 extends R}) => Int32 }
+  > type class C[R: RecordRow] { val c: ({a: Int32 extends R}) => Int32 }
   > echoln("ok")
   > KEL
   $ diktor k31classrow.kel; echo "exit: $?"
@@ -425,7 +425,7 @@ let rec の再帰群、ブロックの中の束縛、extern:
   >     "w"
   >   }
   > }
-  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({a: Int32 extends R})
   > type instance [R] Show[Rec[_]] {
   >   let show(x) = {
   >     let r: {a: Int32 extends R} = x match { case Rec(r) => r }
@@ -538,14 +538,14 @@ Type のパラメータに対応する型パラメータを、エフェクト行
   ! instbodyregion.kel:3:26: 型エラー: 型構成子 Option の第1引数のカインドが一致しません: Type を期待しましたが ς1 は Region です
   exit: 1
   $ cat > instbodyrow.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({a: Int32 extends R})
   > type instance [R] Show[Rec[_]] {
   >   let show(x) = { let g: Option[() => Int32 @ R] = None; "rec" }
   > }
   > echoln("ok")
   > KEL
   $ diktor instbodyrow.kel; echo "exit: $?"
-  ! instbodyrow.kel:3:47: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): R
+  ! instbodyrow.kel:3:47: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
   exit: 1
 
 インスタンスの型パラメータのカインドは対象の型から決まるので、カインドの注釈は書けない。
@@ -560,12 +560,12 @@ Type のパラメータに対応する型パラメータを、エフェクト行
   ! instannot.kel:2:1: 型エラー: インスタンスの型パラメータ E にカインドの注釈は書けません(カインドは対象の型から決まります)
   exit: 1
   $ cat > instpremiserow.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({a: Int32 extends R})
   > type instance [R: Eq] Show[Rec[_]] { let show(x) = "rec" }
   > echoln("ok")
   > KEL
   $ diktor instpremiserow.kel; echo "exit: $?"
-  ! instpremiserow.kel:2:1: 型エラー: インスタンスの型パラメータ R に Eq 制約を付けられません(クラス Eq は Type のクラスですが、R のカインドは Row です)
+  ! instpremiserow.kel:2:1: 型エラー: インスタンスの型パラメータ R に Eq 制約を付けられません(クラス Eq は Type のクラスですが、R のカインドは RecordRow です)
   exit: 1
   $ cat > instpremiseregion.kel <<'KEL'
   > newtype Cell[h: Region] = Cell(Ref[h, Int32])
@@ -583,6 +583,6 @@ Type のパラメータに対応する型パラメータを、エフェクト行
   > let g[E: Show](h: () => Int32 @ E): Int32 = { let h2: () => Int32 @ E = h; 1 }
   > 1 + 1
   > EOF2
-  ! <stdin>:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは Row です)
+  ! <stdin>:1:5: 型エラー: 型パラメータ R に Show 制約を付けられません(クラス Show は Type のクラスですが、R のカインドは RecordRow です)
   ! <stdin>:2:5: 型エラー: 型パラメータ E に Show 制約を付けられません(クラス Show は Type のクラスですが、E のカインドは EffectRow です)
   _ : Int32 = 2

@@ -110,7 +110,7 @@ tie は、値の型と、関数のエフェクト行か Heap のリージョン�
   > # カインドは、tieH と tieR では注釈で、tieC と tieG では書いた位置で決まる
   > TIES_OK = '''let tieH[H: Region, T](x: T, f: () => Unit @ Heap[H]): T = x
   > let tieC[H, T](x: T, r: Option[Ref[H, T]], f: () => Unit @ Heap[H]): T = x
-  > let tieR[E2: EffectRow, R: Row](x: {extends R}, f: () => Unit @ E2): {extends R} = x
+  > let tieR[E2: EffectRow, R: RecordRow](x: {extends R}, f: () => Unit @ E2): {extends R} = x
   > let tieG[H, T](x: T, f: () => Unit @ Heap[H], g: (Ref[H, T]) => T @ Heap[H]): T = x
   > '''
   > # 1 つの型パラメータを、値の型と、リージョンかエフェクト行の両方に使う tie。どれも型エラーになる。
@@ -130,7 +130,7 @@ tie は、値の型と、関数のエフェクト行か Heap のリージョン�
   > let inH[h](f: () => Unit @ Heap[h]): Unit = ()
   > let inHH[h](f: () => Unit @ Heap[h], g: () => Unit @ Heap[h]): Unit = ()
   > newtype Cb[E2: EffectRow] = Cb(() => Unit @ E2)
-  > newtype Bx[R: Row] = Bx({x: Int32 extends R})
+  > newtype Bx[R: RecordRow] = Bx({x: Int32 extends R})
   > let tieN[E2, T](x: T, k: Cb[E2]): T = x
   > let tieF[E2, T](x: T, f: () => Unit @ E2): () => T @ E2 = fn() => x
   > let tieV[E2, R](x: #K(Int32) | R, f: () => Unit @ E2): #K(Int32) | R = x
@@ -574,7 +574,7 @@ kind を付けると、tie を、1 つの型パラメータを値の型とリー
   60 型エラー: 型パラメータ G に型引数は付けられません(型構成子のパラメータは、束縛子に G[_] と書いてください)
   60 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
   60 型エラー: 型注釈のカインドが Type ではありません: ς1 :: Region
-  120 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E2
+  120 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E2
   $ run adj 1 12 kind
   adj 1 12 kind: 組 12、すべて 0、一部 0、なし 12
   $ run rec 1 6 kind

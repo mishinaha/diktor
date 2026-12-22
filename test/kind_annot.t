@@ -1,8 +1,8 @@
 カインドの注釈のテストである(LangSpec §3.2、§3.3、§12.1、§12.2)。
 型パラメータのカインドは、パラメータに書いた形で表す。
-`[E: EffectRow]`、`[R: Row]`、`[h: Region]` のように、型クラスの制約を書く位置に 3 語のどれか 1 語だけを書くと、
+`[E: EffectRow]`、`[R: RecordRow]`、`[Q: VariantRow]`、`[h: Region]` のように、型クラスの制約を書く位置に 4 語のどれか 1 語だけを書くと、
 その語はカインドの注釈になる。`[_]` も注釈も書かない newtype と型エイリアスのパラメータは Type である。
-ここでは、注釈を書ける宣言と書けない宣言、注釈と使い方の不一致、3 語の名前の扱い、
+ここでは、注釈を書ける宣言と書けない宣言、注釈と使い方の不一致、4 語の名前の扱い、
 型エイリアスの結果の注釈、対話的な実行での注釈を扱う。
 期待出力を変えるときは dune promote で更新し、差分を目で確認する。
 
@@ -11,33 +11,33 @@
 注釈を書ける宣言
 ================
 
-newtype と型エイリアスのパラメータに、3 語を書ける。型エイリアスの結果にも、EffectRow と Row を書ける。
-Same は行変数に別の名前を付けるエイリアス、Tail はデータの行に別の名前を付けるエイリアスである(decl):
+newtype と型エイリアスのパラメータに、4 語を書ける。型エイリアスの結果に書けるのは、行の語では EffectRow だけである。
+Same はエフェクト行の変数に別の名前を付けるエイリアス、Tail は末尾が VariantRow のパラメータであるエイリアスである(decl):
 
   $ cat > decl.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > newtype Cell[h: Region] = Cell(Ref[h, Int32])
   > type Fn[E: EffectRow] = () => Unit @ E
-  > type Ext[R: Row] = {x: Int32 extends R}
+  > type Ext[R: RecordRow] = {x: Int32 extends R}
   > type Slot[h: Region] = Ref[h, Int32]
   > type Same[E: EffectRow]: EffectRow = E
-  > type Tail[R: Row]: Row = R
+  > type Tail[Q: VariantRow] = #A | Q
   > let call[E](c: Cb[Same[E]]): Unit @ E = c match { case Cb(g) => g() }
   > let wrap[E](g: Fn[E]): Cb[E] = Cb(g)
-  > let getx[S](r: Rec[Tail[S]]): Int32 = r match { case Rec(p) => p.x }
-  > let px[S](p: Ext[S]): Int32 = p.x
+  > let getx[S](r: Rec[S]): Int32 = r match { case Rec(p) => p.x }
+  > let px[S, Q](p: Ext[S], t: Tail[Q]): Int32 = p.x
   > let read[h](c: Cell[h]): Int32 @ Heap[h] = c match { case Cell(r) => Ref.get(r) }
   > let bump[h](s: Slot[h]): Unit @ Heap[h] = Ref.set(s, Ref.get(s) + 1)
   > call(wrap(fn() => echoln("cb")))
-  > echoln(show(getx(Rec({x = 1, y = 2})) + px({x = 10, z = "z"})))
+  > echoln(show(getx(Rec({x = 1, y = 2})) + px({x = 10, z = "z"}, #B)))
   > echoln(show(run h { let r = Ref.new(3); bump(r); read(Cell(r)) }))
   > KEL
   $ diktor --type-check decl.kel
   call : (Cb[R1]) => {} @ R1
   wrap : (() => {} @ R1) => Cb[R1]
   getx : (Rec[R1]) => Int32
-  px : ({x: Int32 extends R1}) => Int32
+  px : ({x: Int32 extends R1}, #A | R2) => Int32
   read : (Cell[h]) => Int32 @ {Heap[h]}
   bump : (Ref[h, Int32]) => {} @ {Heap[h]}
   _ : {}
@@ -52,7 +52,7 @@ Same は行変数に別の名前を付けるエイリアス、Tail はデータ�
 
   $ cat > fn.kel <<'KEL'
   > let call[E: EffectRow](g: () => Unit @ E): Unit @ E = g()
-  > let getx[R: Row](p: {x: Int32 extends R}): Int32 = p.x
+  > let getx[R: RecordRow](p: {x: Int32 extends R}): Int32 = p.x
   > let read[h: Region](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)
   > call(fn() => echoln("fn"))
   > echoln(show(getx({x = 1, y = 2})))
@@ -88,7 +88,7 @@ Same は行変数に別の名前を付けるエイリアス、Tail はデータ�
   $ cat > method.kel <<'KEL'
   > type class Each[A] {
   >   val each[E: EffectRow]: (A, (Int32) => Unit @ E) => Unit @ E
-  >   val pick[R: Row]: (A, {x: Int32 extends R}) => Int32
+  >   val pick[R: RecordRow]: (A, {x: Int32 extends R}) => Int32
   >   val load[h: Region]: (A, Ref[h, Int32]) => Int32 @ Heap[h]
   > }
   > type instance Each[Int32] {
@@ -109,7 +109,7 @@ extern の型パラメータにも書ける(extern):
 
   $ cat > extern.kel <<'KEL'
   > extern "C" let c_call[E: EffectRow](g: () => Unit @ E): Unit @ E
-  > extern "C" let c_getx[R: Row](p: {x: Int32 extends R}): Int32
+  > extern "C" let c_getx[R: RecordRow](p: {x: Int32 extends R}): Int32
   > extern "C" let c_read[h: Region](r: Ref[h, Int32]): Int32 @ Heap[h]
   > KEL
   $ diktor --type-check extern.kel
@@ -122,7 +122,7 @@ extern の型パラメータにも書ける(extern):
   $ cat > local.kel <<'KEL'
   > let outer(): Int32 = {
   >   let call[E: EffectRow](g: () => Unit @ E): Unit @ E = g()
-  >   let getx[R: Row](p: {x: Int32 extends R}): Int32 = p.x
+  >   let getx[R: RecordRow](p: {x: Int32 extends R}): Int32 = p.x
   >   let read[h: Region](r: Ref[h, Int32]): Int32 @ Heap[h] = Ref.get(r)
   >   call(fn() => ())
   >   getx({x = 1, y = 2}) + run h { read(Ref.new(4)) }
@@ -136,12 +136,12 @@ extern の型パラメータにも書ける(extern):
 ====================
 
 型引数の {} は、対応するパラメータのカインドに従って読む。
-Type なら空レコード型、EffectRow なら空のエフェクト行、Row ならレコード型とヴァリアント型の空の行である(empty):
+Type なら空レコード型、EffectRow なら空のエフェクト行、RecordRow ならレコードの空の行である(empty):
 
   $ cat > empty.kel <<'KEL'
   > newtype Box[A] = Box(A)
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let b: Box[{}] = Box(())
   > let c: Cb[{}] = Cb(fn() => ())
   > let r: Rec[{}] = Rec({x = 1})
@@ -161,10 +161,10 @@ Cb[{}] の {} は空のエフェクト行なので、エフェクトを持つ関
   ! emptyeff.kel:2:5: 型エラー: 注釈された型を満たしません(ラベル Print がありません(行は閉じています))
   [1]
 
-Rec[{}] の {} は空のデータの行なので、フィールドの多いレコードは入らない(emptyrow):
+Rec[{}] の {} はレコードの空の行なので、フィールドの多いレコードは入らない(emptyrow):
 
   $ cat > emptyrow.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let r: Rec[{}] = Rec({x = 1, y = 2})
   > KEL
   $ diktor --type-check emptyrow.kel
@@ -202,13 +202,13 @@ newtype と型エイリアスのパラメータは、`[_]` も注釈も書かな
   > newtype Rec[R] = Rec({x: Int32 extends R})
   > KEL
   $ diktor --type-check nonerow.kel
-  ! nonerow.kel:1:22: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! nonerow.kel:1:22: 型エラー: 型パラメータ R のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に R: RecordRow と書いてください)
   [1]
   $ cat > nonevar.kel <<'KEL'
   > type Or[R] = #A | R
   > KEL
   $ diktor --type-check nonevar.kel
-  ! nonevar.kel:1:14: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! nonevar.kel:1:14: 型エラー: 型パラメータ R のカインドは Type なので、ヴァリアントの行の位置には書けません(ヴァリアントの行のパラメータは、束縛子に R: VariantRow と書いてください)
   [1]
 
 Ref の第 1 引数(nonereg)と、Heap の引数(noneheap):
@@ -242,7 +242,7 @@ Ref の第 1 引数(nonereg)と、Heap の引数(noneheap):
 
 パラメータを、注釈したカインドと違うカインドの位置で使った宣言は、型エラーになる。
 
-EffectRow のパラメータを値の型の位置に書く(useeffval)。データの行の位置に書く(useeffrow):
+EffectRow のパラメータを値の型の位置に書く(useeffval)。レコードの行の位置に書く(useeffrow):
 
   $ cat > useeffval.kel <<'KEL'
   > newtype Bad[E: EffectRow] = Bad(E)
@@ -254,22 +254,22 @@ EffectRow のパラメータを値の型の位置に書く(useeffval)。デー�
   > newtype Bad[E: EffectRow] = Bad({x: Int32 extends E})
   > KEL
   $ diktor --type-check useeffrow.kel
-  ! useeffrow.kel:1:33: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! useeffrow.kel:1:33: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   [1]
 
-Row のパラメータをエフェクト行の位置に書く(useroweff)。リージョンの位置に書く(userowreg):
+RecordRow のパラメータをエフェクト行の位置に書く(useroweff)。リージョンの位置に書く(userowreg):
 
   $ cat > useroweff.kel <<'KEL'
-  > newtype Bad[R: Row] = Bad(() => Unit @ R)
+  > newtype Bad[R: RecordRow] = Bad(() => Unit @ R)
   > KEL
   $ diktor --type-check useroweff.kel
-  ! useroweff.kel:1:40: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): R
+  ! useroweff.kel:1:46: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
   [1]
   $ cat > userowreg.kel <<'KEL'
-  > newtype Bad[R: Row] = Bad(Ref[R, Int32])
+  > newtype Bad[R: RecordRow] = Bad(Ref[R, Int32])
   > KEL
   $ diktor --type-check userowreg.kel
-  ! userowreg.kel:1:27: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが R1 は Row です
+  ! userowreg.kel:1:33: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが R1 は RecordRow です
   [1]
 
 Region のパラメータを値の型の位置に書く(useregval)。エフェクト行の位置に書く(useregeff):
@@ -288,19 +288,19 @@ Region のパラメータを値の型の位置に書く(useregval)。エフェ�
   [1]
 
 型エイリアスの結果の注釈と右辺のカインドも、一致しなければならない。
-Row のパラメータを右辺に書いたエイリアスの結果を、EffectRow と注釈する(aliasres1)。注釈を省いて Type にする(aliasres2):
+RecordRow のパラメータを右辺に書いたエイリアスの結果を、EffectRow と注釈する(aliasres1)。注釈を省いて Type にする(aliasres2):
 
   $ cat > aliasres1.kel <<'KEL'
-  > type V[S: Row]: EffectRow = S
+  > type V[S: RecordRow]: EffectRow = S
   > KEL
   $ diktor --type-check aliasres1.kel
-  ! aliasres1.kel:1:29: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): S
+  ! aliasres1.kel:1:35: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): S
   [1]
   $ cat > aliasres2.kel <<'KEL'
-  > type V[S: Row] = S
+  > type V[S: RecordRow] = S
   > KEL
   $ diktor --type-check aliasres2.kel
-  ! aliasres2.kel:1:18: 型エラー: Type エイリアス V の本体のカインドが Type ではありません: ς1 :: Row(データの行に名前を付けるには : Row を付けてください)
+  ! aliasres2.kel:1:24: 型エラー: Type エイリアス V の本体のカインドが Type ではありません: ς1 :: RecordRow(レコードの行に名前を付ける型エイリアスは書けません)
   [1]
 
 関数、ローカル関数、メソッド、extern の型パラメータも、注釈したカインドと違う位置では使えない(usefn、uselocal、usemethod、useextern):
@@ -333,14 +333,14 @@ Row のパラメータを右辺に書いたエイリアスの結果を、EffectR
   ! usemethod.kel:1:44: 型エラー: 矢印の引数の型のカインドが Type ではありません: R1 :: EffectRow
   [1]
   $ cat > useextern.kel <<'KEL'
-  > extern "C" let c_bad[R: Row](g: () => Unit @ R): Unit
+  > extern "C" let c_bad[R: RecordRow](g: () => Unit @ R): Unit
   > KEL
   $ diktor --type-check useextern.kel
-  ! useextern.kel:1:46: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): R
+  ! useextern.kel:1:52: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
   [1]
 
 型引数は、対応するパラメータの注釈のカインドで読む。値の型は、EffectRow のパラメータにも Region のパラメータにも渡せない(arg1、arg2)。
-エフェクト行は、Row のパラメータに渡せない(arg3)。型エイリアスの型引数も同じである(arg4):
+エフェクト行は、RecordRow のパラメータに渡せない(arg3)。型エイリアスの型引数も同じである(arg4):
 
   $ cat > arg1.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
@@ -357,11 +357,11 @@ Row のパラメータを右辺に書いたエイリアスの結果を、EffectR
   ! arg2.kel:2:10: 型エラー: 型構成子 Cell の第1引数のカインドが一致しません: Region を期待しましたが Int32 は Type です
   [1]
   $ cat > arg3.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let f(r: Rec[{Console}]): Int32 = 1
   > KEL
   $ diktor --type-check arg3.kel
-  ! arg3.kel:2:14: 型エラー: データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません
+  ! arg3.kel:2:14: 型エラー: レコードの行の位置に、エフェクト行は書けません
   [1]
   $ cat > arg4.kel <<'KEL'
   > type Fn[E: EffectRow] = () => Unit @ E
@@ -371,23 +371,23 @@ Row のパラメータを右辺に書いたエイリアスの結果を、EffectR
   ! arg4.kel:2:13: 型エラー: 型 Int32 はエフェクトではありません(ここにはエフェクト行が必要です)
   [1]
 
-1 個の型パラメータが持つカインドは 1 つである。関数の型パラメータを、EffectRow のパラメータと Row のパラメータの両方には渡せない(arg5)。
-Row と注釈した型パラメータは、EffectRow のパラメータに渡せない(arg6)。Region のパラメータに渡した型パラメータは、値の型の位置に書けない(arg7):
+1 個の型パラメータが持つカインドは 1 つである。関数の型パラメータを、EffectRow のパラメータと RecordRow のパラメータの両方には渡せない(arg5)。
+RecordRow と注釈した型パラメータは、EffectRow のパラメータに渡せない(arg6)。Region のパラメータに渡した型パラメータは、値の型の位置に書けない(arg7):
 
   $ cat > arg5.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
   > let f[X](c: Cb[X], r: Rec[X]): Int32 = 1
   > KEL
   $ diktor --type-check arg5.kel
-  ! arg5.kel:3:27: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): X
+  ! arg5.kel:3:27: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): X
   [1]
   $ cat > arg6.kel <<'KEL'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > let f[X: Row](c: Cb[X]): Int32 = 1
+  > let f[X: RecordRow](c: Cb[X]): Int32 = 1
   > KEL
   $ diktor --type-check arg6.kel
-  ! arg6.kel:2:21: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): X
+  ! arg6.kel:2:27: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): X
   [1]
   $ cat > arg7.kel <<'KEL'
   > type Slot[h: Region] = Ref[h, Int32]
@@ -404,9 +404,9 @@ Row と注釈した型パラメータは、EffectRow のパラメータに渡せ
 
   $ cat > unused.kel <<'KEL'
   > newtype P[E: EffectRow] = P(Int32)
-  > newtype Q[R: Row] = Q(Int32)
+  > newtype Q[R: RecordRow] = Q(Int32)
   > newtype S[h: Region] = S(Int32)
-  > type T[A, R: Row] = A
+  > type T[A, R: RecordRow] = A
   > let f(p: P[{Console}], q: Q[{}], t: T[Int32, {}]): Int32 = 1
   > let g[E, R](p: P[E], q: Q[R], k: () => Unit @ E, r: {x: Int32 extends R}): Int32 = 2
   > let tag[h](r: Ref[h, Int32]): S[h] = S(Ref.get(r))
@@ -428,11 +428,11 @@ Row と注釈した型パラメータは、EffectRow のパラメータに渡せ
   ! unused1.kel:2:12: 型エラー: 型 Int32 はエフェクトではありません(ここにはエフェクト行が必要です)
   [1]
   $ cat > unused2.kel <<'KEL'
-  > newtype Q[R: Row] = Q(Int32)
+  > newtype Q[R: RecordRow] = Q(Int32)
   > let f(q: Q[{Console}]): Int32 = 1
   > KEL
   $ diktor --type-check unused2.kel
-  ! unused2.kel:2:12: 型エラー: データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません
+  ! unused2.kel:2:12: 型エラー: レコードの行の位置に、エフェクト行は書けません
   [1]
   $ cat > unused3.kel <<'KEL'
   > newtype S[h: Region] = S(Int32)
@@ -449,11 +449,11 @@ Row と注釈した型パラメータは、EffectRow のパラメータに渡せ
   ! unused4.kel:2:22: 型エラー: 型注釈のカインドが Type ではありません: ς1 :: EffectRow
   [1]
   $ cat > unused5.kel <<'KEL'
-  > type T[A, R: Row] = A
+  > type T[A, R: RecordRow] = A
   > let g[X](t: T[Int32, X], k: () => Unit @ X): Int32 = 1
   > KEL
   $ diktor --type-check unused5.kel
-  ! unused5.kel:2:42: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): X
+  ! unused5.kel:2:42: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): X
   [1]
 
 注釈を書かなければ、本体で使わないパラメータは Type である。エフェクト行は渡せない(unused6):
@@ -470,7 +470,7 @@ Row と注釈した型パラメータは、EffectRow のパラメータに渡せ
 
   $ cat > unused7.kel <<'KEL'
   > let f[E: EffectRow](x: Int32): Int32 = x
-  > let g[X: Row](x: Int32): Int32 = x
+  > let g[X: RecordRow](x: Int32): Int32 = x
   > echoln(show(f(1) + g(2)))
   > KEL
   $ diktor unused7.kel
@@ -489,7 +489,7 @@ newtype、型エイリアス、関数、メソッド、extern、ローカル関�
   ! both1.kel:1:1: 型エラー: 型パラメータ F に、[_] とカインドの注釈の両方は書けません
   [1]
   $ cat > both2.kel <<'KEL'
-  > type App[F[_]: Row] = F[Int32]
+  > type App[F[_]: RecordRow] = F[Int32]
   > KEL
   $ diktor --type-check both2.kel
   ! both2.kel:1:1: 型エラー: 型パラメータ F に、[_] とカインドの注釈の両方は書けません
@@ -507,7 +507,7 @@ newtype、型エイリアス、関数、メソッド、extern、ローカル関�
   ! both4.kel:1:1: 型エラー: 型パラメータ F に、[_] とカインドの注釈の両方は書けません
   [1]
   $ cat > both5.kel <<'KEL'
-  > extern "C" let c_f[F[_]: Row](x: F[Int32]): Int32
+  > extern "C" let c_f[F[_]: RecordRow](x: F[Int32]): Int32
   > KEL
   $ diktor --type-check both5.kel
   ! both5.kel:1:1: 型エラー: 型パラメータ F に、[_] とカインドの注釈の両方は書けません
@@ -522,11 +522,11 @@ newtype、型エイリアス、関数、メソッド、extern、ローカル関�
   ! both6.kel:2:7: 型エラー: 型パラメータ F に、[_] とカインドの注釈の両方は書けません
   [1]
 
-3 語と `+`
+4 語と `+`
 ==========
 
-3 語をカインドの注釈として読むのは、1 語だけを書いたときである。`+` で型クラスの制約と並べた形は型エラーになる。
-3 語が先でも後でも、3 語どうしを並べても同じである(plus1〜plus5):
+4 語をカインドの注釈として読むのは、1 語だけを書いたときである。`+` で型クラスの制約と並べた形は型エラーになる。
+4 語が先でも後でも、4 語どうしを並べても同じである(plus1〜plus5):
 
   $ cat > plus1.kel <<'KEL'
   > newtype Cb[E: EffectRow + Show] = Cb(() => Unit @ E)
@@ -535,10 +535,10 @@ newtype、型エイリアス、関数、メソッド、extern、ローカル関�
   ! plus1.kel:1:1: 型エラー: 型パラメータ E のカインドの注釈 EffectRow は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
   [1]
   $ cat > plus2.kel <<'KEL'
-  > let f[A: Show + Row](x: A): String = show(x)
+  > let f[A: Show + RecordRow](x: A): String = show(x)
   > KEL
   $ diktor --type-check plus2.kel
-  ! plus2.kel:1:5: 型エラー: 型パラメータ A のカインドの注釈 Row は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
+  ! plus2.kel:1:5: 型エラー: 型パラメータ A のカインドの注釈 RecordRow は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
   [1]
   $ cat > plus3.kel <<'KEL'
   > type class C[A] { val m[h: Region + Eq]: (A, Ref[h, Int32]) => Int32 }
@@ -547,16 +547,16 @@ newtype、型エイリアス、関数、メソッド、extern、ローカル関�
   ! plus3.kel:1:1: 型エラー: 型パラメータ h のカインドの注釈 Region は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
   [1]
   $ cat > plus4.kel <<'KEL'
-  > let f[E: EffectRow + Row](g: () => Unit @ E): Unit @ E = g()
+  > let f[E: EffectRow + RecordRow](g: () => Unit @ E): Unit @ E = g()
   > KEL
   $ diktor --type-check plus4.kel
   ! plus4.kel:1:5: 型エラー: 型パラメータ E のカインドの注釈 EffectRow は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
   [1]
   $ cat > plus5.kel <<'KEL'
-  > type T[R: Row + Region] = {x: Int32 extends R}
+  > type T[R: RecordRow + Region] = {x: Int32 extends R}
   > KEL
   $ diktor --type-check plus5.kel
-  ! plus5.kel:1:1: 型エラー: 型パラメータ R のカインドの注釈 Row は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
+  ! plus5.kel:1:1: 型エラー: 型パラメータ R のカインドの注釈 RecordRow は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
   [1]
 
 Type はカインドの注釈に書けない。関数では、Type という名前の型クラスの制約として読む(type1)。
@@ -575,60 +575,60 @@ newtype のパラメータには、型クラスの制約を書けない(type2):
   ! type2.kel:1:1: 型エラー: newtype Box の型パラメータ A には型クラスの制約を書けません
   [1]
 
-3 語の名前
+4 語の名前
 ==========
 
-EffectRow、Row、Region という名前の型クラスは宣言できない(cls1〜cls3):
+EffectRow、RecordRow、Region という名前の型クラスは宣言できない(cls1〜cls3):
 
   $ cat > cls1.kel <<'KEL'
   > type class EffectRow[A] { val m: (A) => Int32 }
   > KEL
   $ diktor --type-check cls1.kel
-  ! cls1.kel:1:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! cls1.kel:1:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
   $ cat > cls2.kel <<'KEL'
-  > type class Row[A] { val m: (A) => Int32 }
+  > type class RecordRow[A] { val m: (A) => Int32 }
   > KEL
   $ diktor --type-check cls2.kel
-  ! cls2.kel:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! cls2.kel:1:1: 型エラー: RecordRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
   $ cat > cls3.kel <<'KEL'
   > type class Region[F[_]] { val m[A]: (F[A]) => Int32 }
   > KEL
   $ diktor --type-check cls3.kel
-  ! cls3.kel:1:1: 型エラー: Region はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! cls3.kel:1:1: 型エラー: Region はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
 
 標準環境を読まないときも同じである:
 
   $ diktor --no-prelude --type-check cls1.kel
-  ! cls1.kel:1:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! cls1.kel:1:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
 
 --prelude で差し替えたプレリュードのファイルでも宣言できない。診断はプレリュードのファイルの位置を指す:
 
   $ cat > clspre.kel <<'KEL'
-  > type class Row[A] { val m: (A) => Int32 }
+  > type class RecordRow[A] { val m: (A) => Int32 }
   > KEL
   $ printf '%s\n' 'let x = 1' > clsuse.kel
   $ diktor --prelude clspre.kel --type-check clsuse.kel
-  ! clspre.kel:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! clspre.kel:1:1: 型エラー: RecordRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
   $ diktor --prelude clspre.kel clsuse.kel
-  ! clspre.kel:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! clspre.kel:1:1: 型エラー: RecordRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
 
-3 語は予約語ではない。型、型エイリアス、エフェクトの名前に使える(name1):
+4 語は予約語ではない。型、型エイリアス、エフェクトの名前に使える(name1):
 
   $ cat > name1.kel <<'KEL'
-  > newtype Row = Row(Int32)
-  > type EffectRow = (Row, Row)
+  > newtype RecordRow = RecordRow(Int32)
+  > type EffectRow = (RecordRow, RecordRow)
   > effect Region = { here: () => Int32 }
-  > let first(p: EffectRow): Row = p._0
-  > let unrow(r: Row): Int32 = r match { case Row(n) => n }
+  > let first(p: EffectRow): RecordRow = p._0
+  > let unrow(r: RecordRow): Int32 = r match { case RecordRow(n) => n }
   > let where_(): Int32 @ Region = perform Region.here()
   > let n = where_() handle { case here() => resume(7) }
-  > echoln(show(unrow(first((Row(n), Row(2))))))
+  > echoln(show(unrow(first((RecordRow(n), RecordRow(2))))))
   > KEL
   $ diktor name1.kel
   7
@@ -636,44 +636,44 @@ EffectRow、Row、Region という名前の型クラスは宣言できない(cls
 型パラメータの名前にも使える(name2):
 
   $ cat > name2.kel <<'KEL'
-  > let id[Row](x: Row): Row = x
+  > let id[RecordRow](x: RecordRow): RecordRow = x
   > let const_[EffectRow, Region](x: EffectRow, y: Region): EffectRow = x
-  > newtype Wrap[Row] = Wrap(Row)
+  > newtype Wrap[VariantRow] = Wrap(VariantRow)
   > echoln(show(id(1) + const_(2, "s")))
   > KEL
   $ diktor name2.kel
   3
 
-Row という名前の型があっても、制約の位置の `Row` はカインドの注釈である。
-getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)。
-パラメータの名前と注釈に同じ語を書いた `[Row: Row]` と `[Region: Region]` も読める(name4):
+RecordRow という名前の型があっても、制約の位置の `RecordRow` はカインドの注釈である。
+getx の `S: RecordRow` は注釈で、`w: RecordRow` は newtype の RecordRow を指す(name3)。
+パラメータの名前と注釈に同じ語を書いた `[RecordRow: RecordRow]` と `[Region: Region]` も読める(name4):
 
   $ cat > name3.kel <<'KEL'
-  > newtype Row = Row(Int32)
-  > newtype Rec[R: Row] = Rec({x: Int32 extends R})
-  > let getx[S: Row](r: Rec[S], w: Row): Int32 = r match { case Rec(p) => p.x }
-  > echoln(show(getx(Rec({x = 1, y = 2}), Row(0))))
+  > newtype RecordRow = RecordRow(Int32)
+  > newtype Rec[R: RecordRow] = Rec({x: Int32 extends R})
+  > let getx[S: RecordRow](r: Rec[S], w: RecordRow): Int32 = r match { case Rec(p) => p.x }
+  > echoln(show(getx(Rec({x = 1, y = 2}), RecordRow(0))))
   > KEL
   $ diktor --type-check name3.kel
-  getx : (Rec[R1], Row) => Int32
+  getx : (Rec[R1], RecordRow) => Int32
   _ : {}
   $ diktor name3.kel
   1
   $ cat > name4.kel <<'KEL'
-  > newtype Rec[Row: Row] = Rec({x: Int32 extends Row})
+  > newtype Rec[RecordRow: RecordRow] = Rec({x: Int32 extends RecordRow})
   > let getx[Region: Region](r: Ref[Region, Int32]): Int32 @ Heap[Region] = Ref.get(r)
   > echoln(show(run h { getx(Ref.new(1)) }))
   > KEL
   $ diktor name4.kel
   1
 
-エフェクトの名前 Row、EffectRow のエイリアスの名前 EffectRow、EffectRow の型パラメータの名前 Region を、同時に使える(name5):
+エフェクトの名前 RecordRow、EffectRow のエイリアスの名前 EffectRow、EffectRow の型パラメータの名前 Region を、同時に使える(name5):
 
   $ cat > name5.kel <<'KEL'
-  > effect Row = { get: () => Int32 }
-  > type EffectRow: EffectRow = {Row}
-  > let f[Region: EffectRow](g: () => Int32 @ {Row extends Region}): Int32 @ Region = g() handle { case get() => resume(5) }
-  > let ask(): Int32 @ EffectRow = perform Row.get()
+  > effect RecordRow = { get: () => Int32 }
+  > type EffectRow: EffectRow = {RecordRow}
+  > let f[Region: EffectRow](g: () => Int32 @ {RecordRow extends Region}): Int32 @ Region = g() handle { case get() => resume(5) }
+  > let ask(): Int32 @ EffectRow = perform RecordRow.get()
   > echoln(show(f(ask)))
   > KEL
   $ diktor name5.kel
@@ -682,26 +682,26 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
 型エイリアスの結果の注釈
 ========================
 
-型エイリアスの結果の注釈に書けるのは、Type、EffectRow、Row の 3 語である。ほかの語は型エラーになる。
+型エイリアスの結果の注釈に書けるのは、Type と EffectRow の 2 語である。ほかの語は型エラーになる。
 宣言のない名前(res1)、型クラスの名前(res2)、Region(res3):
 
   $ cat > res1.kel <<'KEL'
   > type K: Foo = Int32
   > KEL
   $ diktor --type-check res1.kel
-  ! res1.kel:1:1: 型エラー: 型エイリアス K の結果のカインドの注釈に Foo は書けません(書けるのは Type、EffectRow、Row です)
+  ! res1.kel:1:1: 型エラー: 型エイリアス K の結果のカインドの注釈に Foo は書けません(書けるのは Type、EffectRow です)
   [1]
   $ cat > res2.kel <<'KEL'
   > type K: Show = Int32
   > KEL
   $ diktor --type-check res2.kel
-  ! res2.kel:1:1: 型エラー: 型エイリアス K の結果のカインドの注釈に Show は書けません(書けるのは Type、EffectRow、Row です)
+  ! res2.kel:1:1: 型エラー: 型エイリアス K の結果のカインドの注釈に Show は書けません(書けるのは Type、EffectRow です)
   [1]
   $ cat > res3.kel <<'KEL'
   > type IdH[h: Region]: Region = h
   > KEL
   $ diktor --type-check res3.kel
-  ! res3.kel:1:1: 型エラー: 型エイリアス IdH の結果のカインドの注釈に Region は書けません(書けるのは Type、EffectRow、Row です)
+  ! res3.kel:1:1: 型エラー: 型エイリアス IdH の結果のカインドの注釈に Region は書けません(書けるのは Type、EffectRow です)
   [1]
 
 リージョンは、エイリアスの結果にならない。注釈を省いても、右辺がリージョンになるエイリアスは型エラーである(res4):
@@ -752,11 +752,11 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   ! res8.kel:2:10: 型エラー: Type エイリアス Q の本体のカインドが Type ではありません: {Console} :: EffectRow(エフェクト行に名前を付けるには : EffectRow を付けてください)
   [1]
 
-`type E: Row = {}` は、空のデータの行のエイリアスである。レコード型の extends の右に書ける(res9)。
-エフェクト行の位置には書けない(res10):
+データの行のエイリアスは宣言できない。`type E = {}` は空のレコード型のエイリアスで、レコード型の extends の右に書ける(res9)。
+結果を RecordRow と注釈した宣言は、右辺が {} でも型エラーになる(res10):
 
   $ cat > res9.kel <<'KEL'
-  > type E: Row = {}
+  > type E = {}
   > type Closed = {x: Int32 extends E}
   > let f(p: Closed): Int32 = p.x
   > echoln(show(f({x = 1})))
@@ -764,11 +764,11 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   $ diktor res9.kel
   1
   $ cat > res10.kel <<'KEL'
-  > type E: Row = {}
-  > let g(x: Int32): Int32 @ E = x
+  > type E: RecordRow = {}
+  > let g(x: {a: Int32 extends E}): Int32 = x.a
   > KEL
   $ diktor --type-check res10.kel
-  ! res10.kel:2:26: 型エラー: エフェクト位置に Row エイリアス E は使えません(エフェクト行とデータの行は別のカインドです)
+  ! res10.kel:1:1: 型エラー: 型エイリアス E の結果のカインドの注釈に RecordRow は書けません(書けるのは Type、EffectRow です)
   [1]
 
 型構成子は、エイリアスの結果にならない。右辺が型構成子のカインドを持つエイリアスは型エラーである(ctor1、ctor2):
@@ -808,7 +808,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   ! cp1.kel:1:1: 型エラー: クラスパラメータ E にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、E[_] と書いた型構成子です)
   [1]
   $ cat > cp2.kel <<'KEL'
-  > type class C[A: Row] { val m: (A) => Int32 }
+  > type class C[A: RecordRow] { val m: (A) => Int32 }
   > KEL
   $ diktor --type-check cp2.kel
   ! cp2.kel:1:1: 型エラー: クラスパラメータ A にカインドの注釈は書けません(クラスパラメータのカインドは、Type か、A[_] と書いた型構成子です)
@@ -865,7 +865,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
 
   $ diktor --repl <<'EOF2'
   > newtype Cb[E: EffectRow] = Cb(() => Unit @ E)
-  > type Ext[R: Row] = {x: Int32 extends R}
+  > type Ext[R: RecordRow] = {x: Int32 extends R}
   > newtype Cell[h: Region] = Cell(Ref[h, Int32])
   > let call[E](c: Cb[E]): Unit @ E = c match { case Cb(g) => g() }
   > let px[S](p: Ext[S]): Int32 = p.x
@@ -885,7 +885,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   _ : Int32 = 1
   _ : Int32 = 3
   ! <stdin>:10:15: 型エラー: 型 Int32 はエフェクトではありません(ここにはエフェクト行が必要です)
-  ! <stdin>:11:30: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): X
+  ! <stdin>:11:30: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): X
   ! <stdin>:12:28: 型エラー: 型注釈のカインドが Type ではありません: ς1 :: Region
   _ : Int32 = 2
 
@@ -898,7 +898,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   > let run_n[E](n: N[E]): Unit @ E = n match { case N(g) => g() }
   > run_n(N(fn() => echoln("n")))
   > type T[R] = {x: Int32 extends R}
-  > type T[R: Row] = {x: Int32 extends R}
+  > type T[R: RecordRow] = {x: Int32 extends R}
   > let tx[S](p: T[S]): Int32 = p.x
   > tx({x = 4, y = 5})
   > EOF2
@@ -906,7 +906,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   ! <stdin>:2:1: 型エラー: 未知のコンストラクタ: N
   run_n : (N[R1]) => {} @ R1 = <fn>
   n
-  ! <stdin>:6:13: 型エラー: 型パラメータ R のカインドは Type なので、データの行の位置には書けません(データの行のパラメータは、束縛子に R: Row と書いてください)
+  ! <stdin>:6:13: 型エラー: 型パラメータ R のカインドは Type なので、レコードの行の位置には書けません(レコードの行のパラメータは、束縛子に R: RecordRow と書いてください)
   tx : ({x: Int32 extends R1}) => Int32 = <fn>
   _ : Int32 = 4
 
@@ -917,7 +917,7 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   > let call[E](c: Cb[E]): Unit @ E = c match { case Cb(g) => g() }
   > :reset
   > let call2[E](c: Cb[E]): Unit @ E = ()
-  > newtype Cb[R: Row] = Cb({x: Int32 extends R})
+  > newtype Cb[R: RecordRow] = Cb({x: Int32 extends R})
   > let getx[S](c: Cb[S]): Int32 = c match { case Cb(p) => p.x }
   > getx(Cb({x = 1, y = 2}))
   > let f[E](c: Cb[E], g: () => Unit @ E): Unit = ()
@@ -926,30 +926,30 @@ getx の `S: Row` は注釈で、`w: Row` は newtype の Row を指す(name3)�
   ! <stdin>:4:17: 型エラー: 未知の型: Cb
   getx : (Cb[R1]) => Int32 = <fn>
   _ : Int32 = 1
-  ! <stdin>:8:36: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! <stdin>:8:36: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
 
-3 語の名前の型クラスは、対話的な実行でも宣言できない。拒否の後に、同じ名前の型を宣言でき、制約の位置の語は注釈のままである:
+4 語の名前の型クラスは、対話的な実行でも宣言できない。拒否の後に、同じ名前の型を宣言でき、制約の位置の語は注釈のままである:
 
   $ diktor --repl <<'EOF2'
-  > type class Row[A] { val m: (A) => Int32 }
+  > type class RecordRow[A] { val m: (A) => Int32 }
   > type class Region[F[_]] { val m[A]: (F[A]) => Int32 }
   > type class EffectRow[A] { val m: (A) => Int32 }
-  > newtype Row = Row(Int32)
-  > type T[R: Row] = {x: Int32 extends R}
-  > let w[R: Row](p: T[R], r: Row): Int32 = p.x
-  > w({x = 6, z = 0}, Row(0))
+  > newtype RecordRow = RecordRow(Int32)
+  > type T[R: RecordRow] = {x: Int32 extends R}
+  > let w[R: RecordRow](p: T[R], r: RecordRow): Int32 = p.x
+  > w({x = 6, z = 0}, RecordRow(0))
   > EOF2
-  ! <stdin>:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
-  ! <stdin>:2:1: 型エラー: Region はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
-  ! <stdin>:3:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
-  w : ({x: Int32 extends R1}, Row) => Int32 = <fn>
+  ! <stdin>:1:1: 型エラー: RecordRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
+  ! <stdin>:2:1: 型エラー: Region はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
+  ! <stdin>:3:1: 型エラー: EffectRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
+  w : ({x: Int32 extends R1}, RecordRow) => Int32 = <fn>
   _ : Int32 = 6
 
---prelude で差し替えたプレリュードのファイルが 3 語の名前の型クラスを宣言していると、対話的な実行は始まらない:
+--prelude で差し替えたプレリュードのファイルが 4 語の名前の型クラスを宣言していると、対話的な実行は始まらない:
 
   $ printf '%s\n' '1 + 1' > clsin.txt
   $ diktor --repl --prelude clspre.kel < clsin.txt
-  ! clspre.kel:1:1: 型エラー: Row はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)
+  ! clspre.kel:1:1: 型エラー: RecordRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
   [1]
 
 `[A: Type]` の Type は型クラスの名前として読む(LangSpec §3.2)。Type という名前の型クラスを宣言していれば、

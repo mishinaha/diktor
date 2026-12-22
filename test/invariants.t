@@ -1227,12 +1227,12 @@ g への参照は、前にある束縛からは単相で、後ろにある束縛
   > echoln(show(x))
   > KEL
   $ cat > aliasrec_a.kel <<'KEL'
-  > type R[Q: Row] = {x: Int32 extends Q}
+  > type R[Q: RecordRow] = {x: Int32 extends Q}
   > let f(p: {x: Int32, y: Int32}): Int32 = p.x + p.y
   > echoln(show(f({x = 1, y = 2})))
   > KEL
   $ cat > aliasrec_b.kel <<'KEL'
-  > type R[Q: Row] = {x: Int32 extends Q}
+  > type R[Q: RecordRow] = {x: Int32 extends Q}
   > let f(p: R[{y: Int32}]): Int32 = p.x + p.y
   > echoln(show(f({x = 1, y = 2})))
   > KEL
@@ -1524,12 +1524,12 @@ a の型は tie の 1 つ目の引数から Int32 に決まる:
 §18.3 の例外。行変数で終わるヴァリアント型のエイリアスは、最後の要素にだけ書ける(§9):
 
   $ cat > labelopen_a.kel <<'KEL'
-  > type O[R: Row] = #A | R
+  > type O[R: VariantRow] = #A | R
   > let f[R](x: #B | O[R]): Int32 = 1
   > echoln(show(f(#A)))
   > KEL
   $ cat > labelopen_b.kel <<'KEL'
-  > type O[R: Row] = #A | R
+  > type O[R: VariantRow] = #A | R
   > let f[R](x: O[R] | #B): Int32 = 1
   > echoln(show(f(#A)))
   > KEL
@@ -1644,7 +1644,7 @@ Callback[{}] を Callback[Id[{}]] に置き換えても、型クラス D の宣�
   $ diktor --type-check aliasordertype_b.kel | grep 型エラー
   ! aliasordertype_b.kel:4:30: 型エラー: 型構成子 Callback の第1引数のカインドが一致しません: EffectRow を期待しましたが {} は Type です
 
-§18.2。エフェクト行のカインド EffectRow と、レコード型とヴァリアント型の行のカインド Row は別である(§3.2)。
+§18.2。エフェクト行、レコード型の行、ヴァリアント型の行は、互いに別のカインドである(§3.2)。
 同じ行変数 E をエフェクト行とレコード型の行の両方に使う tie は、宣言が型エラーになる。
 互いを参照しない s1 と s2 のどちらを先に書いても、拒否される:
 
@@ -1675,9 +1675,9 @@ Callback[{}] を Callback[Id[{}]] に置き換えても、型クラス D の宣�
   $ inv orderrow_a.kel orderrow_b.kel
   same: exit 1
   $ diktor --type-check orderrow_a.kel | grep 型エラー
-  ! orderrow_a.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! orderrow_a.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
   $ diktor --type-check orderrow_b.kel | grep 型エラー
-  ! orderrow_b.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行とデータの行は別のカインドです): E
+  ! orderrow_b.kel:3:44: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): E
 
 レコード型の行変数 R と、エフェクト行の行変数 E を分けた形は、どちらの順序でも受理され、結果も同じである。
 q の行が決めるのは E だけで、フィールド x の型は、それぞれの tie の 1 つ目の引数から決まる:
@@ -1781,8 +1781,8 @@ Tag[H] を値の引数の型に移し、Heap の引数をリージョンのパ�
   -2147483648
 
 §18.4 の例外。エイリアスのカインドによって、書けるかどうかが決まる位置(§3.3)。
-リージョンの位置には、どのエイリアスも書けない。空の行 {} は、EffectRow のパラメータへの型引数では空のエフェクト行と読むが、
-Row のエイリアス E0 は、空の行に展開されても、エフェクト行の位置に書けない:
+リージョンの位置には、どのエイリアスも書けない。{} は、EffectRow のパラメータへの型引数では空のエフェクト行と読むが、
+Type のエイリアス E0 は、{} に展開されても、エフェクト行の位置に書けない:
 
   $ cat > aliasregion_a.kel <<'KEL'
   > type Id[A] = A
@@ -1795,13 +1795,13 @@ Row のエイリアス E0 は、空の行に展開されても、エフェクト
   > echoln(show(run h { get(Ref.new(1)) }))
   > KEL
   $ cat > aliasempty_a.kel <<'KEL'
-  > type E0: Row = {}
+  > type E0 = {}
   > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > let c: Callback[{}] = Callback(fn() => 1)
   > echoln(c match { case Callback(g) => show(g()) })
   > KEL
   $ cat > aliasempty_b.kel <<'KEL'
-  > type E0: Row = {}
+  > type E0 = {}
   > newtype Callback[E: EffectRow] = Callback(() => Int32 @ E)
   > let c: Callback[E0] = Callback(fn() => 1)
   > echoln(c match { case Callback(g) => show(g()) })
@@ -1813,7 +1813,7 @@ Row のエイリアス E0 は、空の行に展開されても、エフェクト
   $ diktor --type-check aliasregion_b.kel | grep 型エラー
   ! aliasregion_b.kel:2:15: 型エラー: 型構成子 Ref の第1引数のカインドが一致しません: Region を期待しましたが ς1 は Type です
   $ diktor --type-check aliasempty_b.kel | grep 型エラー
-  ! aliasempty_b.kel:3:17: 型エラー: エフェクト位置に Row エイリアス E0 は使えません(エフェクト行とデータの行は別のカインドです)
+  ! aliasempty_b.kel:3:17: 型エラー: エフェクト位置に Type エイリアス E0 は使えません(: EffectRow を付けてください)
 
 以下は、型パラメータのカインドの規則(§3.2)に関わる組である。
 カインドは束縛子に書いたものと、型を書いた位置だけで決まるので、ラベルの順序や宣言の順序は、受理も結果も変えない。

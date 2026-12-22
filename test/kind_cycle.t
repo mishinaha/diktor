@@ -349,10 +349,10 @@ module の中の宣言:
   ! argeff.kel:1:30: 型エラー: 型引数のカインドが一致しません: Type を期待しましたが ς1 は EffectRow です
   [1]
   $ cat > argrow.kel <<'KEL'
-  > let f[F[_], R: Row](x: F[R], y: {a: Int32 extends R}): Unit = ()
+  > let f[F[_], R: RecordRow](x: F[R], y: {a: Int32 extends R}): Unit = ()
   > KEL
   $ diktor --type-check argrow.kel
-  ! argrow.kel:1:24: 型エラー: 型引数のカインドが一致しません: Type を期待しましたが ς1 は Row です
+  ! argrow.kel:1:30: 型エラー: 型引数のカインドが一致しません: Type を期待しましたが ς1 は RecordRow です
   [1]
   $ cat > argregion.kel <<'KEL'
   > let f[F[_], h: Region](x: F[h], r: Ref[h, Int32]): Unit = ()
@@ -437,12 +437,12 @@ module の中の宣言:
   ! insteff.kel:3:1: 型エラー: インスタンスの対象の型 Cb のカインドがクラス Fu のパラメータと一致しません(対象の型のカインドは [EffectRow] Type、クラス Fu のパラメータのカインドは [_] Type です)
   [1]
   $ cat > instrow.kel <<'KEL'
-  > newtype Rec[R: Row] = Rec({a: Int32 extends R})
+  > newtype Rec[R: RecordRow] = Rec({a: Int32 extends R})
   > type class Fu[F[_]] { val mp[A, B]: (F[A], (A) => B) => F[B] }
   > type instance Fu[Rec[_]] { let mp(x, f) = x }
   > KEL
   $ diktor --type-check instrow.kel
-  ! instrow.kel:3:1: 型エラー: インスタンスの対象の型 Rec のカインドがクラス Fu のパラメータと一致しません(対象の型のカインドは [Row] Type、クラス Fu のパラメータのカインドは [_] Type です)
+  ! instrow.kel:3:1: 型エラー: インスタンスの対象の型 Rec のカインドがクラス Fu のパラメータと一致しません(対象の型のカインドは [RecordRow] Type、クラス Fu のパラメータのカインドは [_] Type です)
   [1]
   $ cat > instregion.kel <<'KEL'
   > newtype Box[h: Region] = Box(Ref[h, Int32])
