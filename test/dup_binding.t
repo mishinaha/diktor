@@ -113,15 +113,15 @@ let rec の再帰群(LangSpec §6.3)と、インスタンスの本体のメソ�
   2
   exit: 0
 
-型パラメータの重複は、この検査の対象ではない:
+型パラメータのリストの中の重複も型エラーである(LangSpec §3.2。`test/dup_tparam.t`):
 
   $ cat > dup10.kel <<'KEL'
   > let f[A, A](x: A): A @ {} = x
   > echoln(show(f(1)))
   > KEL
   $ diktor dup10.kel; echo "exit: $?"
-  1
-  exit: 0
+  ! dup10.kel:1:10: 型エラー: 型パラメータ A が二重に宣言されています
+  exit: 1
 
 対話的な実行と、KIR を経由する実行でも同じである:
 
