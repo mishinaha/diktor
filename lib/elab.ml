@@ -2734,6 +2734,16 @@ and elab_exp' env level eff node e =
    フィールドの型が変わってよい。
    行にあった古い型は捨て、新しい型で拡張し直す。
 
+   拡張の残りの型がすでにレコード型なら、その行を新しい行変数と単一化せず、そのまま使う。
+   単一化は変数に行を代入し、代入のたびに `kind_of` と `occurs_adjust` が行を末尾までたどる(§8.5)。
+   レコードのリテラルはフィールドごとの拡張の連鎖なので、
+   毎回たどると、型検査の時間がフィールドの個数の 2 乗に比例する。
+   この単一化は省いても結果が変わらない。
+   レコード型の行のカインドは行変数のカインドと必ず合い、
+   作ったばかりの変数が行の中に現れることもない。
+   残りの式は同じレベルで推論したので、行の中に、より深いレベルの変数やスコーレム定数は残っていない。
+   行変数は、残りの式を推論する前に作るので、使わずに終わることがある。
+
    `RecordEmpty` の型が Unit なのは、Keleut の仕様による。
    Unit は空のレコードであり、専用の型ではない。
 
@@ -2774,8 +2784,14 @@ and elab_exp' env level eff node e =
   | T.RecordExtend (rest, l, v) ->
       let tv = elab_exp env level eff v in
       let rest_row = new_row_var level in
-      Unify.unify (elab_exp env level eff rest) (TRecord rest_row);
-      TRecord (TRowExtend (intern l, tv, rest_row))
+      let row =
+        match repr (elab_exp env level eff rest) with
+        | TRecord row -> row
+        | t ->
+            Unify.unify t (TRecord rest_row);
+            rest_row
+      in
+      TRecord (TRowExtend (intern l, tv, row))
   | T.RecordSelection (r, l) ->
       let tf = new_var level in
       let rest = new_row_var level in
