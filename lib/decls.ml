@@ -693,7 +693,7 @@ let check_ctor_qualifier comps owner =
    エイリアスを使うたびに、第11章がその場で本体を精緻化して展開する(§11.5)。
    型の式を置く理由は 2 つある。
    1 つは、展開のたびに新しい型変数を作れることである。
-   もう 1 つは、`al_kind`(`: Type`、`: EffectRow`、`: Row` のどれか)によって、
+   もう 1 つは、`al_kind`(`: Type` か `: EffectRow`)によって、
    同じ型の式を型としてもエフェクト行としても展開できることである。
 
    透過的でも、パラメータのカインドだけは表に残す(`al_kinds`)。
@@ -713,7 +713,7 @@ type alias_info = {
   al_name : oid;
   al_params : type_param list;
   al_kinds : Type.kind list; (* パラメータのカインド。パス 1a が、書いた形から決める *)
-  al_kind : string option; (* : Type / : EffectRow / : Row *)
+  al_kind : string option; (* : Type / : EffectRow *)
   al_body : T.type_exp;
   (* 本体は宣言のスコープで展開する。module 内のエイリアスが module の内部の型を
      指していても、module の外で展開したときに解決できるように、展開の間はこの module を

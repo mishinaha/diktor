@@ -609,7 +609,7 @@ let find_row_alias n =
 
    - 引数の個数が合わない使用、使う位置から見えないエイリアス。
    - エフェクト行の位置に書いた、EffectRow エイリアスでない名前
-     (エフェクトの名前、Type エイリアス、Row エイリアス)。
+     (エフェクトの名前、Type エイリアス)。
    - エフェクト行の位置のほかに書いた EffectRow エイリアス。
 
    どの場合も型引数は調べる。
@@ -821,7 +821,7 @@ let check_pub_annots ~tparams ~params ~ret ~eff =
    そのため、`Callback[{}]` の `{}` は空の行、`Callback[{Print}]` はラベル 1 つの閉じた行、
    `Callback[{Print extends E}]` は開いた行になる。
    `Row` のパラメータの位置では、型引数をデータの行(レコード型とヴァリアント型の行)として読む。
-   書けるのは、`Row` の型パラメータ、`Row` エイリアス、空の行 `{}` である。
+   書けるのは、`Row` の型パラメータと空の行 `{}` である。
    それ以外の位置では型として読み、`{}` は Unit になる。
    `Box[E]` にエフェクト行の変数を渡すと、宣言の位置で
    `Type を期待しましたが ς1 は EffectRow です` というエラーになる(`test/kinds.t` の kinderr)。
@@ -970,8 +970,7 @@ let check_pub_annots ~tparams ~params ~ret ~eff =
 (* 型の式を読んだ結果の型から求めるカインド。
    行変数で終わらない、空でない行は、エフェクト行である。
    型の式として書ける行のうち、ラベルを並べた形になるのはエフェクト行だけだからである。
-   レコード型とヴァリアント型の行は、型パラメータ、Row エイリアス、
-   空の行 {} でしか書けない(LangSpec §3.2)。
+   レコード型とヴァリアント型の行は、型パラメータと空の行 {} でしか書けない(LangSpec §3.2)。
    空の行は、形からは種類が決まらないので、Unify.kind_of が返す閉じた行の定数のままにする *)
 let syn_kind_of ty =
   match repr ty with
@@ -1022,11 +1021,12 @@ let check_value_kind ~kind what ty = if not (same_kind kind KStar) then kind_err
    @ Q[E] の位置で展開後のカインドが照合に通る。
    しかしそれでは、Type エイリアスを行の位置に書けたことになる。
    どちらも使用点を待たずに宣言の位置でエラーにし、
-   メッセージで、本体のカインドに合う注釈(: EffectRow か : Row)を案内する。
+   本体がエフェクト行なら、メッセージで : EffectRow の注釈を案内する。
+   本体がデータの行のエイリアス(type V[R: Row] = R)と、
    本体が型構成子のエイリアス(type Q[F[_]] = F)と、
    本体がリージョンのエイリアス(type IdH[h: Region] = h)も、
    宣言の位置でエラーにする。
-   型エイリアスの結果のカインドは、Type、EffectRow、Row のどれかだからである。
+   型エイリアスの結果のカインドは、Type か EffectRow だからである。
    k は、本体の型の式から求めたカインドである(§11.5 の kind_of_exp)。
    カインドは same_kind で照合せず kind_repr で調べるだけなので、
    未解決のカインド変数を決めてしまうことはない *)
@@ -1034,8 +1034,8 @@ let check_alias_body_kind name k ty =
   let error note = type_error ("Type エイリアス " ^ name ^ " の本体のカインドが Type ではありません: " ^ Show.show ty ^ note) in
   match kind_repr k with
   | KEffRow -> error " :: EffectRow(エフェクト行に名前を付けるには : EffectRow を付けてください)"
-  | KRow -> error " :: Row(データの行に名前を付けるには : Row を付けてください)"
-  | KAnyRow -> error "(行に名前を付けるには : EffectRow か : Row を付けてください)"
+  | KRow -> error " :: Row(データの行に名前を付ける型エイリアスは書けません)"
+  | KAnyRow -> error "(エフェクト行に名前を付けるには : EffectRow を付けてください)"
   | KRegion -> error " :: Region(リージョンに名前を付ける型エイリアスは書けません)"
   | KArrow _ as k -> error (" :: " ^ show_kind k ^ "(型構成子に名前を付ける型エイリアスは書けません)")
   | KStar | KVar _ -> ()
@@ -1470,17 +1470,14 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
    `al_kind` が `EffectRow` のときだけ、本体をエフェクト行として精緻化する。
    Keleut では行変数とエフェクト名が構文上同じ形なので、
    エイリアスの側にカインドの注釈が必要である(§11.6)。
-   結果の注釈に書けるのは `Type`、`EffectRow`、`Row` の 3 語で、省略は `Type` と同じである。
+   結果の注釈に書けるのは `Type` と `EffectRow` の 2 語で、省略は `Type` と同じである。
    ほかの語は、パス 1a が型エラーにする。
-   `al_kind` が `Row` のエイリアスは、データの行のエイリアスである。
-   本体は、`{}` なら空の行として、ほかの形なら型として読み(`elab_row_alias_body`)、
-   パス 2 が、そのカインドが `Row` であることを調べる。
    注釈のないエイリアスと `Type` のエイリアスの本体は値の型として読み、
    そのカインドが `Type` でなければ、パス 2 が宣言の位置でエラーにする(§11.40)。
    本体が行のエイリアス、本体が型構成子のエイリアス(`type Q[F[_]] = F`)、
    本体がリージョンのエイリアス(`type IdH[h: Region] = h`)が、これに当たる。
-   リージョンと型構成子は、型エイリアスの結果にならない(LangSpec §3.3)。
-   そのため、エイリアスを展開した結果のカインドは、`Type` か、2 つの行のカインドのどちらかである。
+   データの行、リージョン、型構成子は、型エイリアスの結果にならない(LangSpec §3.3)。
+   そのため、エイリアスを展開した結果のカインドは、`Type` か `EffectRow` である。
    この検査がないと、本体が行である Type エイリアスのうち、
    パラメータのない形は使用点でエラーになり、
    パラメータを持つ形(`type Q[E: EffectRow] = P[E]`)は `@ Q[E]` の位置で照合に通ってしまう。 *)
@@ -1618,10 +1615,6 @@ and find_alias n =
 and is_row_alias env t =
   match alias_of_exp env t with Some info -> info.Decls.al_kind = Some "EffectRow" | None -> false
 
-(* 型の位置に書いた式の先頭が Row エイリアスの名前であるかどうかを調べる *)
-and is_data_row_alias env t =
-  match alias_of_exp env t with Some info -> info.Decls.al_kind = Some "Row" | None -> false
-
 (* データの行の位置に書いた、型パラメータでない名前 n(t は、その名前か、その適用)が、
    エフェクト行を作る名前であるかどうかを調べる。
    EffectRow エイリアスと、エフェクト名がそれである。
@@ -1644,15 +1637,13 @@ and alias_of_exp env ((_, te) : T.type_exp) =
   | _ -> None
 
 (* 型の式 t を elab_type で読んだ結果 ty のカインド。
-   式の先頭が EffectRow エイリアスか Row エイリアスなら、そのエイリアスの結果のカインドである。
+   式の先頭が EffectRow エイリアスなら、EffectRow である。
    エイリアスを展開した結果が空の行でも、エイリアスの宣言から行の種類が決まる。
-   そのため、空の行に展開される Row エイリアスをエフェクト行の位置に書いた形も、
-   空の行に展開される EffectRow エイリアスをデータの行の位置に書いた形も、カインドの不一致になる。
+   そのため、空の行に展開される EffectRow エイリアスをデータの行の位置に書いた形も、カインドの不一致になる。
    それ以外の式のカインドは、読んだ結果の型から求める(§11.3 の syn_kind_of) *)
 and kind_of_exp env t ty =
   match alias_of_exp env t with
   | Some { Decls.al_kind = Some "EffectRow"; _ } -> KEffRow
-  | Some { Decls.al_kind = Some "Row"; _ } -> KRow
   | _ -> syn_kind_of ty
 
 (* エフェクトのラベル n の引数を読む。
@@ -1759,17 +1750,7 @@ and expand_alias env level ~expanding info args =
       (fun () ->
         match info.Decls.al_kind with
         | Some "EffectRow" -> elab_eff env' level ~expanding info.Decls.al_body
-        | Some "Row" -> elab_row_alias_body env' level ~expanding info.Decls.al_body
         | _ -> elab_type env' level ~expanding info.Decls.al_body)
-
-(* Row エイリアスの右辺を読む。
-   右辺に書けるのは、Row の型パラメータ、Row エイリアスの使用、空の行 {} である(LangSpec §3.3)。
-   {} は空の行として読む。
-   ほかの形は型として読む。
-   読んだ結果のカインドが Row であることは、宣言を検査するとき(§11.39)に調べる。
-   型として読んだ結果が Row になるのは、Row の型パラメータと Row エイリアスの使用だけである *)
-and elab_row_alias_body env level ~expanding ((_, te) as t : T.type_exp) =
-  match te with T.EBraceRow ([], None) -> TRowEmpty | _ -> elab_type env level ~expanding t
 
 (* ## 11.6 エフェクト行の精緻化
 
@@ -1828,9 +1809,6 @@ and elab_row_alias_body env level ~expanding ((_, te) as t : T.type_exp) =
    `行の種類が合いません(エフェクト行とデータの行は別のカインドです)` と報告する。
    エフェクト名と EffectRow エイリアスは、`rk` が `EffectRow` の位置にしか書けない。
    `Row` の位置に書くと、`データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません` と報告する。
-   Row エイリアスは、エフェクト行の位置に書けない。
-   展開した結果が空の行でも、書かれた名前の宣言から行の種類が分かるので、
-   型エラーにする(§11.5 の `kind_of_exp`)。
 
    カインドを構造の一致で調べるのは、§11.5 の `elab_arg` が、
    型引数を型として読むか行として読むかを決める判定である(`elab_con_args` と `expand_alias` が使う)。
@@ -1934,7 +1912,7 @@ and elab_row_alias_body env level ~expanding ((_, te) as t : T.type_exp) =
    それ以外の呼び出しは `elab_eff` を通るので、すべて照合する。
 
    データの行の位置(`rk` が `Row`)では、型パラメータでない名前とその適用を、型の位置と同じ順で引く。
-   Row エイリアスは型として読み、EffectRow エイリアスとエフェクト名は
+   EffectRow エイリアスとエフェクト名は、
    `データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません` の型エラーにする。
    それ以外の名前(型、Type エイリアス、宣言のない名前)とタプル型は、最後の分岐と同じく型として読む。
    型引数の照合が `Row を期待しましたが Int32 は Type です` と報告し、
@@ -2005,20 +1983,16 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
          名前は、データの行のほかの位置と同じく、elab_type の順で引く。
          module の中では、同じ module の宣言が、同じ名前のトップレベルのエイリアスと標準環境のエフェクトを隠す
          (LangSpec §15.1)。
-         Row エイリアスなら、型として読む。elab_type がエイリアスを展開する。
          EffectRow エイリアスとエフェクト名は、エフェクト行を書いたものとして型エラーにする。
          それ以外(型、Type エイリアス、宣言のない名前)は型として読み、
          カインドの不一致か未知の型として報告されるようにする *)
-      if is_data_row_alias env t then (elab_type env level ~expanding t, KRow)
-      else (
-        if names_effect_row env t n then eff_only ();
-        as_type ())
+      if names_effect_row env t n then eff_only ();
+      as_type ()
   | T.EIdent (LongId [ n ]) -> (
       match find_alias n with
       | Some info -> (
           match info.Decls.al_kind with
           | Some "EffectRow" -> (expand_alias env level ~expanding info [], rk)
-          | Some "Row" -> type_error ("エフェクト位置に Row エイリアス " ^ n ^ " は使えません(" ^ row_kinds_differ ^ ")")
           | _ -> type_error ("エフェクト位置に Type エイリアス " ^ n ^ " は使えません(: EffectRow を付けてください)"))
       | None ->
           (* @ Print は @ {Print} の略記である *)
@@ -2101,8 +2075,6 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
                 match if is_param then None else find_alias n with
                 | Some info when info.Decls.al_kind = Some "EffectRow" ->
                     splice_row n (expand_alias env level ~expanding info args) acc (* 展開した行につなぐ *)
-                | Some info when info.Decls.al_kind = Some "Row" ->
-                    type_error ("エフェクト行に Row エイリアス " ^ n ^ " は置けません(" ^ row_kinds_differ ^ ")")
                 | Some _ -> type_error ("エフェクト行に Type エイリアス " ^ n ^ " は置けません(: EffectRow を付けてください)")
                 | None ->
                     if Hashtbl.mem Decls.effects (Decls.resolve_unit (intern n)) then
@@ -2115,7 +2087,7 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
               if kind_repr rk = KRow then
                 type_error
                   ("Row のパラメータへの型引数に、フィールド " ^ l
-                 ^ " を並べた行は書けません(書けるのは、Row の型パラメータ、Row エイリアス、空の行 {} です)")
+                 ^ " を並べた行は書けません(書けるのは、Row の型パラメータ、空の行 {} です)")
               else type_error ("エフェクト行にフィールド " ^ l ^ " は書けません"))
         elems tail,
         rk )
@@ -2157,8 +2129,6 @@ let elab_value_type_outer env level what t =
   ty
 
 let elab_eff env level t = at_node t (fun () -> elab_eff env level ~expanding:[] t)
-
-let elab_row_alias_body env level t = at_node t (fun () -> elab_row_alias_body env level ~expanding:[] t)
 
 (* ## 11.7 パターンの検査
 
@@ -6609,14 +6579,14 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
       match d with
       | T.DType t ->
           no_param_constraints ("型エイリアス " ^ Type.display t.T.ta_name) t.T.ta_params;
-          (* 結果のカインドの注釈に書けるのは、Type、EffectRow、Row の 3 語である。
-             省略は Type と同じである。リージョンのエイリアスは書けない *)
+          (* 結果のカインドの注釈に書けるのは、Type と EffectRow の 2 語である。
+             省略は Type と同じである。データの行とリージョンのエイリアスは書けない *)
           (match t.T.ta_kind with
-          | None | Some ("Type" | "EffectRow" | "Row") -> ()
+          | None | Some ("Type" | "EffectRow") -> ()
           | Some w ->
               type_error
                 ("型エイリアス " ^ Type.display t.T.ta_name ^ " の結果のカインドの注釈に " ^ w
-               ^ " は書けません(書けるのは Type、EffectRow、Row です)"));
+               ^ " は書けません(書けるのは Type、EffectRow です)"));
           register_companion t.T.ta_name;
           Decls.add_alias
             {
@@ -6787,18 +6757,6 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           let env_ty = { env with types = List.fold_left (fun m (n, ty, _) -> SMap.add n ty m) env.types rigids } in
           (match info.Decls.al_kind with
           | Some "EffectRow" -> ignore (elab_eff env_ty lvl info.Decls.al_body)
-          | Some "Row" -> (
-              (* 結果の注釈が Row のエイリアスは、データの行のエイリアスである。
-                 右辺に書けるのは、Row の型パラメータ、Row エイリアスの使用、空の行 {} である。
-                 {} のほかは型として読み、カインドを構造の一致で調べる。
-                 空の行 {} のカインドは、閉じた行の定数である *)
-              let body = info.Decls.al_body in
-              let ty = elab_row_alias_body env_ty lvl body in
-              at_node body @@ fun () ->
-              match kind_repr (kind_of_exp env_ty body ty) with
-              | KRow | KAnyRow -> ()
-              | KEffRow -> type_error (row_kind_clash ^ Show.show ty)
-              | k -> kind_error ~kind:k ("Row エイリアス " ^ Type.display t.T.ta_name ^ " の本体") ~expected:"Row" ty)
           | _ ->
               let body = info.Decls.al_body in
               let ty = elab_type env_ty lvl body in
