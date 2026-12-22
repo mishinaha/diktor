@@ -86,7 +86,8 @@ open Type
 
    構造的ヴァリアントのコンストラクタ `#Heap` のラベルも `eff_heap` と同じ名前になるが、
    その引数は値の型である。
-   そこで `collect` は、`TRecord` か `TVariant` の直下の行を走査するときに `structural` を真にし、
+   そこで `collect` は、`TRecord` か `TVariant` の直下の行と、
+   `RecordRow` か `VariantRow` のパラメータへの型引数の行を走査するときに `structural` を真にし、
    `structural` が真の行では、`Heap` ラベルの引数をリージョンの位置に数えない。
    `structural` の値は行の残りへ引き継ぎ、フィールドの型の中へは引き継がない。
 
@@ -150,14 +151,17 @@ let show_all ts =
   let uses : (oid, int) Hashtbl.t = Hashtbl.create 16 in
   (* structural は、現在走査している行がレコードかヴァリアントの行であることを表す。
      ヴァリアントのコンストラクタ #Heap のラベルも eff_heap と同じ名前なので、
-     Heap ラベルの引数をリージョンとして数えるのはそれ以外の行に限る *)
+     Heap ラベルの引数をリージョンとして数えるのはそれ以外の行に限る。
+     型構成子の型引数に渡した行では、パラメータのカインドで決める *)
   let rec collect t = collect_in ~structural:false t
   and collect_in ~structural t =
     match repr t with
     | TCon (n, args) ->
         note n;
         (match args with r :: _ when n = ty_ref || n = ty_mutable_array -> region r | _ -> ());
-        List.iter collect args
+        List.iter
+          (fun (a, k) -> collect_in ~structural:(Unify.is_data_row_param k) a)
+          (Unify.with_param_kinds n args)
     | TApp (f, a) ->
         collect f;
         collect a
@@ -362,6 +366,18 @@ let show_all ts =
    フィールドも末尾の行変数もない行は `#|` と書く。
    `#|` はケースが 0 個であることを示す記号で、値を持たない型(`Never` に相当する型)を表す。
 
+   型構成子の型引数に渡した行には、それを包む `TRecord` も `TVariant` もない。
+   ラベルからも種類は決まらず、`#Print` と `Print` は同じラベルを持つ。
+   そこで `con_arg` が、型構成子のパラメータのカインドから書式を選ぶ。
+   `RecordRow` ならレコード型(`N[{x: Int32}]`、`N[(Int32, String)]`)、
+   `VariantRow` ならヴァリアント型(`V[#B(Int32) | R1]`)、`EffectRow` ならエフェクト行の書式である。
+   どれも、ソースの型引数に書ける形になる。
+   行変数だけの行は変数名(`N[R1]`)、空の行は `{}` と書く。
+   `VariantRow` のパラメータでも、空の行は `#|` ではなく `{}` と書く。
+   ソースの型引数では、`{}` が空の行を表すからである(LangSpec §3.2)。
+   型構成子が宣言表に見つからないときは、カインドが分からないので、
+   エフェクト行の書式で書く。
+
    `is_unit` が空レコードかどうかを調べるのは、
    Keleut の `Unit` が名目的な型ではなく空レコードだからである(sample.kel:59, :167)。
    `Unit` という名前は、プレリュードの型エイリアスとしてだけ存在する。 *)
@@ -375,7 +391,7 @@ let show_all ts =
         | Rigid i -> rigid_name i
         | Link t -> go t)
     | TCon (n, []) -> con_name n
-    | TCon (n, args) -> con_name n ^ "[" ^ String.concat ", " (map_ordered go args) ^ "]"
+    | TCon (n, args) -> con_name n ^ "[" ^ String.concat ", " (map_ordered con_arg (Unify.with_param_kinds n args)) ^ "]"
     | TApp _ as t ->
         let h, args = app_spine t in
         (* 先頭の型構成子を先に採番する。^ は右辺を先に評価することがあるので、let で順序を固定する(§9.4) *)
@@ -412,6 +428,14 @@ let show_all ts =
         match parts with [] -> "#|" (* 空ヴァリアント(Never 相当) *) | _ -> String.concat " | " parts)
     | TRowEmpty -> "{}"
     | TRowExtend _ as row -> eff_row row (* 型の位置に単独で現れた行は、エフェクト行の書式で表示する *)
+  (* 型構成子の型引数を表示する。
+     データの行のパラメータに渡した、ラベルのある行だけを、レコード型かヴァリアント型の書式で書く。
+     行変数だけの行、空の行、ほかのカインドの引数、カインドが分からない引数は、go の書式のままにする *)
+  and con_arg (a, k) =
+    match (k, repr a) with
+    | Some KRecordRow, (TRowExtend _ as row) -> go (TRecord row)
+    | Some KVariantRow, (TRowExtend _ as row) -> go (TVariant row)
+    | _ -> go a
   and field (l, t) = display_of l ^ ": " ^ go t
   and is_unit t = match repr t with TRecord r -> ( match repr r with TRowEmpty -> true | _ -> false) | _ -> false
 

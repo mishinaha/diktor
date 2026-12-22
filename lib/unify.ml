@@ -130,6 +130,25 @@ let rec kind_of t =
   | TApp (f, _) -> drop_arrows (kind_of f) 1
   | TArrow _ | TRecord _ | TVariant _ -> KStar
 
+(* 型構成子 c のパラメータのカインドの並び。宣言表に c がなければ空で、例外を出さない。
+   閉じた行の種類は、行の形からは決まらず、それを渡したパラメータのカインドから決まる *)
+let con_param_kinds c =
+  let rec go k = match kind_repr k with KArrow (a, r) -> a :: go r | _ -> [] in
+  match Hashtbl.find_opt Decls.con_kinds c with Some k -> go k | None -> []
+
+(* 型構成子 c の型引数 args を、対応するパラメータのカインドと組にする。カインドの分からない引数は None と組にする *)
+let with_param_kinds c args =
+  let rec go args ks =
+    match (args, ks) with
+    | [], _ -> []
+    | a :: args, [] -> (a, None) :: go args []
+    | a :: args, k :: ks -> (a, Some (kind_repr k)) :: go args ks
+  in
+  go args (con_param_kinds c)
+
+(* with_param_kinds が組にしたカインドが、データの行(レコード型とヴァリアント型の行)のカインドであるかどうか *)
+let is_data_row_param = function Some (KRecordRow | KVariantRow) -> true | _ -> false
+
 (* ## 8.2 型の表示関数を後から差し込む
 
    本章のエラーメッセージは型を表示する。
