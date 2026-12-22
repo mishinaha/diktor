@@ -229,3 +229,208 @@ import した型エイリアスにも、同じ要求を適用する:
   $ diktor pubaliastp.kel
   [1, 2]
   3
+
+エフェクト行の中に書いた矢印にも @ が必要である。エフェクト行の中の矢印は、EffectRow の型エイリアスの
+型引数に現れる。関数自身の @ の右、波括弧の要素、extends の右、引数と返り値の中の矢印の @ の右、
+値束縛の注釈の先頭の矢印の @ の右、pub newtype のフィールドの矢印の @ の右を、順に調べる:
+
+  $ printf 'type W[A]: EffectRow = {Console}\npub let f(x: Int32): Int32 @ W[() => Unit] = x\n' > pubeff1.kel
+  $ diktor --type-check pubeff1.kel
+  ! pubeff1.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub let f(x: Int32): Int32 @ {Print, W[() => Unit]} = x\n' > pubeff2.kel
+  $ diktor --type-check pubeff2.kel
+  ! pubeff2.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub let f(x: Int32): Int32 @ {Print extends W[() => Unit]} = x\n' > pubeff3.kel
+  $ diktor --type-check pubeff3.kel
+  ! pubeff3.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub let f(g: () => Unit @ W[() => Unit]): Int32 = 1\n' > pubeff4.kel
+  $ diktor --type-check pubeff4.kel
+  ! pubeff4.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub let f(x: Int32): (() => Unit @ W[() => Unit]) @ {} = fn() => {}\n' > pubeff5.kel
+  $ diktor --type-check pubeff5.kel
+  ! pubeff5.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub let v: () => Unit @ W[() => Unit] = fn() => {}\n' > pubeff6.kel
+  $ diktor --type-check pubeff6.kel
+  ! pubeff6.kel:2:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub newtype N = MkN(() => Unit @ W[() => Unit])\n' > pubeff7.kel
+  $ diktor --type-check pubeff7.kel
+  ! pubeff7.kel:2:21: 型エラー: pub な newtype のフィールドには完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+
+let rec と extern も同じ規則である:
+
+  $ printf 'type W[A]: EffectRow = {Console}\npub let rec f(x: Int32): Int32 @ W[() => Unit] = f(x)\n' > pubeff8.kel
+  $ diktor --type-check pubeff8.kel
+  ! pubeff8.kel:2:13: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\npub extern "C" let f(x: Int32): Int32 @ W[() => Unit]\n' > pubeff9.kel
+  $ diktor --type-check pubeff9.kel
+  ! pubeff9.kel:2:1: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+
+EffectRow の型エイリアスの本体の矢印にも @ が必要である。診断は、@ のない矢印を本体に書いた型エイリアスの
+名前を示す。本体がほかの型エイリアスを使う形と、Type の型エイリアスの本体の @ の右も同じである:
+
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\npub let f(x: Int32): Int32 @ Z = x\n' > pubeffbody1.kel
+  $ diktor --type-check pubeffbody1.kel
+  ! pubeffbody1.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\ntype Cb[E: EffectRow] = () => Unit @ E\npub let f(g: Cb[{Z}]): Int32 = 1\n' > pubeffbody2.kel
+  $ diktor --type-check pubeffbody2.kel
+  ! pubeffbody2.kel:4:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\ntype Y[A]: EffectRow = {Z, Print}\npub let f(x: Int32): Int32 @ Y[Int32] = x\n' > pubeffbody3.kel
+  $ diktor --type-check pubeffbody3.kel
+  ! pubeffbody3.kel:4:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype G = () => Unit @ W[() => Unit]\npub let f(g: G): Int32 = 1\n' > pubeffbody4.kel
+  $ diktor --type-check pubeffbody4.kel
+  ! pubeffbody4.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス G の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type F = () => Unit\ntype W[A]: EffectRow = {Console}\npub let f(x: Int32): Int32 @ W[F] = x\n' > pubeffbody5.kel
+  $ diktor --type-check pubeffbody5.kel
+  ! pubeffbody5.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス F の本体の矢印に @ がありません)
+  [1]
+
+@ を書いた矢印と、矢印のない型引数は受理する。pub のない宣言には @ を求めない:
+
+  $ cat > pubeffok.kel <<'KEL'
+  > type W[A]: EffectRow = {Console}
+  > type Z: EffectRow = W[() => Unit @ {}]
+  > type Cb[E: EffectRow] = () => Unit @ E
+  > pub let f(x: Int32): Int32 @ {W[() => Unit @ {}]} = x
+  > pub let g(k: Cb[W[Int32]], h: Cb[Z]): Unit @ Z = { k(); h() }
+  > let p(x: Int32): Int32 @ W[() => Unit] = x
+  > let q(k: Cb[W[() => Unit]]): Unit @ {Console} = k()
+  > echoln(show(f(1) + p(2)))
+  > g(fn() => echoln("a"), fn() => echoln("b"))
+  > q(fn() => echoln("c"))
+  > KEL
+  $ diktor pubeffok.kel
+  3
+  a
+  b
+  c
+
+矢印型を型エイリアスと newtype に置き換えても、受理するかどうかは変わらない(LangSpec §18.4)。
+次の 5 つは、どれも拒否する:
+
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Cb[E: EffectRow] = () => Unit @ E\npub let f(g: Cb[W[() => Unit]]): Int32 = 1\n' > pubeffsub1.kel
+  $ diktor --type-check pubeffsub1.kel
+  ! pubeffsub1.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\ntype Cb[E: EffectRow] = () => Unit @ E\npub let f(g: Cb[Z]): Int32 = 1\n' > pubeffsub2.kel
+  $ diktor --type-check pubeffsub2.kel
+  ! pubeffsub2.kel:4:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\npub let f(g: () => Unit @ Z): Int32 = 1\n' > pubeffsub3.kel
+  $ diktor --type-check pubeffsub3.kel
+  ! pubeffsub3.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\nnewtype Nt[E: EffectRow] = MkNt(() => Unit @ E)\npub let f(g: Nt[W[() => Unit]]): Int32 = 1\n' > pubeffsub4.kel
+  $ diktor --type-check pubeffsub4.kel
+  ! pubeffsub4.kel:3:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\ntype Z: EffectRow = W[() => Unit]\nnewtype Nt[E: EffectRow] = MkNt(() => Unit @ E)\npub let f(g: Nt[Z]): Int32 = 1\n' > pubeffsub5.kel
+  $ diktor --type-check pubeffsub5.kel
+  ! pubeffsub5.kel:4:9: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス Z の本体の矢印に @ がありません)
+  [1]
+
+エフェクト行の位置の名前は、型検査と同じ規則で引く(LangSpec §15.1)。module の Type の型エイリアスは、
+この位置では、同じ名前のトップレベルの EffectRow の型エイリアスとエフェクトを隠さない。
+次の Z と Print は M.Z と M.Print を指さないので、M.Z と M.Print の本体の矢印に @ がなくても受理する:
+
+  $ cat > pubeffmod.kel <<'KEL'
+  > type Cb[E: EffectRow] = () => Unit @ E
+  > type Z: EffectRow = {Console}
+  > newtype Nt[E: EffectRow] = MkNt(() => Unit @ E)
+  > module M {
+  >   type Z = (Int32) => Int32
+  >   type Print = (Int32) => Int32
+  >   type W[A] = (A) => Int32
+  >   pub let f(g: Cb[Z]): Int32 @ {} = 1
+  >   pub let g(g: () => Unit @ Z): Int32 @ {} = 2
+  >   pub let h(g: Cb[{Print extends Z}], n: Nt[Z]): Int32 @ {} = 3
+  >   pub let i(g: Cb[Print]): Int32 @ Z = 4
+  >   pub let j(g: Cb[W[Int32]]): Int32 @ {} = 5
+  >   pub newtype N = MkN(Cb[Z])
+  > }
+  > type W[A]: EffectRow = {Console}
+  > let k = fn() => echoln("a")
+  > echoln(show(M.f(k) + M.g(k) + M.h(fn() => {}, MkNt(k)) + M.i(fn() => {}) + M.j(k)))
+  > KEL
+  $ diktor pubeffmod.kel
+  15
+
+値の型の位置と、レコード型の extends の右では、module の型エイリアスがトップレベルの型エイリアスを隠す。
+この 2 つの位置では、M.Z と M.R の本体の矢印に @ が必要である。module の EffectRow の型エイリアスは、
+エフェクト行の位置でも隠す:
+
+  $ cat > pubeffmod2.kel <<'KEL'
+  > type Z: EffectRow = {Console}
+  > module M {
+  >   type Z = (Int32) => Int32
+  >   pub let f(g: Z): Int32 @ Z = 1
+  > }
+  > KEL
+  $ diktor --type-check pubeffmod2.kel
+  ! pubeffmod2.kel:4:11: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス M.Z の本体の矢印に @ がありません)
+  [1]
+  $ cat > pubeffmod3.kel <<'KEL'
+  > type R: Row = {}
+  > module M {
+  >   type R = {h: () => Unit}
+  >   pub let f(x: {a: Int32 extends R}): Int32 = 1
+  > }
+  > KEL
+  $ diktor --type-check pubeffmod3.kel
+  ! pubeffmod3.kel:4:11: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス M.R の本体の矢印に @ がありません)
+  [1]
+  $ cat > pubeffmod4.kel <<'KEL'
+  > type W[A]: EffectRow = {Console}
+  > type Z: EffectRow = {Console}
+  > module M {
+  >   type Z: EffectRow = W[() => Unit]
+  >   pub let f(x: Int32): Int32 @ Z = x
+  > }
+  > KEL
+  $ diktor --type-check pubeffmod4.kel
+  ! pubeffmod4.kel:5:11: 型エラー: pub な宣言には完全な型注釈が必要です(型エイリアス M.Z の本体の矢印に @ がありません)
+  [1]
+
+エフェクト行の位置に書いた、EffectRow の型エイリアスでない名前の本体と、使う位置から見えない型エイリアスの
+本体は調べない。型検査の診断を出す:
+
+  $ printf 'type F = () => Unit\npub let f(x: Int32): Int32 @ F = x\n' > pubeffrule1.kel
+  $ diktor --type-check pubeffrule1.kel
+  ! pubeffrule1.kel:2:30: 型エラー: エフェクト位置に Type エイリアス F は使えません(: EffectRow を付けてください)
+  [1]
+  $ printf 'type F = () => Unit\ntype Cb[E: EffectRow] = () => Unit @ E\npub let f(g: Cb[F]): Int32 = 1\n' > pubeffrule2.kel
+  $ diktor --type-check pubeffrule2.kel
+  ! pubeffrule2.kel:3:17: 型エラー: エフェクト位置に Type エイリアス F は使えません(: EffectRow を付けてください)
+  [1]
+  $ printf 'type W[A]: EffectRow = {Console}\nmodule M {\n  type V: EffectRow = W[() => Unit]\n}\npub let f(x: Int32): Int32 @ M.V = x\n' > pubeffrule3.kel
+  $ diktor --type-check pubeffrule3.kel
+  ! pubeffrule3.kel:5:30: 型エラー: 型 M.V は module M の外からは参照できません(pub を付けてください)
+  [1]
+
+エフェクトの名前の型引数に書いた矢印は、@ を書いても型エラーになる。@ のない矢印には、pub の診断を先に出す:
+
+  $ printf 'pub let f(x: Int32): Int32 @ {Heap[() => Unit]} = x\n' > pubefflabel1.kel
+  $ diktor --type-check pubefflabel1.kel
+  ! pubefflabel1.kel:1:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
+  $ printf 'pub let f(x: Int32): Int32 @ {Heap[() => Unit @ {}]} = x\n' > pubefflabel2.kel
+  $ diktor --type-check pubefflabel2.kel
+  ! pubefflabel2.kel:1:36: 型エラー: エフェクト Heap の型引数のカインドが Region ではありません: () => {} @ {} :: Type
+  [1]
+  $ printf 'pub let f(x: Int32): Int32 @ Nope[() => Unit] = x\n' > pubefflabel3.kel
+  $ diktor --type-check pubefflabel3.kel
+  ! pubefflabel3.kel:1:9: 型エラー: pub な宣言には完全な型注釈が必要です(注釈の中の矢印に @ がありません)
+  [1]
