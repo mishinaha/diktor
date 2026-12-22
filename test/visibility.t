@@ -816,3 +816,173 @@ import されるファイルに書いても、その宣言の位置で拒否す�
   $ diktor viscat2.kel viscat1.kel; echo "exit: $?"
   ! viscat1.kel:1:13: 型エラー: module VC の test は型クラス VC のメソッド test と修飾名が衝突します(module か メソッドを改名してください)
   exit: 1
+
+モジュールと同じ名前の型(コンパニオン型)とトップレベルの型は、同じ名前にできない。
+対話的な実行では、前の入力のコンパニオン型と同じ名前の型エイリアス、newtype、effect を拒否する。
+拒否した後も、M はコンパニオン型を指す。
+型クラスは別の名前空間なので受理する:
+
+  $ diktor --repl <<'EOF2'
+  > module M { pub type M = Int32 }
+  > type M = String
+  > type M: EffectRow = {Console}
+  > newtype M = Mk2(String)
+  > effect M = { op: () => Int32 }
+  > let x: M = 1
+  > type class M[A] { val mm: (A) => Int32 }
+  > module M { pub let w: M = 2 }
+  > EOF2
+  ! <stdin>:2:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:4:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:5:1: 型エラー: エフェクト M は module M の既存のコンパニオン型 M と同名です(型とエフェクトは同名にできません)
+  x : Int32 = 1
+  M.w : Int32 = 2
+
+コンパニオン型に pub がない形、newtype の形、EffectRow のエイリアスの形でも同じである:
+
+  $ for c in 'type M = Int32' 'pub newtype M = MkM(Int32)' 'newtype M = MkM(Int32)' 'pub type M: EffectRow = {Print}'; do
+  >   echo "-- $c"
+  >   printf 'module M { %s }\ntype M = String\ntype M: EffectRow = {Console}\nnewtype M = Mk2(String)\neffect M = { op: () => Int32 }\n' "$c" | diktor --repl
+  > done
+  -- type M = Int32
+  ! <stdin>:2:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:4:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:5:1: 型エラー: エフェクト M は module M の既存のコンパニオン型 M と同名です(型とエフェクトは同名にできません)
+  -- pub newtype M = MkM(Int32)
+  ! <stdin>:2:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:4:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:5:1: 型エラー: エフェクト M は module M の既存のコンパニオン型 M と同名です(型とエフェクトは同名にできません)
+  -- newtype M = MkM(Int32)
+  ! <stdin>:2:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:4:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:5:1: 型エラー: エフェクト M は module M の既存のコンパニオン型 M と同名です(型とエフェクトは同名にできません)
+  -- pub type M: EffectRow = {Print}
+  ! <stdin>:2:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:4:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:5:1: 型エラー: エフェクト M は module M の既存のコンパニオン型 M と同名です(型とエフェクトは同名にできません)
+
+モジュールの入力とコンパニオン型の入力を分けても拒否する。
+コンパニオン型のないモジュール N とは、同じ名前にできる:
+
+  $ diktor --repl <<'EOF2'
+  > module M { pub let z: Int32 = 1 }
+  > module M { pub type M = Int32 }
+  > type M = String
+  > module N { pub let z: Int32 = 1; pub type T = Int32 }
+  > type N = String
+  > type T = String
+  > let n: N = "n"
+  > let t: T = "t"
+  > EOF2
+  M.z : Int32 = 1
+  ! <stdin>:3:1: 型エラー: 型 M は module M の既存のコンパニオン型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  N.z : Int32 = 1
+  n : String = "n"
+  t : String = "t"
+
+逆の順と、1 つの入力に両方を書いた形も拒否する。
+拒否した後も、M は先に宣言した型を指す:
+
+  $ diktor --repl <<'EOF2'
+  > type M = String
+  > module M { pub type M = Int32 }
+  > let x: M = "a"
+  > effect E = { op: () => Int32 }
+  > module E { pub type E = Int32 }
+  > type class C[A] { val m: (A) => Int32 }
+  > module C { pub type C = Int32 }
+  > let c: C = 1
+  > module P { pub type P = Int32 }; type P = String
+  > type P = String; module P { pub type P = Int32 }
+  > EOF2
+  ! <stdin>:2:12: 型エラー: module M のコンパニオン型 M は既存の型 M と同名です(module 内の型とトップレベルの型は同名にできません)
+  x : String = "a"
+  ! <stdin>:5:12: 型エラー: module E のコンパニオン型 E は既存のエフェクト E と同名です(型とエフェクトは同名にできません)
+  c : Int32 = 1
+  ! <stdin>:9:12: 型エラー: module P のコンパニオン型 P は既存の型 P と同名です(module 内の型とトップレベルの型は同名にできません)
+  ! <stdin>:10:29: 型エラー: module P のコンパニオン型 P は既存の型 P と同名です(module 内の型とトップレベルの型は同名にできません)
+
+型検査か実行で受理しなかった入力のコンパニオン型は残らないので、同じ名前の型を宣言できる。
+:reset の後も同じである:
+
+  $ diktor --repl <<'EOF2'
+  > module M { pub type M = Int32; pub let bad: String = 1 }
+  > type M = String
+  > let x: M = "a"
+  > module R { pub newtype R = MkR(Int32); pub let bad: Int32 = 1 / 0 }
+  > effect R = { op: () => Int32 }
+  > let f(): Int32 @ {R} = perform R.op()
+  > module S { pub type S = Int32 }
+  > type S = String
+  > :reset
+  > type S = String
+  > let s: S = "s"
+  > EOF2
+  ! <stdin>:1:40: 型エラー: 注釈された型を満たしません(String は Integral のインスタンスではありません)
+  x : String = "a"
+  実行時エラー: ゼロ除算です
+  f : () => Int32 @ {R} = <fn>
+  ! <stdin>:8:1: 型エラー: 型 S は module S の既存のコンパニオン型 S と同名です(module 内の型とトップレベルの型は同名にできません)
+  s : String = "s"
+
+--prelude で差し替えたプレリュードがコンパニオン型 Zed を持つときも、
+同じ名前のトップレベルの型を、起点のファイル、import されるファイル、対話的な実行のどれでも拒否する。
+型クラスと、モジュール Zed への値の追加は受理する:
+
+  $ printf 'extern "prim" let __show_int32(x: Int32): String\neffect Console = { write: (String) => {} }\nlet echoln(s: String): {} @ Console = perform write(s + "\\n")\nmodule Zed { pub type Zed = Int32 }\n' > viscompre.kel
+  $ for d in 'type Zed = String' 'type Zed: EffectRow = {Console}' 'newtype Zed = MkZ(String)' 'effect Zed = { zop: () => Int32 }' 'type class Zed[A] { val zm: (A) => Int32 }' 'module Zed { pub let q: Zed = 3 }'; do
+  >   echo "-- $d"
+  >   printf '%s\necholn("ok")\n' "$d" > viscom1.kel
+  >   printf '%s\npub let u: String = "ok"\n' "$d" > viscomlib.kel
+  >   printf 'from "./viscomlib" import u\necholn(u)\n' > viscom2.kel
+  >   for n in 1 2; do diktor --prelude viscompre.kel viscom$n.kel; echo "exit: $?"; done
+  >   printf '%s\n' "$d" | diktor --prelude viscompre.kel --repl
+  > done
+  -- type Zed = String
+  ! viscom1.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! viscomlib.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! <stdin>:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  -- type Zed: EffectRow = {Console}
+  ! viscom1.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! viscomlib.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! <stdin>:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  -- newtype Zed = MkZ(String)
+  ! viscom1.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! viscomlib.kel:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
+  ! <stdin>:1:1: 型エラー: 型 Zed は module Zed の既存のコンパニオン型 Zed と同名です(module 内の型とトップレベルの型は同名にできません)
+  -- effect Zed = { zop: () => Int32 }
+  ! viscom1.kel:1:1: 型エラー: エフェクト Zed は module Zed の既存のコンパニオン型 Zed と同名です(型とエフェクトは同名にできません)
+  exit: 1
+  ! viscomlib.kel:1:1: 型エラー: エフェクト Zed は module Zed の既存のコンパニオン型 Zed と同名です(型とエフェクトは同名にできません)
+  exit: 1
+  ! <stdin>:1:1: 型エラー: エフェクト Zed は module Zed の既存のコンパニオン型 Zed と同名です(型とエフェクトは同名にできません)
+  -- type class Zed[A] { val zm: (A) => Int32 }
+  ok
+  exit: 0
+  ok
+  exit: 0
+  -- module Zed { pub let q: Zed = 3 }
+  ok
+  exit: 0
+  ok
+  exit: 0
+  Zed.q : Int32 = 3
+
+import したエフェクトと同じ名前のコンパニオン型も拒否する:
+
+  $ printf 'pub effect Eff = { op: () => Int32 }\n' > visefflib.kel
+  $ printf 'from "./visefflib" import Eff\nmodule Eff { pub type Eff = Int32 }\n' > viseff.kel
+  $ diktor viseff.kel; echo "exit: $?"
+  ! viseff.kel:2:14: 型エラー: module Eff のコンパニオン型 Eff は既存の型 Eff と同名です(module 内の型とトップレベルの型は同名にできません)
+  exit: 1
