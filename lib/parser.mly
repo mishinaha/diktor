@@ -877,10 +877,11 @@ extern_sig: lower_id typarams_opt LPAREN params RPAREN sig_tail { ($1, $2, $4, $
    なお `[A,]` は、型引数 1 個の後に末尾カンマを置いた形であって、1-タプルではない。
    角括弧は引数リストで、括弧の `(A,)`(§3.20)とは別物である。
 
-   型パラメータの束縛子(`typaram`)は、名前、arity、クラス制約の 3 つの組である。
-   `F[_]` と書いたときだけ `hkt_opt` が正の数になり、その場でカインドが `KArrow` に決まる。
-   `[A]` や `[h]` のように `[_]` を付けない束縛子は、書き方だけではカインドが決まらない。
-   行変数なのか型なのかは使われ方で決まるので、第1章のカインド変数に任せる。
+   型パラメータの束縛子(`typaram`)は、名前、名前の位置、arity、制約の 4 つの組である。
+   `F[_]` と書いたときだけ `hkt_opt` が正の数になり、カインドは `KArrow` に決まる。
+   カインドの注釈も `cls_opt` で読み、制約と見分けるのは第11章である。
+   `[_]` も注釈も付けない束縛子のカインドは、束縛子の種類によって決まり方が違うので(§1.12)、
+   ここでは決めない。
 
    `ty_ident` が大文字も小文字も受理するのは、リージョン変数 `h` を小文字で書くからである。
    sample.kel §0 は識別子の大小の規則から型パラメータを外し、
@@ -942,7 +943,10 @@ eff_op: lower_id COLON ty { ($1, $3) }
 typarams_opt: { [] } | typarams { $1 }
 typarams: LBRACKET typaram_list RBRACKET { $2 }
 typaram_list: typaram { [ $1 ] } | typaram COMMA { [ $1 ] } | typaram COMMA typaram_list { $1 :: $3 }
-typaram: ty_ident hkt_opt cls_opt { { tp_name = $1; tp_arity = $2; tp_classes = $3 } }
+typaram:
+  | ty_ident hkt_opt cls_opt
+      { { tp_name = $1; tp_loc = { Location.start = $startpos($1); Location.finish = $endpos($1) };
+          tp_arity = $2; tp_classes = $3 } }
 ty_ident: lower_id { $1 } | upper_id { $1 }
 hkt_opt: { 0 } | LBRACKET lowline_list RBRACKET { $2 }
 lowline_list: LOWLINE { 1 } | LOWLINE COMMA { 1 } | LOWLINE COMMA lowline_list { 1 + $3 }

@@ -1103,10 +1103,15 @@ type bin_op = Add | Sub | Mul | Div | Rem | Eq | Ne | Lt | Le | Gt | Ge | And | 
 
    `tp_classes` の型は `long_id list` である。
    ただし、第3章の `cls_list` は、クラス名として大文字で始まる識別子 1 つしか受理しない。
-   そのため、どの要素も名前 1 つだけの `long_id` になり、`[A: Prelude.Add]` は構文エラーになる。 *)
+   そのため、どの要素も名前 1 つだけの `long_id` になり、`[A: Prelude.Add]` は構文エラーになる。
+
+   束縛子は AST のノードではなく、ノードの注釈を持たない。
+   そこで、名前の位置を `tp_loc` に持たせ、診断が束縛子を指せるようにする。
+   `--dump-ast` は `tp_loc` を出力しない。 *)
 
 type type_param = {
   tp_name : string; (* 先頭は大文字でも小文字でもよい(リージョン変数は h のように小文字で書く) *)
+  tp_loc : Location.span; (* 名前の位置 *)
   tp_arity : int;
       (* F[_] なら 1。0 のときのカインドは、束縛子の種類による(§1.3 の表)。
          newtype と型エイリアスでは、注釈がなければ KStar である。

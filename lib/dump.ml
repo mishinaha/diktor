@@ -162,7 +162,7 @@ let quoted s = "\"" ^ String.escaped s ^ "\""
    束縛子は名前だけのことが多いので、既定では括弧のないアトムにし、情報があるときだけ括弧で囲む。
    ダンプ全体が、既定値を出さないという方針に従う。
    そのため、出力に現れない項目は既定値だと読んでよい。 *)
-let sexp_of_tparam { tp_name; tp_arity; tp_classes } =
+let sexp_of_tparam { tp_name; tp_arity; tp_classes; _ } =
   let name = if tp_arity = 0 then A tp_name else L [ A tp_name; A (Printf.sprintf "arity=%d" tp_arity) ] in
   match tp_classes with
   | [] -> name
