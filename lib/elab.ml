@@ -1565,8 +1565,10 @@ and elab_data_row env level ~expanding ~rk ~eff_alias t =
 
 (* RecordRow か VariantRow(rk)のパラメータへの型引数 t を読み、読んだ結果とカインドを返す。
    行として読めなければ、読んだ型とそのカインドを返し、照合する呼び出し元が報告する。
-   エフェクト行を書いた形(ラベルを並べた波括弧、エフェクト名、EffectRow エイリアス)は、
-   名前を引く前に、位置の取り違えとして報告する。
+   エフェクト行を書いた形は、位置の取り違えとして報告する。
+   ラベルを並べた波括弧は、中の名前を引かずに報告する。
+   修飾しないエフェクト名と EffectRow エイリアスは、先頭の名前だけを引いて判定し、型として読む前に報告する。
+   修飾した EffectRow エイリアスは、型として読んだ後で、elab_data_row が同じメッセージで報告する。
    VariantRow では、{} を空の行と読む。空のヴァリアント型を書く構文がないからである。
    {extends …} はレコード型の形なので、VariantRow では型エラーにし、直し方を案内する *)
 and elab_data_arg env level ~expanding ~rk ((_, te) as t : T.type_exp) =
