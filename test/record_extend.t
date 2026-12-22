@@ -159,19 +159,20 @@
 フィールドの多いリテラル
 ========================
 
-フィールドが 12,000 個のレコードと、要素が 12,000 個のタプルを型検査する。
-型検査の時間は、フィールドの個数にほぼ比例する。
+フィールドが 60,000 個のレコードと、要素が 60,000 個のタプルを型検査する。
+時間がフィールドの個数にほぼ比例すれば、制限時間の 10 秒より十分に早く終わる。
+2 乗に比例すると、制限時間に収まらず、終了コードが 124 になる。
 
   $ python3 - <<'PY'
-  > n = 12000
+  > n = 60000
   > with open("big_rec.kel", "w") as f:
   >     f.write("let r = {" + ", ".join("f%d = %d" % (i, i) for i in range(n)) + "}\necholn(show(r.f0))\n")
   > with open("big_tup.kel", "w") as f:
   >     f.write("let t = (" + ", ".join(str(i) for i in range(n)) + ")\necholn(show(t._item))\n")
   > PY
-  $ timeout 60 diktor --type-check big_rec.kel > big_rec.out; echo $?; grep -c "f11999: Int32}" big_rec.out
+  $ timeout 10 diktor --type-check big_rec.kel > big_rec.out; echo $?; grep -c "f59999: Int32}" big_rec.out
   0
   1
-  $ timeout 60 diktor --type-check big_tup.kel > big_tup.out; echo $?; grep -o "Int32" big_tup.out | wc -l
+  $ timeout 10 diktor --type-check big_tup.kel > big_tup.out; echo $?; grep -o "Int32" big_tup.out | wc -l
   0
-  12000
+  60000
