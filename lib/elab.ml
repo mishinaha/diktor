@@ -639,14 +639,22 @@ let find_row_alias n =
 
    次の使用では、エイリアスの本体を調べず、本体には省略した @ がないものとして扱う。
 
-   - 再帰するエイリアス、引数の個数が合わない使用、使う位置から見えないエイリアス。
+   - 引数の個数が合わない使用、使う位置から見えないエイリアス。
    - エフェクト行の位置に書いた、EffectRow エイリアスでない名前
      (エフェクトの名前、Type エイリアス、Row エイリアス)。
    - エフェクト行の位置のほかに書いた EffectRow エイリアス。
 
    どの場合も型引数は調べる。
    エフェクトの名前のほかは、どれも型エラーになる使用である。
-   これらの診断は、後で注釈を精緻化するときに §11.3 から §11.6 が出す。 *)
+   これらの診断は、後で注釈を精緻化するときに §11.3 から §11.6 が出す。
+
+   引数の visited は、本体を調べ始めたエイリアスの集合である。
+   呼び出し元は空の集合を渡し、1 つのエイリアスの本体は 1 度だけ調べる。
+   本体を調べた結果は使う位置によらず、@ を省略した矢印が見つかればそこで検査が終わるので、
+   調べ終えたエイリアスの本体には、省略した @ がない。
+   再帰するエイリアスでも、調べている途中の本体に戻らないので、検査は止まる。
+   newtype のフィールドの検査は、エイリアスの再帰の診断より先に走ることがある。
+   集合の代わりに展開中の経路だけを覚えると、互いに参照するエイリアスの数の階乗の時間がかかる。 *)
 type pub_scope = {
   ps_module : string option;
   ps_unit : Decls.unit_id;
@@ -654,8 +662,8 @@ type pub_scope = {
   ps_alias : string option;
 }
 
-let rec unwritten_effect ~expanding ~eff sc ((_, te) : T.type_exp) =
-  let nested_at eff t = unwritten_effect ~expanding ~eff sc t in
+let rec unwritten_effect ~visited ~eff sc ((_, te) : T.type_exp) =
+  let nested_at eff t = unwritten_effect ~visited ~eff sc t in
   let nested t = nested_at false t in
   let first f l = List.find_map f l in
   (* 名前 li を、書いた位置の規則で引く。
@@ -704,7 +712,8 @@ let rec unwritten_effect ~expanding ~eff sc ((_, te) : T.type_exp) =
     | Some _ as r -> r
     | None -> (
         match alias with
-        | Some (oid, info) when (not (List.mem oid expanding)) && List.length args = List.length info.Decls.al_params ->
+        | Some (oid, info) when (not (Hashtbl.mem visited oid)) && List.length args = List.length info.Decls.al_params ->
+            Hashtbl.add visited oid ();
             let sc' =
               {
                 ps_module = info.Decls.al_module;
@@ -713,7 +722,7 @@ let rec unwritten_effect ~expanding ~eff sc ((_, te) : T.type_exp) =
                 ps_alias = Some (display_of oid);
               }
             in
-            unwritten_effect ~expanding:(oid :: expanding) ~eff sc' info.Decls.al_body
+            unwritten_effect ~visited ~eff sc' info.Decls.al_body
         | _ -> None)
   in
   match te with
@@ -786,8 +795,8 @@ let pub_effect_error what = function
 let check_pub_annots ~tparams ~params ~ret ~eff =
   let sc = pub_scope tparams in
   let what = "pub な宣言" in
-  let check t = pub_effect_error what (unwritten_effect ~expanding:[] ~eff:false sc t) in
-  let check_eff = Option.iter (fun e -> pub_effect_error what (unwritten_effect ~expanding:[] ~eff:true sc e)) in
+  let check t = pub_effect_error what (unwritten_effect ~visited:(Hashtbl.create 8) ~eff:false sc t) in
+  let check_eff = Option.iter (fun e -> pub_effect_error what (unwritten_effect ~visited:(Hashtbl.create 8) ~eff:true sc e)) in
   (match params with
   | Some ps ->
       List.iter
@@ -5244,7 +5253,7 @@ let register_newtype env (n : T.newtype') =
                     (if n.T.nt_pub then
                        at_node f.T.fd_ty (fun () ->
                            pub_effect_error "pub な newtype のフィールド"
-                             (unwritten_effect ~expanding:[] ~eff:false
+                             (unwritten_effect ~visited:(Hashtbl.create 8) ~eff:false
                                 (pub_scope (List.map (fun (tp : type_param) -> tp.tp_name) n.T.nt_params))
                                 f.T.fd_ty)));
                     let ty = elab_type env' 1 f.T.fd_ty in
