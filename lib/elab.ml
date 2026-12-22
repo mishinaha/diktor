@@ -6487,6 +6487,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    局所の `let` と `let rec` のリストは、`elab_exp` がその束縛を読む前に調べる。
    クラスパラメータと `effect` の型パラメータのリストは調べない。
    2 個以上のクラスパラメータと、`effect` の型パラメータは、重複がなくても 1b が拒否するからである。
+   クラスパラメータが 1 個でないクラスは、メソッドのリストも調べず、1b の診断に任せる。
 
    **1b**：コンストラクタ、操作、メソッドを登録する。
    型の本体を精緻化して宣言表に登録するのは、このパスである。
@@ -6585,7 +6586,9 @@ let no_param_constraints what (tparams : type_param list) =
 
 (* 宣言 1 つに書いた型パラメータのリストのそれぞれを、check_dup_tparams で調べる。
    インスタンスでは、前提のリストと、本体のメソッドのリストを調べる。
-   メソッドの本体の中の局所の束縛は、elab_exp が調べる *)
+   メソッドの本体の中の局所の束縛は、elab_exp が調べる。
+   クラスのメソッドのリストは、クラスパラメータが 1 個のときだけ調べる。
+   1 個でないクラスは 1b が拒否するので、その診断を先に出す *)
 let rec check_decl_tparams ((_, d) : T.decl) =
   let binding ((_, b) : T.let_binding) = check_dup_tparams b.T.lb_tparams in
   match d with
@@ -6594,7 +6597,8 @@ let rec check_decl_tparams ((_, d) : T.decl) =
   | T.DLet b -> binding b
   | T.DLetRec bs -> List.iter binding bs
   | T.DExtern ex -> check_dup_tparams ex.T.ex_tparams
-  | T.DClass c -> List.iter (fun (v : T.class_val) -> check_dup_tparams v.T.cv_tparams) c.T.cls_vals
+  | T.DClass { T.cls_params = [ _ ]; cls_vals; _ } ->
+      List.iter (fun (v : T.class_val) -> check_dup_tparams v.T.cv_tparams) cls_vals
   | T.DInstance i ->
       check_dup_tparams i.T.ins_tparams;
       List.iter check_decl_tparams i.T.ins_body
