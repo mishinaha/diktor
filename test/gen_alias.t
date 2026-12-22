@@ -111,14 +111,14 @@ alias.py は、決まった乱数の種から例を作り、型を展開した�
   >     return put('Ref[h, Int32]', r.pick(['Heap[h]', '{Heap[h]}'])), put(*r.pick(
   >         [(f'{rf}[h, Int32]', f'{hp}[h]'), ('Ref[h, Id[Int32]]', f'{hp}[h]'), (f'{rf}[h, Int32]', '{Heap[h]}')]))
   > 
-  > # ヴァリアントとレコードの行の引数。Row のパラメータをそのまま Row の結果として返すエイリアスに、行変数を渡す
+  > # レコードの行とヴァリアントの行。extends の右とヴァリアント型の末尾に、行変数を渡したエイリアスを書く
   > def opens(r, d, i):
-  >     idr = d.add('[R: Row]', 'R', ': Row')
-  >     put = lambda x: (f'type V{i}[R: Row] = #A | {x}\ntype S{i}[R: Row] = {{a: Int32 extends {x}}}\n'
-  >                      f'let o{i}[R](v: V{i}[R], s: S{i}[R]): Int32 = s.a\n'
-  >                      f'let c{i}(v: V{i}[{{}}], s: S{i}[{{}}]): Int32 = s.a + (v match {{ case #A => {i} }})\n'
-  >                      f'echoln(show(c{i}(#A, {{a = 1}})))\n')
-  >     return put('R'), put(f'{idr}[R]')
+  >     rec, var = d.add('[R: RecordRow]', '{extends R}'), d.add('[Q: VariantRow]', '#B | Q')
+  >     put = lambda x, y: (f'type V{i}[Q: VariantRow] = #A | {y}\ntype S{i}[R: RecordRow] = {{a: Int32 extends {x}}}\n'
+  >                         f'let o{i}[Q, R](v: V{i}[Q], s: S{i}[R]): Int32 = s.a\n'
+  >                         f'let c{i}(v: V{i}[{{}}], s: S{i}[{{}}]): Int32 = s.a + (v match {{ case #A => {i} case #B => 0 }})\n'
+  >                         f'echoln(show(c{i}(#A, {{a = 1}})))\n')
+  >     return put('R', '#B | Q'), put(f'{rec}[R]', f'{var}[Q]')
   > 
   > def deny(r, i):
   >     e = r.pick(['Print', 'Console', 'E', 'E, Print'])
