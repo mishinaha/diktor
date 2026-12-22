@@ -6450,7 +6450,10 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    effect の宣言表より先に引かれる。
    衝突を許すと、module Console を 1 行追加するだけで、プログラムのすべての @ Console が
    その module のエイリアスを指すようになる。
-   ユーザが宣言したエフェクトとの衝突は、平坦化が拒否する *)
+   ユーザが宣言したエフェクトとの衝突は、同じ入力の中なら平坦化が、
+   対話的な実行の前の入力のものならここが拒否する。
+   逆に、既存のコンパニオン型と同名のトップレベルの宣言は、
+   `Decls.check_companion_twin`(§6.4)が拒否する *)
 let register_companion tyname =
   match !Decls.current_module with
   | Some sm when tyname = sm ^ "." ^ Type.display sm ->
@@ -6533,7 +6536,9 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
           (* 型の名前空間への名前の登録は、宣言順に走査するここで行う。
              add_data を呼ぶのは 1b なので、種別の違う再宣言の検出を add_data に任せると、
              1a の add_alias のほうが必ず先に名前を登録する。
-             すると、後に書いたエイリアスではなく、先に書いた newtype のほうが再宣言として報告される *)
+             すると、後に書いたエイリアスではなく、先に書いた newtype のほうが再宣言として報告される。
+             既存のコンパニオン型との照合も、add_alias、declare_effect と同じく、名前を登録する前に行う *)
+          Decls.check_companion_twin "newtype" (intern n.T.nt_name);
           Decls.claim_type_name "newtype" (intern n.T.nt_name);
           register_companion n.T.nt_name;
           if Decls.prelude_owned "data" (intern n.T.nt_name) && not !Decls.in_prelude then

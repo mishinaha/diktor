@@ -395,9 +395,15 @@ let check_std_type_twin kind name =
    黙って別名を登録すると、`module Foo` を 1 行追加するだけで、
    トップレベルやプレリュードの型 `Foo` が別の型に置き換わり、名目的な型の抽象化が破られる。
    プレリュードの名前が置き換わると、処理系そのものが正しく動かなくなる。
-   トップレベルの名前との衝突は、平坦化が拒否する。
-   プレリュードの名前との衝突の拒否と、グローバルな別名の登録は、第11章のパス 1a が行う。
-   平坦化の時点では、プレリュードの宣言表がまだ空だからである。
+   逆に、トップレベルの型とエフェクトの名前も、既存のコンパニオン型の名前と衝突してはならない。
+   名前の解決は `con_synonyms` を先に引くので、受理すると、
+   後から宣言した型をその名前で参照できなくなる。
+   1 つの入力(ファイルの実行では 1 つの単位)の中の衝突は、宣言の順によらず、平坦化が拒否する。
+   平坦化は渡された宣言の並びだけを見るので、
+   プレリュードの宣言や、対話的な実行の前の入力の宣言との衝突は、第11章のパス 1a が拒否する。
+   コンパニオン型の側は `register_companion` が既存の型とエフェクトの表を引き、
+   トップレベルの側は `check_companion_twin` が `con_synonyms` を引く。
+   グローバルな別名の登録もパス 1a が行う。
 
    module の中で修飾せずに書いた値の名前は、局所の束縛、その module が前に宣言した値、
    module の外に書いたときに指すもの、その module が後ろで宣言する完全なシグネチャの値の順に引く
@@ -555,6 +561,21 @@ let con_synonyms : (oid, oid list) Hashtbl.t = Hashtbl.create 16
 let add_con_synonym short qual =
   let prev = Option.value ~default:[] (Hashtbl.find_opt con_synonyms short) in
   if not (List.mem qual prev) then Hashtbl.replace con_synonyms short (prev @ [ qual ])
+
+(* トップレベルの型エイリアス、newtype、effect の名前が、既存のコンパニオン型と同じなら拒否する。
+   名前を表に登録する前に呼ぶ。
+   ここで見つかるのは、プレリュードのコンパニオン型と、
+   対話的な実行の前の入力が宣言したコンパニオン型である。
+   起点でない単位の名前には接頭辞が付くので、接頭辞を取り除いた名前で引く。
+   module の中の型の名前は `M.T` の形なので、この表のキーとは重ならない *)
+let check_companion_twin kind name =
+  let dn = Type.display_of name in
+  if Hashtbl.mem con_synonyms (Type.intern dn) then
+    let what, why =
+      if kind = "effect" then ("エフェクト ", "(型とエフェクトは同名にできません)")
+      else ("型 ", "(module 内の型とトップレベルの型は同名にできません)")
+    in
+    type_error (what ^ dn ^ " は module " ^ dn ^ " の既存のコンパニオン型 " ^ dn ^ " と同名です" ^ why)
 
 (* module スコープの別名。(module 名, 非修飾名) → 修飾名 *)
 let module_con_synonyms : (string * oid, oid) Hashtbl.t = Hashtbl.create 16
@@ -714,6 +735,7 @@ let add_alias info =
   if Hashtbl.mem reserved_type_names info.al_name then
     type_error ("組み込み型 " ^ Type.display_of info.al_name ^ " は型エイリアスで再宣言できません")
   else check_std_type_twin "型エイリアス" info.al_name;
+  check_companion_twin "型エイリアス" info.al_name;
   claim_type_name "型エイリアス" info.al_name;
   if Hashtbl.mem aliases info.al_name then
     if prelude_owned "alias" info.al_name then
@@ -875,6 +897,7 @@ let declare_effect name =
   if Hashtbl.mem reserved_type_names name then
     type_error ("組み込み型 " ^ Type.display_of name ^ " は effect で再宣言できません")
   else check_std_type_twin "effect" name;
+  check_companion_twin "effect" name;
   claim_type_name "effect" name;
   if Hashtbl.mem effects name then
     if prelude_owned "effect" name then
