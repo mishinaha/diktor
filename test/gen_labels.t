@@ -2,7 +2,8 @@
 
 labels.py は、決まった乱数の種から例を作り、それぞれについて、型注釈、宣言、パターンのラベルの順序を変えたプログラムを書く。
 例には、型変数を 2 つ以上のフィールドで共有する型を返す関数の結果を、Eq か Show の制約の付いた関数に渡すもの、
-型注釈の付いた値と式の値との比較、エフェクト行を書いたハンドラと newtype がある。
+型注釈の付いた値と式の値との比較、エフェクト行を書いたハンドラと newtype、
+型構成子と型エイリアスへの、フィールドやケースを並べた型引数がある。
 どの例も受理される形に作るので、すべて拒否する誤りも見つかる。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
@@ -95,9 +96,28 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >                       f'let k{i} = Cb{i}(f{i}) match {{ case Cb{i}(h) => g{i}(h) }}\n'
   >                       f'echoln(show(k{i}))\n')
   > 
+  > # 型構成子と型エイリアスへの、行の型引数。関数 mr と mv が値を作り、sr と sv が、違う順序で書いた型の間を渡す
+  > def rowargs(r, i):
+  >     ls = r.shuffle('abcd')[:2 + r.below(3)]
+  >     ts = [(l, r.pick([('Int32', '1'), ('#A | #B', '#A'), ('String', '"s"'), ('T', 'v')])) for l in ls]
+  >     fs = [(l, t[0]) for l, t in ts]
+  >     vs = ', '.join(f'{l} = {t[1]}' for l, t in ts)
+  >     up = [(l.upper(), t) for l, t in fs]
+  >     o = ls[0]
+  >     return lambda p: (f'newtype NR{i}[R: RecordRow] = NR{i}({{k: Int32 extends R}})\n'
+  >                       f'newtype NV{i}[Q: VariantRow] = NV{i}(#K | Q)\n'
+  >                       f'type AR{i}[R: RecordRow] = NR{i}[{record(p([("m", "Int32"), ("n", "String")]))[:-1]} extends R}}]\n'
+  >                       f'type AV{i}[Q: VariantRow] = NV{i}[Q]\n'
+  >                       f'let mr{i}[T](v: T): NR{i}[{record(p(fs))}] = NR{i}({{k = 1, {vs}}})\n'
+  >                       f'let sr{i}[T](x: NR{i}[{record(p(fs))}]): NR{i}[{record(p(fs))}] = x\n'
+  >                       f'let mv{i}[T](v: T): NV{i}[{variant(p(up))}] = NV{i}(#{o.upper()}({ts[0][1][1]}))\n'
+  >                       f'let sv{i}[T](x: AV{i}[{variant(p(up))}]): NV{i}[{variant(p(up))}] = x\n'
+  >                       f'let ar{i}[R](x: AR{i}[R]): Int32 = x match {{ case NR{i}(y) => y.k + y.m }}\n'
+  >                       f'echoln(show(sr{i}(mr{i}(7)) match {{ case NR{i}(y) => y.k }}) + (sv{i}(mv{i}(7)) match {{ case NV{i}(#K) => "k"\n case NV{i}(#{o.upper()}(_)) => "{o}"\n case _ => "z" }}) + show(ar{i}(NR{i}({{k = 1, n = "n", z = 0, m = 2}}))))\n')
+  > 
   > seed, n, k = map(int, sys.argv[1:])
   > r = Rng(seed)
-  > cases = [r.pick([shared, shared, shared, compare, effects])(r, i) for i in range(n)]
+  > cases = [r.pick([shared, shared, shared, compare, effects, rowargs, rowargs])(r, i) for i in range(n)]
   > for j in range(k):
   >     q = Rng(seed * 1000 + j)
   >     # 1 本目は、作ったときの順序のままにする
@@ -115,10 +135,10 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >   done
   >   echo "種 $s: $(grep -c . lab0.out) 行"
   > done
-  種 1: 61 行
-  種 2: 53 行
-  種 3: 58 行
-  種 4: 56 行
+  種 1: 59 行
+  種 2: 47 行
+  種 3: 49 行
+  種 4: 45 行
 
 型宣言のパラメータのカインドは、書いた形で決まる(§3.2)。型宣言を使う型の中のラベルの順序は、受理にも結果にも影響しない。
 

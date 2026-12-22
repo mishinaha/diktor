@@ -2,7 +2,7 @@
 
 alias.py は、決まった乱数の種から例を作り、型を展開した形で書いたプログラムと、エイリアスを使うプログラムの組を書く。
 置き換えるのは、引数、返り値、newtype のフィールド、値束縛の注釈の型、エフェクト行、Heap と Ref、
-型宣言の中でヴァリアントとレコードに渡す行である。
+型宣言の中でヴァリアントとレコードに渡す行、型構成子と型エイリアスへの行の型引数である。
 エイリアスのパラメータのうち、エフェクト行、リージョン、データの行を受けるものには、カインドの注釈を書く。
 リージョンに展開されるエイリアスは書けないので、Heap と Ref の第 1 引数は、エイリアスのパラメータで渡す。
 §18.4 が除く位置は使わず、矢印の @ はすべて書く。
@@ -111,14 +111,23 @@ alias.py は、決まった乱数の種から例を作り、型を展開した�
   >     return put('Ref[h, Int32]', r.pick(['Heap[h]', '{Heap[h]}'])), put(*r.pick(
   >         [(f'{rf}[h, Int32]', f'{hp}[h]'), ('Ref[h, Id[Int32]]', f'{hp}[h]'), (f'{rf}[h, Int32]', '{Heap[h]}')]))
   > 
-  > # レコードの行とヴァリアントの行。extends の右とヴァリアント型の末尾に、行変数を渡したエイリアスを書く
+  > # レコードの行とヴァリアントの行。extends の右、ヴァリアント型の末尾、行のパラメータへの型引数に、エイリアスを書く。
+  > # newtype の NR と NV は、行のパラメータへの型引数を取る。AR と AV は、それを包む型エイリアスである
   > def opens(r, d, i):
   >     rec, var = d.add('[R: RecordRow]', '{extends R}'), d.add('[Q: VariantRow]', '#B | Q')
-  >     put = lambda x, y: (f'type V{i}[Q: VariantRow] = #A | {y}\ntype S{i}[R: RecordRow] = {{a: Int32 extends {x}}}\n'
-  >                         f'let o{i}[Q, R](v: V{i}[Q], s: S{i}[R]): Int32 = s.a\n'
-  >                         f'let c{i}(v: V{i}[{{}}], s: S{i}[{{}}]): Int32 = s.a + (v match {{ case #A => {i} case #B => 0 }})\n'
-  >                         f'echoln(show(c{i}(#A, {{a = 1}})))\n')
-  >     return put('R', '#B | Q'), put(f'{rec}[R]', f'{var}[Q]')
+  >     crec, cvar = d.add('', '{x: Int32, y: String}'), d.add('', '#C | #D(Int32)')
+  >     prec = d.add('[A, R: RecordRow]', '{x: A, y: String extends R}')
+  >     put = lambda x, y, cr, cv, pr: (
+  >                      f'type V{i}[Q: VariantRow] = #A | {y}\ntype S{i}[R: RecordRow] = {{a: Int32 extends {x}}}\n'
+  >                      f'newtype NR{i}[R: RecordRow] = NR{i}({{a: Int32 extends R}})\nnewtype NV{i}[Q: VariantRow] = NV{i}(#A | Q)\n'
+  >                      f'type AR{i}[R: RecordRow] = NR{i}[R]\ntype AV{i}[Q: VariantRow] = NV{i}[Q]\n'
+  >                      f'let o{i}[Q, R](v: V{i}[Q], s: S{i}[R]): Int32 = s.a\n'
+  >                      f'let c{i}(v: V{i}[{{}}], s: S{i}[{{}}]): Int32 = s.a + (v match {{ case #A => {i}\n case #B => 0 }})\n'
+  >                      f'let n{i}(r: AR{i}[{cr}], v: AV{i}[{cv}]): String = (r match {{ case NR{i}(p) => p.y }}) + show(v match {{ case NV{i}(#A) => 1\n case NV{i}(#C) => 2\n case NV{i}(#D(k)) => k }})\n'
+  >                      f'let m{i}[Q, R](r: NR{i}[{pr}], v: NV{i}[{y}], w: AR{i}[{x}]): Int32 = r match {{ case NR{i}(p) => p.x }}\n'
+  >                      f'echoln(show(c{i}(#A, {{a = 1}}) + m{i}(NR{i}({{a = 1, x = 2, y = "s", z = 3}}), NV{i}(#A), NR{i}({{a = 1, z = 2}}))) + n{i}(NR{i}({{a = 1, x = 2, y = "s"}}), NV{i}(#D({i}))))\n')
+  >     return (put('R', '#B | Q', '{x: Int32, y: String}', '#C | #D(Int32)', '{x: Int32, y: String extends R}'),
+  >             put(f'{rec}[R]', f'{var}[Q]', crec, cvar, f'{prec}[Int32, R]'))
   > 
   > def deny(r, i):
   >     e = r.pick(['Print', 'Console', 'E', 'E, Print'])
