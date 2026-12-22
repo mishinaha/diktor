@@ -231,22 +231,25 @@ module Type = struct
 
    ### 基底のカインドと型構成子のカインド
 
-   言語のカインドは、型構成子でないものの 4 つと、型構成子のカインドである(LangSpec §3.2)。
-   型構成子でない 4 つを**基底のカインド**と呼ぶ。
+   言語のカインドは、型構成子でないものの 5 つと、型構成子のカインドである(LangSpec §3.2)。
+   型構成子でない 5 つを**基底のカインド**と呼ぶ。
 
    | コンストラクタ | 表記 | このカインドを持つもの |
    |---|---|---|
    | `KStar` | `Type` | 値の型 |
    | `KEffRow` | `EffectRow` | エフェクト行 |
-   | `KRow` | `Row` | レコード型とヴァリアント型の行(以下、データの行と呼ぶ) |
+   | `KRecordRow` | `RecordRow` | レコード型の行 |
+   | `KVariantRow` | `VariantRow` | ヴァリアント型の行 |
    | `KRegion` | `Region` | リージョン。`run h` が導入する `h`、`Heap` の引数、`Ref` と `MutableArray` の第 1 引数である(LangSpec §14.1) |
    | `KArrow (a, r)` | `[_] Type` など | 型構成子。`a` は最初の引数のカインド、`r` は残りの引数を取るカインドである |
 
+   `RecordRow` の行と `VariantRow` の行を合わせて、データの行と呼ぶ。
    基底のカインドは互いに別のカインドで、1 つの型変数は、そのうちの 1 つだけを持つ。
-   行のカインドが 2 つあるので、1 つの行変数を、エフェクト行とデータの行の両方に使うことはできない。
-   エフェクト行のラベルはエフェクトの名前で、データの行のラベルはフィールドとケースの名前である。
-   2 つを同じカインドにすると、1 つの行変数が、
-   エフェクトの並びとフィールドの並びの両方を表せることになる。
+   行のカインドが 3 つあるので、1 つの行変数を、2 種類の行に使うことはできない。
+   エフェクト行のラベルはエフェクトの名前、レコード型の行のラベルはフィールドの名前、
+   ヴァリアント型の行のラベルはケースの名前である。
+   同じカインドにすると、1 つの行変数が、違う種類の並びを表せることになり、
+   大文字で始まるフィールドや、小文字で始まるケースのように、ソースに書けないラベルを持つ型ができる。
    リージョンのカインドも `Type` と分けてあるので、リージョン変数は値の型の位置に書けず、
    値の型は `Heap` の引数に書けない。
 
@@ -256,21 +259,20 @@ module Type = struct
    第8章の `rewrite_row` も 1 つである。
    行のラベルが何を意味するかは、
    その行を包むノード(`TRecord`、`TVariant`、`TArrow` の 3 番目の要素)が決める。
-   レコード型の行とヴァリアント型の行は、カインドでも分けない。
 
    型構成子の結果のカインドは `Type` で、行やリージョンを返す型構成子はない。
 
    ### 閉じた行のカインド
 
-   行がどちらの行のカインドを持つかは、末尾の行変数のカインドで決まる。
+   行がどの行のカインドを持つかは、末尾の行変数のカインドで決まる。
    行変数で終わらない行(閉じた行)には、それを決める変数がない。
    空の行 `TRowEmpty` は 3 種類の行に共通の 1 つの値である。
    ラベルを並べた閉じた行も、ラベルからは種類が決まらない。
    ヴァリアント型のケース `#Heap` は、エフェクトの `Heap` と同じラベルを持つ。
    そこで、閉じた行のカインドは、内部の定数 `KAnyRow` で表す。
-   `KAnyRow` は `KEffRow` とも `KRow` とも合い、
+   `KAnyRow` は 3 つの行のカインドのどれとも合い、
    `KStar`、`KRegion`、`KArrow` とは合わない(§1.6)。
-   そのため、閉じた行は、どちらの行変数にも束縛でき、行でない変数には束縛できない。
+   そのため、閉じた行は、どの行変数にも束縛でき、行でない変数には束縛できない。
 
    閉じた行のカインドをカインド変数にせず、定数にする理由は 2 つある。
    1 つ目は、決めた結果を記録する変数がないことである。
@@ -292,7 +294,7 @@ module Type = struct
 
    型パラメータのカインドは、束縛子に書いた形が決める(LangSpec §3.2)。
    `F[_]` と書けば型構成子で、`F[_, _]` なら型引数を 2 個取る。
-   `[E: EffectRow]`、`[R: Row]`、`[h: Region]` のようにカインドの注釈を書けば、そのカインドである。
+   `[E: EffectRow]`、`[R: RecordRow]`、`[h: Region]` のようにカインドの注釈を書けば、そのカインドである。
    `[_]` も注釈も付けない束縛子のカインドは、束縛子の種類で決まる。
 
    | 束縛子 | `[_]` も注釈も付けないときのカインド |
@@ -315,7 +317,7 @@ module Type = struct
    let with_log[A, E](body: () => A @ {Print extends E}): A @ E = ???
    ```
 
-   `R` がデータの行だと分かるのは、レコード型の `extends` の右に現れるからで、
+   `R` がレコード型の行だと分かるのは、レコード型の `extends` の右に現れるからで、
    `E` がエフェクト行だと分かるのは、`@` の右に現れるからである。
    関数のシグネチャは、型パラメータを使う位置をその場に並べているので、
    注釈を書かせなくても、宣言 1 つを読めばカインドが決まる。
@@ -356,9 +358,10 @@ module Type = struct
   type kind =
     | KStar
     | KEffRow (* エフェクト行 *)
-    | KRow (* レコード型とヴァリアント型の行 *)
+    | KRecordRow (* レコード型の行 *)
+    | KVariantRow (* ヴァリアント型の行 *)
     | KRegion (* リージョン *)
-    | KAnyRow (* 閉じた行のカインドを表す内部の定数。KEffRow とも KRow とも合う *)
+    | KAnyRow (* 閉じた行のカインドを表す内部の定数。3 つの行のカインドのどれとも合う *)
     | KArrow of kind * kind (* F[_] *)
     | KVar of kind_ref (* 関数の型パラメータのカインド。型注釈の中で使われた位置から決め、残れば KStar へ既定化する(時期は §1.6) *)
 
@@ -507,7 +510,7 @@ module Type = struct
 
    カインドが `KVar` を持つので、カインドは構造の等しさ(`=`)では比べない。
    構造の等しさで比べると、集合が 1 つに決まった `KVar` や、リンクした `KVar` は、
-   そのカインドの定数(`KRow` など)と一致しない。
+   そのカインドの定数(`KRecordRow` など)と一致しない。
    逆に、カインド変数は識別子を持たないので、別々の未解決の変数が、集合が同じなら一致してしまう。
    カインドをパターンで調べるコードは、先に `kind_repr` を通す。
    `kind_repr` はリンクをたどり、集合の要素が 1 つの変数を、基底のカインドそのものにして返す。
@@ -518,14 +521,14 @@ module Type = struct
    | 組 | 合う条件 |
    |---|---|
    | 基底のカインドどうし | 同じカインドである |
-   | `KAnyRow` と、変数でないカインド | 相手が `KEffRow`、`KRow`、`KAnyRow` のどれかである |
+   | `KAnyRow` と、変数でないカインド | 相手が 3 つの行のカインドか `KAnyRow` のどれかである |
    | `KArrow` どうし | 引数どうしと、結果どうしが合う |
    | `KArrow` と、`KArrow` でないカインド | 合わない。相手が未解決の `KVar` でも合わない |
    | 未解決の `KVar` と、基底のカインドか `KAnyRow` | 変数の集合が、相手と合う基底のカインドを 1 つ以上含む |
    | 未解決の `KVar` どうし | 同じ変数であるか、2 つの集合の積が空でない |
 
    変数でないカインドが合う基底のカインドの集合は、`fit_set` が返す。
-   基底のカインドは自分だけ、`KAnyRow` は 2 つの行のカインド、`KArrow` は空集合である。
+   基底のカインドは自分だけ、`KAnyRow` は 3 つの行のカインド、`KArrow` は空集合である。
    変数を含まない組は、2 つの集合の積が空でなければ合う。
 
    この規則で比べる関数は 2 つあり、変数を書き換えるかどうかが違う。
@@ -593,8 +596,8 @@ module Type = struct
    ### 行変数かどうかの判定
 
    第8章の `rewrite_row` は、変数が行変数かどうかを、
-   `vkind = KRow` という構造の一致ではなく、`KAnyRow` との `kind_fits` で判定する。
-   `KAnyRow` は 2 つの行のカインドと合うので、エフェクト行の変数もデータの行の変数も、
+   `vkind = KEffRow` のような構造の一致ではなく、`KAnyRow` との `kind_fits` で判定する。
+   `KAnyRow` は 3 つの行のカインドと合うので、エフェクト行の変数もデータの行の変数も、
    この判定に通る。
    関数の型パラメータのうち、`[_]` もカインドの注釈も書かないもののカインドは `new_kind_var ()` で作るので、
    行の位置で使われた変数のカインドは、集合が行のカインド 1 つだけになった `KVar` である。
@@ -628,7 +631,8 @@ module Type = struct
 
    ### 表示
 
-   `show_kind` は Keleut の表記(`Type` / `EffectRow` / `Row` / `Region` / `[_, _] Type`)に合わせる。
+   `show_kind` は Keleut の表記に合わせる
+   (`Type` / `EffectRow` / `RecordRow` / `VariantRow` / `Region` / `[_, _] Type`)。
    型構成子のカインドは、引数がすべて `Type` なら `[_, _] Type` のように `_` を並べて表示し、
    `Type` でない引数があれば `[Region, Type] Type` のように引数のカインドを並べて表示する。
    引数がすべて `Type` の型構成子どうしは、引数の個数で見分けが付く。
@@ -636,7 +640,7 @@ module Type = struct
    カインドの不一致の診断が理由を示せるように、引数のカインドを書く(`has_non_type_arg`)。
    未解決の `KVar` は、集合に残っている基底のカインドを並べて表示する。
    既定化の後には現れないはずである。
-   `KAnyRow` は `EffectRow か Row` と表示するが、診断を作る側は、
+   `KAnyRow` は `EffectRow か RecordRow か VariantRow` と表示するが、診断を作る側は、
    この定数を表示しないようにしている(第11章 §11.3)。
 
    ### 書き換えの記録
@@ -672,15 +676,15 @@ module Type = struct
 
   (* 基底のカインドの一覧と、集合の中でそれぞれを表すビット。
      基底のカインドでないもののビットは 0 である *)
-  let base_kinds = [ KStar; KEffRow; KRow; KRegion ]
+  let base_kinds = [ KStar; KEffRow; KRecordRow; KVariantRow; KRegion ]
 
-  let base_bit = function KStar -> 1 | KEffRow -> 2 | KRow -> 4 | KRegion -> 8 | KAnyRow | KArrow _ | KVar _ -> 0
+  let base_bit = function KStar -> 1 | KEffRow -> 2 | KRecordRow -> 4 | KVariantRow -> 8 | KRegion -> 16 | KAnyRow | KArrow _ | KVar _ -> 0
 
   let all_bases = List.fold_left (fun s k -> s lor base_bit k) 0 base_kinds
 
   (* 変数でないカインドが合う、基底のカインドの集合。
-     基底のカインドは自分だけと合い、閉じた行の定数は 2 つの行のカインドと合う。KArrow は 0 である *)
-  let fit_set = function KAnyRow -> base_bit KEffRow lor base_bit KRow | k -> base_bit k
+     基底のカインドは自分だけと合い、閉じた行の定数は 3 つの行のカインドと合う。KArrow は 0 である *)
+  let fit_set = function KAnyRow -> base_bit KEffRow lor base_bit KRecordRow lor base_bit KVariantRow | k -> base_bit k
 
   (* リンクをたどり、要素が 1 つの集合を持つ変数は、そのカインドにして返す。
      返り値が KVar なら、それは未解決の変数である *)
@@ -734,15 +738,16 @@ module Type = struct
     | KVar r ->
         if r.k_set land base_bit KStar <> 0 then set_kset r (base_bit KStar)
         else bug "default_kind: Type を含まない集合のカインド変数が残っています"
-    | KStar | KEffRow | KRow | KRegion | KAnyRow | KArrow _ -> ()
+    | KStar | KEffRow | KRecordRow | KVariantRow | KRegion | KAnyRow | KArrow _ -> ()
 
   let rec show_kind k =
     match kind_repr k with
     | KStar -> "Type"
     | KEffRow -> "EffectRow"
-    | KRow -> "Row"
+    | KRecordRow -> "RecordRow"
+    | KVariantRow -> "VariantRow"
     | KRegion -> "Region"
-    | KAnyRow -> "EffectRow か Row"
+    | KAnyRow -> "EffectRow か RecordRow か VariantRow"
     | KArrow _ as k ->
         (* F[_] の形式。引数がすべて Type なら、引数の個数だけ _ を並べる。
            Type でない引数があれば、引数のカインドを並べる *)
@@ -881,8 +886,8 @@ module Type = struct
 (* ## 1.9 変数を作る
 
    `new_var` の既定は、カインドが `KStar` で、制約なしである。
-   `new_eff_var` はカインドを `KEffRow` にして、`new_row_var` はカインドを `KRow` にして、
-   `new_var` を呼ぶ関数である。
+   `new_eff_var` はカインドを `KEffRow` に、`new_record_row_var` は `KRecordRow` に、
+   `new_variant_row_var` は `KVariantRow` にして、`new_var` を呼ぶ関数である。
    専用の名前があるので、行変数を作るつもりで `KStar` の変数を作る誤りと、
    エフェクト行の変数とレコード型やヴァリアント型の行の変数を取り違える誤りを、
    コードを読んで見つけられる。
@@ -904,7 +909,9 @@ module Type = struct
 
   let new_eff_var level = new_var ~kind:KEffRow level
 
-  let new_row_var level = new_var ~kind:KRow level
+  let new_record_row_var level = new_var ~kind:KRecordRow level
+
+  let new_variant_row_var level = new_var ~kind:KVariantRow level
 
   (* スコーレム定数のセルを作る。release_rigids のように後から内容を書き換える側は、
      ty ではなくこの ref を持つ必要がある(第11章 §11.27) *)
@@ -1076,11 +1083,11 @@ type bin_op = Add | Sub | Mul | Div | Rem | Eq | Ne | Lt | Le | Gt | Ge | And | 
    `[_]` の穴のカインドは `Type` だけなので、
    行やリージョンを取る型構成子と、型構成子を取る型構成子は、型パラメータにできない(LangSpec §3.2)。
 
-   束縛子のカインドの注釈(`[E: EffectRow]`、`[R: Row]`、`[h: Region]`)に、専用の構文はない。
-   制約の位置に `EffectRow`、`Row`、`Region` のどれか 1 語だけを書くと、
+   束縛子のカインドの注釈(`[E: EffectRow]`、`[R: RecordRow]`、`[h: Region]`)に、専用の構文はない。
+   制約の位置に `EffectRow`、`RecordRow`、`VariantRow`、`Region` のどれか 1 語だけを書くと、
    第11章がカインドの注釈として読む(§11.3 の `kind_annot`)。
    構文木の上では、型クラスの制約と同じく `tp_classes` に入る。
-   この 3 つの名前の型クラスは宣言できないので(§11.33)、制約と注釈は紛れない。
+   この 4 つの名前の型クラスは宣言できないので(§11.33)、制約と注釈は紛れない。
    型エイリアスは、結果のカインドも注釈できる(`type Request: EffectRow`)。
 
    `tp_arity` が 0 でカインドの注釈もない束縛子のカインドは、束縛子の種類で決まる(§1.3 の表)。
@@ -1441,7 +1448,7 @@ module Make (Data : Data) = struct
     ta_pub : bool;
     ta_name : string;
     ta_params : type_param list;
-    ta_kind : string option; (* : Type / : EffectRow / : Row。解釈は elab が行う *)
+    ta_kind : string option; (* : Type / : EffectRow。解釈は elab が行う *)
     ta_body : type_exp;
   }
 

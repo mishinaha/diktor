@@ -83,7 +83,7 @@ open Type
    行変数で終わらない行(閉じた行)は、エフェクト行なのか、レコード型やヴァリアント型の行なのかが、
    型の形からは決まらない。
    `kind_of` は、そのカインドを内部の定数 `KAnyRow` で返す(第1章 §1.3)。
-   `KAnyRow` は 2 つの行のカインドのどちらとも合うので、閉じた行は、どちらの行変数にも束縛できる。
+   `KAnyRow` は 3 つの行のカインドのどれとも合うので、閉じた行は、どの行変数にも束縛できる。
    `Type` とリージョンのカインドとは合わないので、行でない変数には束縛できない。
    書かれた位置から行の種類が分かる精緻化の側は、`KAnyRow` に頼らずに、
    位置に合うカインドで照合する(第11章 §11.3)。
@@ -116,7 +116,7 @@ let rec drop_arrows k n =
   else
     match kind_repr k with
     | KArrow (_, r) -> drop_arrows r (n - 1)
-    | KStar | KEffRow | KRow | KRegion | KAnyRow | KVar _ -> type_error "型構成子ではない型に型引数が適用されています"
+    | KStar | KEffRow | KRecordRow | KVariantRow | KRegion | KAnyRow | KVar _ -> type_error "型構成子ではない型に型引数が適用されています"
 
 let var_info_of r = match !r with Unbound i | Generic i | Rigid i -> i | Link _ -> bug "var_info_of: Link"
 
@@ -708,15 +708,15 @@ let unbound_var t = match t with TVar ({ contents = Unbound _ } as r) -> Some r 
 
    ### 注意点 2:行変数のカインドは kind_fits で調べる
 
-   変数が行変数かどうかは、`vkind = KRow` という構造の比較ではなく、
+   変数が行変数かどうかは、`vkind = KEffRow` のような構造の比較ではなく、
    閉じた行の定数 `KAnyRow` との `kind_fits` で判定する。
-   `KAnyRow` は 2 つの行のカインドと合うので、
+   `KAnyRow` は 3 つの行のカインドと合うので、
    エフェクト行の変数も、レコード型やヴァリアント型の行の変数も、この判定に通る。
    第11章(elab.ml)の `make_rigids` は、
    arity が 0 でカインドの注釈もない型パラメータ(`let fst[A, R](...)` の `R` のような束縛子)に、
    `new_kind_var ()` を渡す。
    関数の型パラメータのカインドは、型注釈の中で使われた位置で決まるからである(第1章 §1.3)。
-   この `R` が行の位置で使われると、そのカインドは `KStar` でも `KRow` でもなく、
+   この `R` が行の位置で使われると、そのカインドは `KStar` でも行のカインドの定数でもなく、
    集合が行のカインド 1 つだけになった `KVar` になる。
    構造の比較ではこれを行変数と判定できない。
 

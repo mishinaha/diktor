@@ -209,7 +209,7 @@ let show_all ts =
       | None ->
           let base =
             match kind_repr i.vkind with
-            | KEffRow | KRow ->
+            | KEffRow | KRecordRow | KVariantRow ->
                 incr row_count;
                 "R" ^ string_of_int !row_count
             | KArrow _ ->

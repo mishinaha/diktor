@@ -1209,7 +1209,7 @@ let inhabited ty =
     let unit_or_never v = if v then t_unit else t_never in
     match kind_repr (Unify.kind_of a) with
     | KArrow _ -> a
-    | KEffRow | KRow | KAnyRow ->
+    | KEffRow | KRecordRow | KVariantRow | KAnyRow ->
         (* 同じラベルの重なりは、最初のフィールドと、残りに値を持たない型があるかどうかだけを残す。
            レコードはすべてのフィールドが、ヴァリアントはラベルごとの最初のペイロードが、値の有無を決める *)
         let fields, tail = row_fields a in

@@ -798,7 +798,7 @@ let check_pub_annots ~tparams ~params ~ret ~eff =
    |---|---|---|
    | 値の型の位置(矢印の引数と返り値、フィールド、ペイロード、注釈) | `Type` | `elab_value_type` |
    | `@` の右、エフェクト行の `extends` の右、EffectRow エイリアスの右辺 | `EffectRow` | `elab_eff`(§11.6) |
-   | レコード型の `extends` の右、ヴァリアント型の末尾 | `Row` | `elab_type` の `EBraceRow` と `EUnion` の分岐(§11.4) |
+   | レコード型の `extends` の右、ヴァリアント型の末尾 | `RecordRow`、`VariantRow` | `elab_type` の `EBraceRow` と `EUnion` の分岐(§11.4) |
    | `Heap` の引数 | `Region` | `elab_label_arg` |
    | 型構成子と型エイリアスの型引数 | 対応するパラメータのカインド | `elab_con_args`、`expand_alias`(§11.5) |
    | 型変数への適用 `F[A]` の型引数 | `F` のカインドの定義域(`Type`) | `elab_type` の `EApply` の分岐 |
@@ -820,8 +820,8 @@ let check_pub_annots ~tparams ~params ~ret ~eff =
    `EffectRow` のパラメータの位置では、型引数をエフェクト行として読む。
    そのため、`Callback[{}]` の `{}` は空の行、`Callback[{Print}]` はラベル 1 つの閉じた行、
    `Callback[{Print extends E}]` は開いた行になる。
-   `Row` のパラメータの位置では、型引数をデータの行(レコード型とヴァリアント型の行)として読む。
-   書けるのは、`Row` の型パラメータと空の行 `{}` である。
+   `RecordRow` と `VariantRow` のパラメータの位置では、型引数をデータの行(レコード型とヴァリアント型の行)として読む。
+   書けるのは、そのカインドの型パラメータと空の行 `{}` である。
    それ以外の位置では型として読み、`{}` は Unit になる。
    `Box[E]` にエフェクト行の変数を渡すと、宣言の位置で
    `Type を期待しましたが ς1 は EffectRow です` というエラーになる(`test/kinds.t` の kinderr)。
@@ -865,14 +865,14 @@ let check_pub_annots ~tparams ~params ~ret ~eff =
    注釈を書かせなくても、上の照合がカインドを決められる。
 
    カインドの注釈に専用の構文はない。
-   型クラスの制約を書く位置に `EffectRow`、`Row`、`Region` のどれか 1 語だけを書くと、
+   型クラスの制約を書く位置に `EffectRow`、`RecordRow`、`VariantRow`、`Region` のどれか 1 語だけを書くと、
    その語をカインドの注釈として読む(`kind_annot`)。
-   3 語は予約語ではないので、型やコンストラクタの名前には使える。
+   4 語は予約語ではないので、型やコンストラクタの名前には使える。
    型クラスの名前にだけは使えない(§11.33)。
-   使えると、`[E: Row]` が、クラス `Row` の制約なのかカインドの注釈なのかが決まらない。
+   使えると、`[E: RecordRow]` が、クラス `RecordRow` の制約なのかカインドの注釈なのかが決まらない。
    制約の位置を読む関数は、どれも `constraint_words` を通す。
-   この関数は、3 語のどれかを型クラスの制約と `+` で並べた形(`[E: EffectRow + Eq]`)を型エラーにする。
-   3 語は型クラスではないので、制約の並びには入れられない(LangSpec §12.1)。
+   この関数は、4 語のどれかを型クラスの制約と `+` で並べた形(`[E: EffectRow + Eq]`)を型エラーにする。
+   4 語は型クラスではないので、制約の並びには入れられない(LangSpec §12.1)。
    専用の診断にするのは、未知のクラスという診断では、原因が分からないからである。
    `constraint_classes` は、注釈を除いた型クラスの制約の並びを返す。
    `[_]` と注釈の両方を書いた形(`[F[_]: EffectRow]`)は、`written_kind` が型エラーにする。
@@ -977,10 +977,14 @@ let syn_kind_of ty =
   | TRowExtend _ as row -> ( match kind_repr (Unify.kind_of row) with KAnyRow -> KEffRow | k -> k)
   | _ -> Unify.kind_of ty
 
-(* エフェクト行と、データの行(レコード型とヴァリアント型の行)を取り違えたときの診断のメッセージ *)
-let row_kinds_differ = "エフェクト行とデータの行は別のカインドです"
+(* 行の種類(エフェクト行、レコード型の行、ヴァリアント型の行)を取り違えたときの診断のメッセージ *)
+let row_kinds_differ = "エフェクト行、レコードの行、ヴァリアントの行は別のカインドです"
 
 let row_kind_clash = "行の種類が合いません(" ^ row_kinds_differ ^ "): "
+
+(* 行のカインド rk を、診断で行の種類として呼ぶ語 *)
+let row_word rk =
+  match kind_repr rk with KRecordRow -> "レコードの行" | KVariantRow -> "ヴァリアントの行" | _ -> "エフェクト行"
 
 (* 行の位置に、行でない型パラメータ n を書いたときの診断。
    tv は n の型、k はそのカインドで、rk はその位置に求める行のカインドである。
@@ -988,7 +992,7 @@ let row_kind_clash = "行の種類が合いません(" ^ row_kinds_differ ^ "): 
    クラスパラメータとインスタンスの型パラメータにはカインドの注釈を書けないので、
    案内の代わりに、そのカインドの決まり方を述べる(env.kind_fixed) *)
 let not_row_param env n tv k rk =
-  let pos, word = match kind_repr rk with KRow -> ("データの行", "Row") | _ -> ("エフェクト行", "EffectRow") in
+  let pos = row_word rk and word = show_kind rk in
   "型パラメータ " ^ n ^ " のカインドは " ^ show_kind k ^ " なので、" ^ pos ^ "の位置には書けません"
   ^
   match (kind_repr k, List.assq_opt tv env.kind_fixed) with
@@ -1022,7 +1026,7 @@ let check_value_kind ~kind what ty = if not (same_kind kind KStar) then kind_err
    しかしそれでは、Type エイリアスを行の位置に書けたことになる。
    どちらも使用点を待たずに宣言の位置でエラーにし、
    本体がエフェクト行なら、メッセージで : EffectRow の注釈を案内する。
-   本体がデータの行のエイリアス(type V[R: Row] = R)と、
+   本体がデータの行のエイリアス(type V[R: RecordRow] = R)と、
    本体が型構成子のエイリアス(type Q[F[_]] = F)と、
    本体がリージョンのエイリアス(type IdH[h: Region] = h)も、
    宣言の位置でエラーにする。
@@ -1034,7 +1038,7 @@ let check_alias_body_kind name k ty =
   let error note = type_error ("Type エイリアス " ^ name ^ " の本体のカインドが Type ではありません: " ^ Show.show ty ^ note) in
   match kind_repr k with
   | KEffRow -> error " :: EffectRow(エフェクト行に名前を付けるには : EffectRow を付けてください)"
-  | KRow -> error " :: Row(データの行に名前を付ける型エイリアスは書けません)"
+  | (KRecordRow | KVariantRow) as k -> error (" :: " ^ show_kind k ^ "(" ^ row_word k ^ "に名前を付ける型エイリアスは書けません)")
   | KAnyRow -> error "(エフェクト行に名前を付けるには : EffectRow を付けてください)"
   | KRegion -> error " :: Region(リージョンに名前を付ける型エイリアスは書けません)"
   | KArrow _ as k -> error (" :: " ^ show_kind k ^ "(型構成子に名前を付ける型エイリアスは書けません)")
@@ -1046,11 +1050,16 @@ let class_param_kind_note (param : type_param) = "クラスパラメータのカ
 
 let instance_param_kind_note = "カインドは対象の型から決まります"
 
-(* カインドの注釈に書く 3 つの語を、カインドに読み替える。
+(* カインドの注釈に書く 4 つの語を、カインドに読み替える。
    読み替えはこの関数だけで行う。
-   EffectRow はエフェクト行の、Row はレコード型とヴァリアント型の行の、
+   EffectRow はエフェクト行の、RecordRow はレコード型の行の、VariantRow はヴァリアント型の行の、
    Region はリージョンのカインドである *)
-let kind_of_word = function "EffectRow" -> Some KEffRow | "Row" -> Some KRow | "Region" -> Some KRegion | _ -> None
+let kind_of_word = function
+  | "EffectRow" -> Some KEffRow
+  | "RecordRow" -> Some KRecordRow
+  | "VariantRow" -> Some KVariantRow
+  | "Region" -> Some KRegion
+  | _ -> None
 
 (* 型パラメータの制約の位置に書いた語の並びを返す。
    カインドの注釈の語は、1 語だけを書いたときにカインドとして読む(kind_annot)。
@@ -1070,7 +1079,7 @@ let constraint_words (tp : type_param) =
   tp.tp_classes
 
 (* 型パラメータの制約の位置が 1 語だけで、その語がカインドの注釈の語なら、そのカインドを返す。
-   この 3 つの名前の型クラスは宣言できない(§11.33)ので、型クラスの制約と紛れることはない *)
+   この 4 つの名前の型クラスは宣言できない(§11.33)ので、型クラスの制約と紛れることはない *)
 let kind_annot (tp : type_param) =
   match constraint_words tp with [ LongId [ w ] ] -> kind_of_word w | _ -> None
 
@@ -1345,7 +1354,7 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
             | TRecord row -> row (* {x: T extends Point}: レコード型の行を後ろにつなぐ *)
             | t' ->
                 let k = kind_of_exp env t t' in
-                if same_kind k KRow then t' else data_row_mismatch env t t' k "extends の右は行かレコード型でなければなりません")
+                if same_kind k KRecordRow then t' else data_row_mismatch env t t' k KRecordRow "extends の右は行かレコード型でなければなりません")
       in
       let row =
         List.fold_right
@@ -1388,9 +1397,9 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
                     else row
                 | t' ->
                     let k = kind_of_exp env t t' in
-                    if same_kind k KRow then
+                    if same_kind k KVariantRow then
                       if is_last then t' else type_error "ヴァリアント型の途中に行変数は置けません"
-                    else data_row_mismatch env t t' k ("ヴァリアント型の要素になれない型です: " ^ Show.show t')))
+                    else data_row_mismatch env t t' k KVariantRow ("ヴァリアント型の要素になれない型です: " ^ Show.show t')))
           ts
       in
       let rec fold = function [] -> TRowEmpty | [ r ] -> r | r :: rest -> row_append r (fold rest) in
@@ -1498,7 +1507,7 @@ and elab_value_type env level ~expanding what t =
   ty
 
 (* 型引数を、宣言されたパラメータのカインドに合わせて読む(sample.kel §6、sample.kel:252-255)。
-   EffectRow か Row のパラメータなら elab_row、そうでなければ elab_type で読む(elab_arg)。
+   行のパラメータなら elab_row、そうでなければ elab_type で読む(elab_arg)。
    読み終えたらカインドを照合する。
    不一致をここでエラーにするほうが、subst_params を経て使用点の bind でエラーになるより早く、
    診断も読みやすい。
@@ -1531,21 +1540,21 @@ and elab_con_args env level ~expanding cname k args =
 
 (* レコード型の extends の右とヴァリアント型の末尾に書いた式 t が、
    データの行にならなかったときの診断。
-   t' は t を読んだ結果の型、k はそのカインドである。
-   エフェクト行なら、行の種類が合わないと報告する。
+   t' は t を読んだ結果の型、k はそのカインド、rk はその位置に求める行のカインドである。
+   ほかの種類の行なら、行の種類が合わないと報告する。
    式が型パラメータの名前だけなら、書いた名前で報告し、行でない型パラメータには注釈を案内する
    (行の位置を読む elab_row の診断と同じメッセージ)。
    どちらでもなければ、位置ごとのメッセージ otherwise で報告する *)
-and data_row_mismatch env ((_, te) : T.type_exp) t' k otherwise =
-  let is_eff = kind_fits k KEffRow in
+and data_row_mismatch env ((_, te) : T.type_exp) t' k rk otherwise =
+  let is_row = kind_fits k KAnyRow in
   match te with
   | T.EIdent (LongId [ n ]) when SMap.mem n env.types ->
-      type_error (if is_eff then row_kind_clash ^ n else not_row_param env n (SMap.find n env.types) k KRow)
-  | _ -> type_error (if is_eff then row_kind_clash ^ Show.show t' else otherwise)
+      type_error (if is_row then row_kind_clash ^ n else not_row_param env n (SMap.find n env.types) k rk)
+  | _ -> type_error (if is_row then row_kind_clash ^ Show.show t' else otherwise)
 
 (* 型引数 a を、渡す先のパラメータのカインド pk に合わせて読み、読んだ結果と、そのカインドを返す。
    elab_con_args と expand_alias が共通に使う。
-   pk が EffectRow か Row なら、その行のカインドを求める位置として elab_row で読む。
+   pk が行のカインドなら、その行のカインドを求める位置として elab_row で読む。
    それ以外なら型として読み、カインドを式から求める(kind_of_exp)。
    返したカインドは、呼び出し元が same_kind で pk と照合する。
    カインドが未解決の型パラメータ(エイリアスの展開結果が型パラメータそのものになる形を含む)は、
@@ -1554,7 +1563,7 @@ and data_row_mismatch env ((_, te) : T.type_exp) t' k otherwise =
    型変数への適用 F[E] のカインドは Type か型構成子のカインドなので、行のパラメータには渡せない *)
 and elab_arg env level ~expanding pk a =
   match kind_repr pk with
-  | KEffRow | KRow -> elab_row ~rk:pk env level ~expanding a
+  | KEffRow | KRecordRow | KVariantRow -> elab_row ~rk:pk env level ~expanding a
   | _ ->
       let t = elab_type env level ~expanding a in
       (t, kind_of_exp env a t)
@@ -1608,7 +1617,7 @@ and find_alias n =
 (* 型の位置に書いた式の先頭が EffectRow エイリアスの名前であるかどうかを調べる。
    ヴァリアント型の要素と、レコード型の extends の右には、行を取る型パラメータを書けるが、
    エフェクト行のエイリアスは書けない(LangSpec §3.3)。
-   展開した型からはどちらの行かを区別できないので、書かれた名前の宣言で判定する。
+   展開した型からは行の種類を区別できないので、書かれた名前の宣言で判定する。
    名前は、エフェクト位置用の find_row_alias ではなく、elab_type と同じ resolve_con だけで引く。
    find_row_alias はグローバルな名前を引き直すので、
    module の中の型と同じ名前の EffectRow エイリアスがトップレベルにあると、取り違える *)
@@ -1801,14 +1810,14 @@ and expand_alias env level ~expanding info args =
    この判定が、エフェクト位置に書いた型パラメータのカインドを `EffectRow` に決める。
    カインドがすでに決まっている型パラメータでは、この判定は検査としてだけ働く。
    newtype と型エイリアスのパラメータは、`[E: EffectRow]` と注釈したものだけが、この判定に通る。
-   行のカインドは 2 つあるので、`elab_eff` と `elab_row` は、
+   行のカインドは 3 つあるので、`elab_eff` と `elab_row` は、
    その位置に求める行のカインドを `rk` で受け取る。
    `@` の右、エフェクト行の `extends` の右、EffectRow エイリアスの本体では `EffectRow` で、
    行を取るパラメータへの型引数では、そのパラメータのカインドである。
-   型パラメータのカインドが `rk` でないほうの行のカインドなら、
-   `行の種類が合いません(エフェクト行とデータの行は別のカインドです)` と報告する。
+   型パラメータのカインドが、`rk` でない行のカインドなら、
+   `行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです)` と報告する。
    エフェクト名と EffectRow エイリアスは、`rk` が `EffectRow` の位置にしか書けない。
-   `Row` の位置に書くと、`データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません` と報告する。
+   データの行の位置に書くと、`レコードの行の位置に、エフェクト行は書けません` のように報告する。
 
    カインドを構造の一致で調べるのは、§11.5 の `elab_arg` が、
    型引数を型として読むか行として読むかを決める判定である(`elab_con_args` と `expand_alias` が使う)。
@@ -1911,11 +1920,12 @@ and expand_alias env level ~expanding info args =
    型構成子名と引数の位置を添えて報告する(`test/kinds.t` の nest2)。
    それ以外の呼び出しは `elab_eff` を通るので、すべて照合する。
 
-   データの行の位置(`rk` が `Row`)では、型パラメータでない名前とその適用を、型の位置と同じ順で引く。
+   データの行の位置(`rk` が `RecordRow` か `VariantRow`)では、
+   型パラメータでない名前とその適用を、型の位置と同じ順で引く。
    EffectRow エイリアスとエフェクト名は、
-   `データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません` の型エラーにする。
+   `レコードの行の位置に、エフェクト行は書けません` のような型エラーにする。
    それ以外の名前(型、Type エイリアス、宣言のない名前)とタプル型は、最後の分岐と同じく型として読む。
-   型引数の照合が `Row を期待しましたが Int32 は Type です` と報告し、
+   型引数の照合が `RecordRow を期待しましたが Int32 は Type です` と報告し、
    宣言のない名前は `elab_type` が未知の型として報告する。
    エフェクト行の位置のための名前の引き方(`find_alias` と `find_row_alias`)は、ここでは使わない。
    module の宣言は、データの行の位置では、
@@ -1944,25 +1954,25 @@ and elab_eff ?(rk = KEffRow) env level ~expanding (t : T.type_exp) : ty =
   at_node t (fun () ->
       if not (match kind_repr k with KVar _ -> false | k -> kind_fits k rk) then
         kind_error ~kind:k
-          (if kind_repr rk = KRow then "データの行の位置の型" else "エフェクト位置の型")
+          (match kind_repr rk with KEffRow -> "エフェクト位置の型" | _ -> row_word rk ^ "の位置の型")
           ~expected:(show_kind rk) ty);
   ty
 
 (* 行の位置に書いた型の式を読み、読んだ結果と、そのカインドを返す。
    rk は、この位置に求める行のカインドである。
    @ の右、エフェクト行の extends の右、EffectRow エイリアスの右辺では EffectRow で、
-   行を取るパラメータへの型引数では、そのパラメータのカインド(EffectRow か Row)である。
+   行を取るパラメータへの型引数では、そのパラメータのカインドである。
    エフェクト名と EffectRow エイリアスが作る行は、EffectRow の位置にしか書けない。
    最後の分岐を除いて、返すカインドは rk である。
    rk に合わない書き方は、それぞれの分岐が型エラーにする。
    最後の分岐は、型として読んだ結果と、そのカインドを照合せずに返す。
    照合は呼び出し元が行う。
-   elab_eff は「エフェクト位置の型」の診断で報告し(データの行の位置では「データの行の位置の型」)、
+   elab_eff は「エフェクト位置の型」の診断で報告し(レコードの行の位置では「レコードの行の位置の型」)、
    型引数を読む elab_con_args と expand_alias は、型構成子名と引数の位置を添えて報告する *)
 and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
   at_node t @@ fun () ->
   let eff_only () =
-    if kind_repr rk <> KEffRow then type_error "データの行(レコードとヴァリアント)の位置に、エフェクト行は書けません"
+    if kind_repr rk <> KEffRow then type_error (row_word rk ^ "の位置に、エフェクト行は書けません")
   in
   (* 型として読み、読んだ結果と、式から求めたカインドを返す。照合は呼び出し元が行う *)
   let as_type () =
@@ -1977,8 +1987,8 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
       else if kind_fits k KAnyRow then type_error (row_kind_clash ^ n)
       else type_error (not_row_param env n tv k rk)
   | (T.EIdent (LongId [ n ]) | T.EApply ((_, T.EIdent (LongId [ n ])), _))
-    when kind_repr rk = KRow && not (SMap.mem n env.types) ->
-      (* データの行の位置(Row のパラメータへの型引数と、その中の extends の右)に書いた、
+    when kind_repr rk <> KEffRow && not (SMap.mem n env.types) ->
+      (* データの行の位置(データの行のパラメータへの型引数と、その中の extends の右)に書いた、
          型パラメータでない名前と、その適用。
          名前は、データの行のほかの位置と同じく、elab_type の順で引く。
          module の中では、同じ module の宣言が、同じ名前のトップレベルのエイリアスと標準環境のエフェクトを隠す
@@ -2033,7 +2043,7 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
          elab_type の側で未知の名前の検査を追加するときは、この条件も合わせて直す *)
       type_error (unknown_effect n)
   | T.EBraceRow (elems, _)
-    when kind_repr rk = KRow && List.exists (function T.BField ("_item", _) -> true | _ -> false) elems ->
+    when kind_repr rk <> KEffRow && List.exists (function T.BField ("_item", _) -> true | _ -> false) elems ->
       (* データの行の位置に書いたタプル型。
          行としては読まず、型として読んで、カインドの不一致として報告されるようにする *)
       as_type ()
@@ -2084,10 +2094,10 @@ and elab_row ~rk env level ~expanding ((_, te) as t : T.type_exp) : ty * kind =
                           acc )
                     else type_error (unknown_effect n))
           | T.BField (l, _) ->
-              if kind_repr rk = KRow then
+              if kind_repr rk <> KEffRow then
                 type_error
-                  ("Row のパラメータへの型引数に、フィールド " ^ l
-                 ^ " を並べた行は書けません(書けるのは、Row の型パラメータ、空の行 {} です)")
+                  (show_kind rk ^ " のパラメータへの型引数に、フィールド " ^ l
+                 ^ " を並べた行は書けません(書けるのは、" ^ show_kind rk ^ " の型パラメータ、空の行 {} です)")
               else type_error ("エフェクト行にフィールド " ^ l ^ " は書けません"))
         elems tail,
         rk )
@@ -2202,14 +2212,14 @@ let rec elab_pat env level seen expected ((_, p) as node : T.pat) : env =
           Unify.unify expected (TRecord row);
           List.fold_left2 (fun env (_, sub) (_, t) -> elab_pat env level seen t sub) env fields ftys
       | Some rest_pat ->
-          let tail = new_row_var level in
+          let tail = new_record_row_var level in
           let row = List.fold_right (fun (l, t) acc -> TRowExtend (intern l, t, acc)) ftys tail in
           Unify.unify expected (TRecord row);
           let env = List.fold_left2 (fun env (_, sub) (_, t) -> elab_pat env level seen t sub) env fields ftys in
           elab_pat env level seen (TRecord tail) rest_pat)
   | T.PVariant (str, sub) ->
       let tf = new_var level in
-      let rest = new_row_var level in
+      let rest = new_variant_row_var level in
       Unify.unify expected (TVariant (TRowExtend (intern str, tf, rest)));
       elab_pat env level seen tf sub
 (* ## 11.8 コンストラクタパターン
@@ -2857,7 +2867,7 @@ and elab_exp' env level eff node e =
   | T.RecordEmpty -> t_unit
   | T.RecordExtend (rest, l, v) ->
       let tv = elab_exp env level eff v in
-      let rest_row = new_row_var level in
+      let rest_row = new_record_row_var level in
       let row =
         match repr (elab_exp env level eff rest) with
         | TRecord row -> row
@@ -2868,13 +2878,13 @@ and elab_exp' env level eff node e =
       TRecord (TRowExtend (intern l, tv, row))
   | T.RecordSelection (r, l) ->
       let tf = new_var level in
-      let rest = new_row_var level in
+      let rest = new_record_row_var level in
       let tr = elab_exp env level eff r in
       with_tuple_index_note l tr (fun () -> Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest))));
       tf
   | T.RecordRestriction (r, l) ->
       let tf = new_var level in
-      let rest = new_row_var level in
+      let rest = new_record_row_var level in
       let tr = elab_exp env level eff r in
       with_tuple_index_note l tr (fun () -> Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest))));
       TRecord rest
@@ -2882,10 +2892,10 @@ and elab_exp' env level eff node e =
       (* フィールドを除去してから拡張するのと同じ型付けである。
          フィールドの型は変わってよい *)
       let told = new_var level in
-      let rest = new_row_var level in
+      let rest = new_record_row_var level in
       Unify.unify (elab_exp env level eff r) (TRecord (TRowExtend (intern l, told, rest)));
       TRecord (TRowExtend (intern l, elab_exp env level eff v, rest))
-  | T.Variant (s, v) -> TVariant (TRowExtend (intern s, elab_exp env level eff v, new_row_var level))
+  | T.Variant (s, v) -> TVariant (TRowExtend (intern s, elab_exp env level eff v, new_variant_row_var level))
 (* ## 11.14 ブロック、let、match、コンストラクタ
 
    ブロックは各文を同じ `eff` で推論し、末尾の式の型を返す。
@@ -5123,7 +5133,7 @@ let initial_env () =
    組み込みメソッドの型スキームと同じ形なので、使う側のコードは 1 つで済む。
 
    パラメータのカインドは、パラメータに書いた形だけで決まる。
-   何も書かなければ `Type`、`F[_]` と書けば型構成子、`[E: EffectRow]` や `[R: Row]` のように
+   何も書かなければ `Type`、`F[_]` と書けば型構成子、`[E: EffectRow]` や `[R: RecordRow]` のように
    カインドの注釈を書けば、そのカインドである。
    たとえば `newtype Callback[E: EffectRow] = Callback(() => Unit @ E)` の `E` のカインドは `EffectRow` である。
    本体やほかの宣言での使い方は、カインドを決めない。
@@ -5402,7 +5412,7 @@ let binding_name (b : T.let_binding') = match snd b.T.lb_name with T.PVar x -> S
    `tp_arity` が 0 なら `KStar`、`F[_]` なら `[_] Type` である。
    一般には、`tp_arity` 個の `Type` を取って `Type` を返すカインドになる。
    クラスパラメータにカインドの注釈は書けないので、
-   クラスパラメータは `EffectRow`、`Row`、`Region` を取れない。
+   クラスパラメータは `EffectRow`、`RecordRow`、`VariantRow`、`Region` を取れない。
    注釈を書いた宣言は、カインドの決まり方を述べる診断で型エラーにする。
    こう決めてある理由は、インスタンス表のキー(§11.34)にある。
    インスタンス表のキーは(クラス, 型構成子)の組で、
@@ -5414,7 +5424,7 @@ let binding_name (b : T.let_binding') = match snd b.T.lb_name with T.PVar x -> S
    行とリージョンの型パラメータに型クラスの制約を付けた宣言は、
    カインドの不一致で型エラーになる(§11.27 の `check_tparam_kinds`、LangSpec §12.1)。
 
-   カインドの注釈に使う 3 語(`EffectRow`、`Row`、`Region`)は、型クラスの名前にできない。
+   カインドの注釈に使う 4 語(`EffectRow`、`RecordRow`、`VariantRow`、`Region`)は、型クラスの名前にできない。
    制約の位置に 1 語だけ書いたその語は、カインドの注釈として読むからである(§11.3)。
    プレリュードのファイルと対話的な実行でも、同じ診断で拒否する。
 
@@ -5560,7 +5570,7 @@ let register_class env (c : T.class_decl') =
      制約の位置に 1 語だけ書いたその語は、カインドの注釈として読むからである(§11.3) *)
   (if kind_of_word (Type.display c.T.cls_name) <> None then
      type_error
-       (Type.display c.T.cls_name ^ " はカインドの注釈に使う語です(EffectRow、Row、Region という名前の型クラスは宣言できません)"));
+       (Type.display c.T.cls_name ^ " はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)"));
   let param =
     match c.T.cls_params with
     | [ p ] -> p
@@ -5855,7 +5865,7 @@ let register_instance (i : T.instance_decl') =
         | KArrow (a, r) ->
             let fits =
               if tp.tp_arity > 0 then kind_fits a (k_arrow tp.tp_arity)
-              else match kind_repr a with KArrow _ -> false | KStar | KEffRow | KRow | KRegion | KAnyRow | KVar _ -> true
+              else match kind_repr a with KArrow _ -> false | KStar | KEffRow | KRecordRow | KVariantRow | KRegion | KAnyRow | KVar _ -> true
             in
             if not fits then
               type_error
@@ -6430,7 +6440,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    newtype と型エイリアスの型パラメータのカインドも、この時点で決める。
    カインドは、パラメータに書いた形だけで決まる(`written_kind`。§11.31)。
    型エイリアスの結果のカインドの注釈の綴りも、ここで調べる。
-   書けるのは `Type`、`EffectRow`、`Row` の 3 語である。
+   書けるのは `Type` と `EffectRow` の 2 語である。
    1a は、宣言の束縛子と結果の注釈だけを読み、本体を読まない。
    そのため、1a が登録するカインドは、宣言の順序にも、本体やほかの宣言での使い方にも依存しない。
    1a が終わると、すべての型構成子とエイリアスのカインドが決まっているので、
@@ -6720,7 +6730,6 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
      (`check_alias_body_kind`。`test/kinds.t` の aliasrow)。
      展開した本体が型パラメータそのものであるエイリアス(`type Id[A] = A`)も、同じ検査を通る。
      `A` のカインドは、パラメータに書いた形から `Type` に決まっている。
-     `Row` のエイリアスでは、本体のカインドが行であることを検査する。
    - `DLet` / `DLetRec`：本体を推論し、既定化してから型を表示する。
    - `DExp`：式を推論し、網羅性の警告を出してから型を表示する。
    - `DExtern`：シグネチャだけを登録する。
