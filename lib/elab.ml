@@ -1354,7 +1354,8 @@ let rec elab_type env level ~expanding ?(outer = false) (((_, te) as t) : T.type
             | TRecord row -> row (* {x: T extends Point}: レコード型の行を後ろにつなぐ *)
             | t' ->
                 let k = kind_of_exp env t t' in
-                if same_kind k KRecordRow then t' else data_row_mismatch env t t' k KRecordRow "extends の右は行かレコード型でなければなりません")
+                if same_kind k KRecordRow then t'
+                else data_row_mismatch env t t' k KRecordRow "extends の右は行かレコード型でなければなりません")
       in
       let row =
         List.fold_right
@@ -5865,7 +5866,10 @@ let register_instance (i : T.instance_decl') =
         | KArrow (a, r) ->
             let fits =
               if tp.tp_arity > 0 then kind_fits a (k_arrow tp.tp_arity)
-              else match kind_repr a with KArrow _ -> false | KStar | KEffRow | KRecordRow | KVariantRow | KRegion | KAnyRow | KVar _ -> true
+              else
+                match kind_repr a with
+                | KArrow _ -> false
+                | KStar | KEffRow | KRecordRow | KVariantRow | KRegion | KAnyRow | KVar _ -> true
             in
             if not fits then
               type_error

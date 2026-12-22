@@ -678,7 +678,13 @@ module Type = struct
      基底のカインドでないもののビットは 0 である *)
   let base_kinds = [ KStar; KEffRow; KRecordRow; KVariantRow; KRegion ]
 
-  let base_bit = function KStar -> 1 | KEffRow -> 2 | KRecordRow -> 4 | KVariantRow -> 8 | KRegion -> 16 | KAnyRow | KArrow _ | KVar _ -> 0
+  let base_bit = function
+    | KStar -> 1
+    | KEffRow -> 2
+    | KRecordRow -> 4
+    | KVariantRow -> 8
+    | KRegion -> 16
+    | KAnyRow | KArrow _ | KVar _ -> 0
 
   let all_bases = List.fold_left (fun s k -> s lor base_bit k) 0 base_kinds
 
