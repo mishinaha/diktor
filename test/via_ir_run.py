@@ -8,7 +8,7 @@ dune の cram は、.t のファイルを単位にしか除外できず、規則
 そこで、dune の cram と同じ形のシェルスクリプトを本スクリプトが組み、
 期待値との差を unified diff で印字する。
 
-- 各 .t は、sample/ の写しだけを置いた空のディレクトリで、1 本の sh として走る。
+- 各 .t は、sample/ と *.kir の写しだけを置いた空のディレクトリで、1 本の sh として走る。
   コマンドの出力は 2>&1 で 1 本にし、0 でない終了状態は [N] の行にする。
   出力からは、端末の色の指定(ESC から次の m まで)と、
   シェルの誤りの文面の頭に付くスクリプトの位置を除く。
@@ -231,6 +231,9 @@ def run_one(name, src_dir, bin_dir, excluded_lines, via_ir):
             for e in os.listdir(sample):
                 if e.endswith(".kel"):
                     shutil.copy(os.path.join(sample, e), os.path.join(root, "sample", e))
+        for e in os.listdir(src_dir):
+            if e.endswith(".kir"):
+                shutil.copy(os.path.join(src_dir, e), os.path.join(root, e))
         script = ["trap 'exit 0' EXIT"]
         for k, (_, line, cmd, _) in enumerate(commands):
             cmd_file = os.path.join(meta, f"{k}.sh")

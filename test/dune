@@ -6,6 +6,7 @@
  (deps
   %{bin:diktor}
   (env_var DIKTOR_VIA_IR)
+  (glob_files *.kir)
   (glob_files sample/*.kel)))
 
 ; cram のテスト全体を、KIR の経路(DIKTOR_VIA_IR=1)で実行し直す。
@@ -20,6 +21,7 @@
   %{bin:diktor}
   (env_var DIKTOR_VIA_IR)
   (glob_files *.t)
+  (glob_files *.kir)
   (glob_files sample/*.kel))
  (action
   (run python3 via_ir_run.py --diktor %{bin:diktor} --exclude via-ir-exclude.txt)))
