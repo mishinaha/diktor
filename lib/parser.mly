@@ -168,7 +168,14 @@ let syntax_error_at pos msg = raise (Syntax_error_at (pos, msg))
    `0` は NUMBER なので当てはまらないからである。
    これは実装の都合ではなく、sample.kel:175 が意図した仕様である。
    `is_index_label` は名前の表記だけを見て、
-   先頭が `_` で残りが 10 進の数字だけの名前を添字のラベルと判定する。 *)
+   先頭が `_` で残りが 10 進の数字だけの名前を添字のラベルと判定する。
+
+   添字には上限 `max_tuple_index` を置き、上限を超える添字を構文エラーにする(LangSpec §8)。
+   `t._N` は N + 1 個のノードになるので、上限がないと、短いプログラムから巨大な木ができる。
+   `int` で表せない桁数の添字も、同じ構文エラーにする。
+   先頭の `0` は値を変えないので、`_0001` は `_1` と同じ要素を選ぶ。
+   RustKeleut の構文解析にも同じ定数があり(`keleut-front` の `src/actions.rs` の `MAX_TUPLE_INDEX`)、
+   2 つの値は等しくなければならない。 *)
 let is_upper s = s <> "" && s.[0] >= 'A' && s.[0] <= 'Z'
 
 let is_index_label s =
@@ -176,6 +183,8 @@ let is_index_label s =
   && (let ok = ref true in
       String.iteri (fun i c -> if i > 0 && not (c >= '0' && c <= '9') then ok := false) s;
       !ok)
+
+let max_tuple_index = 10_000
 
 let dot_select sloc e (id_pos, id) =
   match e with
@@ -185,9 +194,11 @@ let dot_select sloc e (id_pos, id) =
       if is_upper id then syntax_error_at id_pos ("レコードのラベルに大文字識別子は使えません: " ^ id)
       else if is_index_label id then
         (* t._N = (t \ _item)^N ._item *)
-        let n = int_of_string (String.sub id 1 (String.length id - 1)) in
         let rec strip e n = if n = 0 then e else strip (mk sloc (RecordRestriction (e, "_item"))) (n - 1) in
-        mk sloc (RecordSelection (strip e n, "_item"))
+        match int_of_string_opt (String.sub id 1 (String.length id - 1)) with
+        | Some n when n <= max_tuple_index -> mk sloc (RecordSelection (strip e n, "_item"))
+        | _ ->
+            syntax_error_at id_pos (Printf.sprintf "タプルの添字が大きすぎます(処理系の上限は %d です)" max_tuple_index)
       else mk sloc (RecordSelection (e, id))
 
 (* ## 3.5 引数リストは行になる
