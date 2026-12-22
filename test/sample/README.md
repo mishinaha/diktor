@@ -2,7 +2,8 @@
 
 - コピー元: 親リポジトリ `keleut` の `doc/sample.kel`(2026-09-12 に旧 `reference/` から `doc/` へ移動し、
   追跡対象になった。移動コミットは親の 2fd2d2e)
-- コピー元リビジョン: e88ec62(親の `spec: sample.kel のカインドの語と、行の型引数の説明を、新しい規則に合わせる`。
+- コピー元リビジョン: ee48cce(親の `spec: sample.kel の行の型引数の説明に、行の型パラメータを足す`。
+  254 行のコメントだけを改めた。878 行のまま)。その前の e88ec62 は(親の `spec: sample.kel のカインドの語と、行の型引数の説明を、新しい規則に合わせる`。
   68 行、70 行、247 行、249 行、254 行、361 行のコメントを改め、末尾の TODO の 3 行を除いて 878 行になった。
   コードは変えていない)。その前の 9fe2b0c は(親の `spec: sample.kel のカインドの説明を、新しい規則に合わせる`。
   68〜71 行、246〜250 行、360 行、361 行、418 行、670 行、877〜881 行のコメントと、509 行の `newtype Callback[E: EffectRow]` を改めた。
@@ -23,7 +24,7 @@
   (標準環境の名前を再宣言していた行、`derive structural`、`newtype X = ???`、`Fs` と `__open` などの
   ファイルのプリミティブを除き、ファイルの例を `extern "C"` の `file_open` などで書き直し、
   `extern "C"` の `sin` の型を `[E] … @ E` に書き換えた)
-- コピー元 blob: c1326fce54b76c27327fbdd80c29d4fe43adb124(md5: cffce1727e85554ee15b9f59341ae008)
+- コピー元 blob: 5fbf9e68b9cc6c389e287e489cb7a7a376d7e953(md5: 6118155c17dfda7d905c74e636b41447)
 - 同期手順:
 
       git -C .. show <親のリビジョン>:doc/sample.kel > test/sample/sample.kel
