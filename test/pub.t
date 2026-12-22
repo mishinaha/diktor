@@ -420,6 +420,25 @@ EffectRow の型エイリアスの本体の矢印にも @ が必要である。�
   ! pubeffrule3.kel:5:30: 型エラー: 型 M.V は module M の外からは参照できません(pub を付けてください)
   [1]
 
+pub newtype のフィールドの検査は、型エイリアスの再帰の検査より先に走る。EffectRow の型エイリアスが再帰していても、
+公開の注釈の検査は止まり、再帰の診断を出す:
+
+  $ printf 'type X: EffectRow = {Y}\ntype Y: EffectRow = {X}\npub newtype N = MkN(() => Unit @ X)\n' > pubeffrec1.kel
+  $ diktor --type-check pubeffrec1.kel
+  ! pubeffrec1.kel:2:21: 型エラー: 型エイリアス X が再帰しています(エイリアスは非再帰)
+  [1]
+
+互いにほかのすべてを参照する 30 個の型エイリアスでも、1 つの本体を 1 度だけ調べるので、すぐに終わる:
+
+  $ awk 'BEGIN { n = 30; for (i = 0; i < n; i++) { printf "type X%d: EffectRow = {", i; s = ""; for (j = 0; j < n; j++) if (j != i) { printf "%sX%d", s, j; s = ", " }; print "}" }; print "pub newtype N = MkN(() => Unit @ X0)" }' > pubeffrec2.kel
+  $ timeout 60 diktor --type-check pubeffrec2.kel
+  ! pubeffrec2.kel:29:23: 型エラー: 型エイリアス X29 が再帰しています(エイリアスは非再帰)
+  [1]
+  $ awk 'BEGIN { n = 30; for (i = 0; i < n; i++) { printf "type X%d = (", i; for (j = 0; j < n; j++) if (j != i) printf "X%d, ", j; print "Int32) => Int32 @ {}" }; print "pub newtype N = MkN(X0)" }' > pubeffrec3.kel
+  $ timeout 60 diktor --type-check pubeffrec3.kel
+  ! pubeffrec3.kel:2:12: 型エラー: 型エイリアス X0 が再帰しています(エイリアスは非再帰)
+  [1]
+
 エフェクトの名前の型引数に書いた矢印は、@ を書いても型エラーになる。@ のない矢印には、pub の診断を先に出す:
 
   $ printf 'pub let f(x: Int32): Int32 @ {Heap[() => Unit]} = x\n' > pubefflabel1.kel
