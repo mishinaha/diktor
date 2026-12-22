@@ -923,7 +923,11 @@ and unify_in ~structural a b =
               r1 r2;
             List.iter2 unify as1 as2
         | TCon (n1, as1), TCon (n2, as2) when n1 = n2 && List.length as1 = List.length as2 ->
-            List.iter2 unify as1 as2
+            (* データの行のパラメータへの型引数は、レコード型とヴァリアント型の行である。
+               ケース #Heap をエフェクトの Heap として報告しないように、structural を真にする(§8.8) *)
+            List.iter2
+              (fun (a, k) b -> unify_in ~structural:(is_data_row_param k) a b)
+              (with_param_kinds n1 as1) as2
         | TApp (f1, a1), TApp (f2, a2) ->
             unify f1 f2;
             unify a1 a2
@@ -1040,7 +1044,8 @@ and split_last = function
    レコードとヴァリアントの行には、`Heap` ラベルのこの扱いを適用しない。
    構造的ヴァリアントのコンストラクタ `#Heap` のラベルも `eff_heap` と同じ名前になるが、
    その引数は値の型で、リージョンではない。
-   そこで `unify` は、`TRecord` どうしと `TVariant` どうしの中の行を、
+   そこで `unify` は、`TRecord` どうしと `TVariant` どうしの中の行と、
+   `RecordRow` と `VariantRow` のパラメータへの型引数の行を、
    `structural` を真にして `unify_in` に渡す。
    `unify_row` は、`structural` が真なら `Heap` ラベルのフィールドも `unify` で単一化する。
    `structural` の値は行の残りへ引き継ぎ、フィールドの型の中へは引き継がない。
