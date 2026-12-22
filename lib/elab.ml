@@ -578,6 +578,27 @@ let unify_pub_value_annot vty body ~other =
          type_error ("pub な宣言はエフェクトを起こせません(@ を明示するか pub を外してください。元の報告: " ^ msg ^ ")"))
   | _ -> ( try Unify.unify vty body with Type_error msg -> other msg)
 
+(* エフェクト位置に書いた名前 n を、EffectRow エイリアスとして引く。
+   次の 2 か所を、この順に探す。
+   1 つ目は、§11.3 の elab_type と同じく Decls.resolve_con で解決した名前である。
+   module の中では同じ module の宣言が先に見つかるので、
+   module の中で修飾せずに書いた W も、module の外で修飾して書いた M.W も、同じエイリアスになる。
+   2 つ目は、module スコープを飛ばして、単位の別名とグローバルな別名だけをたどった名前
+   (Decls.resolve_con_global)で、トップレベルのエイリアスとコンパニオン型が見つかる。
+   module の中の同名の宣言が、行にならない Type エイリアスや newtype のときは、
+   1 つ目では EffectRow エイリアスが見つからないので、2 つ目でグローバルな名前を引き直す。
+   見つかったエイリアスを、解決した名前(oid)と対にして返す。
+   可視性は検査せず、例外を出さないので、match の節のガード(when)からも呼べる。
+   型の精緻化(§11.6)と、下の公開の注釈の検査が、同じこの関数で引く *)
+let find_row_alias n =
+  let c = intern n in
+  List.find_map
+    (fun oid ->
+      match Hashtbl.find_opt Decls.aliases oid with
+      | Some info when info.Decls.al_kind = Some "EffectRow" -> Some (oid, info)
+      | _ -> None)
+    [ Decls.resolve_con c; Decls.resolve_con_global c ]
+
 (* 注釈の中の矢印のうち、@ を省略したものを探す。
    pub の完全注釈検査、つまり check_pub_annots と、§11.31 の pub newtype のフィールドの検査が使う。
    パス 1c が登録する前方参照のためのシグネチャは、先頭の矢印だけを調べる別の判定を使う(§11.36)。
@@ -594,8 +615,20 @@ let unify_pub_value_annot vty body ~other =
    本体がパラメータを使うかどうかによらず調べるので、展開すると消える型引数の矢印も数える。
    束縛の型パラメータと、外側で束縛した型パラメータ(tparams)は、§11.3 の優先順位のとおり、
    同じ名前のエイリアスを隠す。
-   EffectRow エイリアスの本体は調べない。
-   エフェクト行の中は、注釈に直接書いたものも調べないからである。
+
+   エフェクト行の中の矢印も数える(LangSpec §15.2)。
+   `type W[A]: EffectRow = {Console}` に対する `@ W[() => Unit]` の `() => Unit` がそれである。
+   矢印の `@` の右、エフェクト行の要素と `extends` の右、EffectRow エイリアスの本体、
+   EffectRow のパラメータへの型引数が、エフェクト行の位置である。
+   引数の eff は、いま調べている位置がエフェクト行の位置かどうかを表す。
+   型引数の位置は、§11.5 の elab_arg と同じく、渡す先のパラメータのカインドで決める。
+   エイリアスと型構成子のカインドは、パス 1a が登録してある。
+
+   名前の引き方は位置によって違い、型の精緻化と同じにする。
+   エフェクト行の位置では、find_row_alias で引く。
+   module の Type エイリアスと newtype は、この位置では同じ名前のトップレベルのエイリアスを隠さない(§11.6)。
+   それ以外の位置では、データの行の位置も含めて、resolve_con だけで引く。
+   引き方が違うと、精緻化が読まないエイリアスの本体を調べて、正しいプログラムを拒否することがある。
 
    返り値は次の 3 通りである。
 
@@ -604,10 +637,16 @@ let unify_pub_value_annot vty body ~other =
    - エイリアスの本体の矢印なら、
      その矢印を本体に書いたエイリアスの名前を入れて Some (Some 名前) を返す。
 
-   再帰するエイリアス、引数の個数が合わないエイリアスの使用、使う位置から見えないエイリアスでは、
-   エイリアスの本体を調べず、本体には省略した @ がないものとして扱う。
-   その場合も型引数は調べる。
-   これらの診断は、後で注釈を精緻化するときに §11.3 と §11.5 が出す。 *)
+   次の使用では、エイリアスの本体を調べず、本体には省略した @ がないものとして扱う。
+
+   - 再帰するエイリアス、引数の個数が合わない使用、使う位置から見えないエイリアス。
+   - エフェクト行の位置に書いた、EffectRow エイリアスでない名前
+     (エフェクトの名前、Type エイリアス、Row エイリアス)。
+   - エフェクト行の位置のほかに書いた EffectRow エイリアス。
+
+   どの場合も型引数は調べる。
+   エフェクトの名前のほかは、どれも型エラーになる使用である。
+   これらの診断は、後で注釈を精緻化するときに §11.3 から §11.6 が出す。 *)
 type pub_scope = {
   ps_module : string option;
   ps_unit : Decls.unit_id;
@@ -615,34 +654,57 @@ type pub_scope = {
   ps_alias : string option;
 }
 
-let rec unwritten_effect ~expanding sc ((_, te) : T.type_exp) =
-  let nested t = unwritten_effect ~expanding sc t in
+let rec unwritten_effect ~expanding ~eff sc ((_, te) : T.type_exp) =
+  let nested_at eff t = unwritten_effect ~expanding ~eff sc t in
+  let nested t = nested_at false t in
   let first f l = List.find_map f l in
-  let lookup_alias name =
-    let saved = !Decls.current_module and saved_unit = !Decls.current_unit in
-    Decls.current_module := sc.ps_module;
-    Decls.current_unit := sc.ps_unit;
-    Fun.protect
-      ~finally:(fun () ->
-        Decls.current_module := saved;
-        Decls.current_unit := saved_unit)
-      (fun () ->
-        let oid = Decls.resolve_con (intern name) in
-        match (Hashtbl.find_opt Decls.aliases oid, Hashtbl.find_opt Decls.con_visibility oid) with
-        | _, Some v when not (Decls.visible_here v) -> None
-        | Some info, _ -> Some (oid, info)
-        | None, _ -> None)
-  in
-  let alias_body li nargs =
+  (* 名前 li を、書いた位置の規則で引く。
+     本体を調べるエイリアスがあればそれと、パラメータのカインドの並びを返す *)
+  let lookup li =
     match li with
-    | LongId [ n ] when List.mem n sc.ps_tparams -> None
-    | _ -> (
-        match lookup_alias (show_long_id li) with
-        | None -> None
-        | Some (_, info) when info.Decls.al_kind = Some "EffectRow" -> None
-        | Some (oid, _) when List.mem oid expanding -> None
-        | Some (_, info) when nargs <> List.length info.Decls.al_params -> None
-        | Some (oid, info) ->
+    | LongId [ n ] when List.mem n sc.ps_tparams -> (None, [])
+    | _ ->
+        let saved = !Decls.current_module and saved_unit = !Decls.current_unit in
+        Decls.current_module := sc.ps_module;
+        Decls.current_unit := sc.ps_unit;
+        Fun.protect
+          ~finally:(fun () ->
+            Decls.current_module := saved;
+            Decls.current_unit := saved_unit)
+          (fun () ->
+            let name = show_long_id li in
+            let oid = Decls.resolve_con (intern name) in
+            let found =
+              match if eff then find_row_alias name else None with
+              | Some _ as r -> r
+              | None -> Option.map (fun info -> (oid, info)) (Hashtbl.find_opt Decls.aliases oid)
+            in
+            let visible oid =
+              match Hashtbl.find_opt Decls.con_visibility oid with Some v -> Decls.visible_here v | None -> true
+            in
+            match found with
+            | Some (oid, info) ->
+                let body = if (info.Decls.al_kind = Some "EffectRow") = eff && visible oid then found else None in
+                (body, info.Decls.al_kinds)
+            | None ->
+                let rec params k = match kind_repr k with KArrow (a, r) -> a :: params r | _ -> [] in
+                (None, match Hashtbl.find_opt Decls.con_kinds oid with Some k -> params k | None -> []))
+  in
+  (* 名前 li を args に適用した式を調べる。型引数を先に、エイリアスの本体を後に調べる *)
+  let applied li args =
+    let alias, kinds = lookup li in
+    let rec in_args args kinds =
+      match (args, kinds) with
+      | [], _ -> None
+      | a :: rest, [] -> ( match nested a with Some _ as r -> r | None -> in_args rest [])
+      | a :: rest, k :: kinds -> (
+          match nested_at (kind_repr k = KEffRow) a with Some _ as r -> r | None -> in_args rest kinds)
+    in
+    match in_args args kinds with
+    | Some _ as r -> r
+    | None -> (
+        match alias with
+        | Some (oid, info) when (not (List.mem oid expanding)) && List.length args = List.length info.Decls.al_params ->
             let sc' =
               {
                 ps_module = info.Decls.al_module;
@@ -651,20 +713,26 @@ let rec unwritten_effect ~expanding sc ((_, te) : T.type_exp) =
                 ps_alias = Some (display_of oid);
               }
             in
-            unwritten_effect ~expanding:(oid :: expanding) sc' info.Decls.al_body)
+            unwritten_effect ~expanding:(oid :: expanding) ~eff sc' info.Decls.al_body
+        | _ -> None)
   in
   match te with
-  | T.EArrow (params, ret, eff) -> if eff = None then Some sc.ps_alias else first nested (params @ [ ret ])
-  | T.EIdent li -> alias_body li 0
-  | T.EApply ((_, T.EIdent li), args) -> (
-      match first nested args with Some _ as r -> r | None -> alias_body li (List.length args))
+  | T.EArrow (_, _, None) -> Some sc.ps_alias
+  | T.EArrow (params, ret, Some e) -> (
+      match first nested (params @ [ ret ]) with Some _ as r -> r | None -> nested_at true e)
+  | T.EIdent li -> applied li []
+  | T.EApply ((_, T.EIdent li), args) -> applied li args
   | T.EApply (f, args) -> first nested (f :: args)
   | T.EBraceRow (elems, ext) -> (
       match
-        first (function T.BField (_, t) -> nested t | T.BLabel (_, ts) -> first nested ts) elems
+        first
+          (function
+            | T.BField (_, t) -> nested t
+            | T.BLabel (li, ts) -> if eff then applied li ts else first nested ts)
+          elems
       with
       | Some _ as r -> r
-      | None -> Option.bind ext nested)
+      | None -> Option.bind ext (nested_at eff))
   | T.EVariantCase (_, Some t) -> nested t
   | T.EUnion ts -> first nested ts
   | T.EVariantCase (_, None) | T.EHole -> None
@@ -701,35 +769,43 @@ let pub_effect_error what = function
    推論に任せず `@ {}` と読み、本体に純粋であることを要求するという意味である。
    値束縛の先頭の矢印も同じ扱いであることは、sample.kel §9 の表が定めている(:494)。
 
-   値束縛の注釈の最も外側が矢印なら、引数と返り値だけを `unwritten_effect` に渡し、
+   値束縛の注釈の最も外側が矢印なら、引数、返り値、書いてある `@` の右を `unwritten_effect` に渡し、
    その矢印の `@` の有無は調べない。
    最も外側が矢印でない注釈(型エイリアスなど)には最も外側の矢印がないので、注釈をそのまま渡す。
    エイリアスを展開して先頭に現れた矢印は、
    最も外側の矢印ではなく入れ子の矢印である(sample.kel:488)。
    関数束縛の `lb_ret` は返り値の型、つまり入れ子の位置なので、すべての矢印に `@` が必要である。
 
+   最も外側の矢印に書いた `@` の右のエフェクト行も、注釈に含める(LangSpec §15.2)。
+   関数束縛では束縛自身の `@`(引数 eff)、値束縛では注釈の先頭の矢印の `@` がそれである。
+   その行の中の矢印は入れ子の矢印なので、`@` が必要である。
+
    先頭の矢印を調べなくてよいのは、省略した `@` の意味を、この関数の呼び出し元が決めるからである。
    `let` の値束縛(§11.28)も `let rec` の値束縛(§11.29)も、`pub` で先頭の矢印の `@` を省略すれば
    `@ {}` と読み、本体が純粋であることを検査する。 *)
-let check_pub_annots ~tparams ~params ~ret =
+let check_pub_annots ~tparams ~params ~ret ~eff =
   let sc = pub_scope tparams in
   let what = "pub な宣言" in
+  let check t = pub_effect_error what (unwritten_effect ~expanding:[] ~eff:false sc t) in
+  let check_eff = Option.iter (fun e -> pub_effect_error what (unwritten_effect ~expanding:[] ~eff:true sc e)) in
   (match params with
   | Some ps ->
       List.iter
         (fun ((_, p) : T.pat) ->
           match p with
-          | T.PAnnot (_, te) -> pub_effect_error what (unwritten_effect ~expanding:[] sc te)
+          | T.PAnnot (_, te) -> check te
           | _ -> type_error "pub な宣言には完全な型注釈が必要です(引数に型注釈がありません)")
         ps
   | None -> ());
-  match ret with
+  (match ret with
   | None -> type_error "pub な宣言には完全な型注釈が必要です(返り値の型注釈がありません)"
   | Some te -> (
-      let check t = pub_effect_error what (unwritten_effect ~expanding:[] sc t) in
       match (params, te) with
-      | None, (_, T.EArrow (ps, r, _)) -> List.iter check (ps @ [ r ])
-      | _ -> check te)
+      | None, (_, T.EArrow (ps, r, e)) ->
+          List.iter check (ps @ [ r ]);
+          check_eff e
+      | _ -> check te));
+  check_eff eff
 
 (* ## 11.3 型の式の精緻化
 
@@ -1512,32 +1588,12 @@ and arg_kind_mismatch pk k t =
 and check_no_hole ((_, te) as t : T.type_exp) =
   match te with T.EHole -> type_error "_ はこの位置では使えません(インスタンスの対象の型の List[_] 専用)" | _ -> t
 
-(* エフェクト位置に書いた名前 n を、EffectRow エイリアスとして引く。
-   次の 2 か所を、この順に探す。
-   1 つ目は、§11.3 の elab_type と同じく Decls.resolve_con で解決した名前である。
-   module の中では同じ module の宣言が先に見つかるので、
-   module の中で修飾せずに書いた W も、module の外で修飾して書いた M.W も、同じエイリアスになる。
-   2 つ目は、module スコープを飛ばして、単位の別名とグローバルな別名だけをたどった名前
-   (Decls.resolve_con_global)で、トップレベルのエイリアスとコンパニオン型が見つかる。
-   module の中の同名の宣言が、行にならない Type エイリアスや newtype のときは、
-   1 つ目では EffectRow エイリアスが見つからないので、2 つ目でグローバルな名前を引き直す。
-   見つかったエイリアスを、解決した名前(oid)と対にして返す。
-   可視性は検査せず、例外を出さないので、match の節のガード(when)からも呼べる *)
-and find_row_alias n =
-  let c = intern n in
-  List.find_map
-    (fun oid ->
-      match Hashtbl.find_opt Decls.aliases oid with
-      | Some info when info.Decls.al_kind = Some "EffectRow" -> Some (oid, info)
-      | _ -> None)
-    [ Decls.resolve_con c; Decls.resolve_con_global c ]
-
 (* エフェクト位置に書いた名前 n を、エイリアスとして引く。
    EffectRow エイリアスが見つかれば、それを返す。
    見つからず、effect の宣言表に n があれば None を返し、呼び出し元が n を effect として読む。
    effect の宣言表は、単位の別名だけを通して引く(`Decls.resolve_unit`)。
    effect は module の中に宣言できない(§11.42)ので、module の別名をたどる必要がない。
-   どちらでもなければ、行にならないエイリアスを同じ 2 か所で探して返す。
+   どちらでもなければ、行にならないエイリアスを find_row_alias と同じ 2 か所で探して返す。
    呼び出し元はそれを、エフェクト位置に Type エイリアスを書いたエラーとして報告する。
    返すエイリアスが EffectRow エイリアスなら、elab_type と同じ可視性の検査を行う。
    行にならないエイリアスには、可視性の検査を行わない。
@@ -4273,7 +4329,7 @@ and elab_binding ?expected_params env level eff ((_, b) as node : T.let_binding)
      注釈がなければ、省略した @ を純粋と読む規則も適用できない。
      この検査は、本体を調べる前に、冒頭で行う *)
   (if b.T.lb_pub then
-    check_pub_annots ~tparams:(pub_tparams env b.T.lb_tparams) ~params:b.T.lb_params ~ret:b.T.lb_ret);
+    check_pub_annots ~tparams:(pub_tparams env b.T.lb_tparams) ~params:b.T.lb_params ~ret:b.T.lb_ret ~eff:b.T.lb_eff);
   let is_fun = b.T.lb_params <> None in
   (* 値制限により、本体の単一化変数を一般化してよいのは、関数束縛か、初期化式が値のときだけである(§11.28) *)
   let gen = is_fun || is_value b.T.lb_body in
@@ -4872,7 +4928,7 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
          member_marks := (bnode, Unify.hole_mark ()) :: !member_marks;
          (* pub の完全注釈検査と、省略した @ を @ {} と読む規則は、let(§11.28)と同じである。
             値束縛の先頭の矢印も、束縛の最も外側の矢印として扱う(§11.29) *)
-         (if b.T.lb_pub then check_pub_annots ~tparams:(pub_tparams env_rec b.T.lb_tparams) ~params:b.T.lb_params ~ret:b.T.lb_ret);
+         (if b.T.lb_pub then check_pub_annots ~tparams:(pub_tparams env_rec b.T.lb_tparams) ~params:b.T.lb_params ~ret:b.T.lb_ret ~eff:b.T.lb_eff);
          let env_ty = { env_rec with types = types_with env_rec rigids } in
          let fn_ty =
            match b.T.lb_params with
@@ -5188,7 +5244,7 @@ let register_newtype env (n : T.newtype') =
                     (if n.T.nt_pub then
                        at_node f.T.fd_ty (fun () ->
                            pub_effect_error "pub な newtype のフィールド"
-                             (unwritten_effect ~expanding:[]
+                             (unwritten_effect ~expanding:[] ~eff:false
                                 (pub_scope (List.map (fun (tp : type_param) -> tp.tp_name) n.T.nt_params))
                                 f.T.fd_ty)));
                     let ty = elab_type env' 1 f.T.fd_ty in
@@ -6446,7 +6502,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    module List { pub newtype List } のような宣言がプレリュード自身の型検査を壊す。
    プレリュードのエフェクトと組み込みのエフェクト(Console や Heap)の名前との衝突も、ここで拒否する。
    エフェクト名は、型名と 1 つの名前空間を共有する。
-   グローバルな別名は、エフェクト位置のエイリアスの解決(§11.5 の find_row_alias)でも、
+   グローバルな別名は、エフェクト位置のエイリアスの解決(§11.6 の find_row_alias)でも、
    effect の宣言表より先に引かれる。
    衝突を許すと、module Console を 1 行追加するだけで、プログラムのすべての @ Console が
    その module のエイリアスを指すようになる。
@@ -6797,7 +6853,8 @@ let process_decls ?(toplevel_extra = []) env ~emit decls =
             type_error ("未知の extern リンケージ: " ^ ex.T.ex_abi ^ "(prim か C を指定してください)");
           (* pub の完全注釈検査。let の検査(§11.28)と同じ規則である *)
           (if ex.T.ex_pub then
-            check_pub_annots ~tparams:(List.map (fun (tp : type_param) -> tp.tp_name) ex.T.ex_tparams) ~params:(Some ex.T.ex_params) ~ret:ex.T.ex_ret);
+            check_pub_annots ~tparams:(List.map (fun (tp : type_param) -> tp.tp_name) ex.T.ex_tparams) ~params:(Some ex.T.ex_params) ~ret:ex.T.ex_ret
+              ~eff:ex.T.ex_eff);
           (* プレリュードの保護は非修飾の実装名で、二重宣言は修飾名で調べる(第6章 §6.2) *)
           Decls.add_extern ~unit:!Decls.current_unit ~prim:ex.T.ex_prim ex.T.ex_name;
           let lvl = 1 in
