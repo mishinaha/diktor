@@ -1125,6 +1125,20 @@ let written_kind (tp : type_param) =
 let fn_kind (tp : type_param) =
   if kind_annot tp <> None || tp.tp_arity > 0 then written_kind tp else new_kind_var ()
 
+(* 1 個の型パラメータのリストに、同じ名前を 2 回書いていないことを検査する。
+   重複を受理すると、名前は後ろの束縛子を指し、前の束縛子を指す書き方がない。
+   比べるのは名前だけで、制約、[_]、カインドの注釈が違っても重複である。
+   位置は、2 回目の束縛子の名前にする。
+   外側の宣言のリストとは比べない。内側のリストの名前は、外側の同じ名前を隠す *)
+let check_dup_tparams (tps : type_param list) =
+  ignore
+    (List.fold_left
+       (fun seen (tp : type_param) ->
+         if SMap.mem tp.tp_name seen then
+           raise (Type_error_at (tp.tp_loc, "型パラメータ " ^ tp.tp_name ^ " が二重に宣言されています"));
+         SMap.add tp.tp_name () seen)
+       SMap.empty tps)
+
 (* 非修飾名 n が、エイリアスの表にも宣言表にもなかったときの診断メッセージを作る。
    メッセージは引数の有無によらず同じである(W と W[A] の両方)。
    スコープの外の module に同名の型があれば、修飾名の候補を添える。
@@ -2919,9 +2933,11 @@ and elab_exp' env level eff node e =
       in
       go es
   | T.Let (b, body) ->
+      check_dup_tparams (snd b).T.lb_tparams;
       let env2 = elab_binding env level eff b in
       elab_exp env2 level eff body
   | T.LetRec (bs, body) ->
+      List.iter (fun ((_, b) : T.let_binding) -> check_dup_tparams b.T.lb_tparams) bs;
       let env2 = elab_rec_bindings env level eff bs in
       elab_exp env2 level eff body
   | T.Match (scrut, clauses) ->
@@ -6462,6 +6478,16 @@ let check_instance_bodies env inode (i : T.instance_decl') =
    パラメータを、書いた形のカインドと違うカインドの位置で使った宣言は、
    1b(newtype)かパス 2(型エイリアス)が本体を読むときに、その位置で型エラーになる。
 
+   1 個の型パラメータのリストの中での名前の重複も、宣言ごとに 1a の始めで拒否する(`check_decl_tparams`)。
+   調べるのは、型の宣言だけでなく、`let`、`let rec`、`extern`、クラスのメソッド、
+   インスタンスの前提とメソッドのリストである。
+   ほかのパスは、重複のないリストだけを読む。
+   1c の `signature_of_binding` は型エラーを捨てるので、
+   本体を推論するパス 2 で初めて調べると、別の診断が先に出ることがある。
+   局所の `let` と `let rec` のリストは、`elab_exp` がその束縛を読む前に調べる。
+   クラスパラメータと `effect` の型パラメータのリストは調べない。
+   2 個以上のクラスパラメータと、`effect` の型パラメータは、重複がなくても 1b が拒否するからである。
+
    **1b**：コンストラクタ、操作、メソッドを登録する。
    型の本体を精緻化して宣言表に登録するのは、このパスである。
    1a が終わっているので、カインドは宣言の順序に依存しない。
@@ -6557,6 +6583,23 @@ let no_param_constraints what (tparams : type_param list) =
         type_error (what ^ " の型パラメータ " ^ tp.tp_name ^ " には型クラスの制約を書けません"))
     tparams
 
+(* 宣言 1 つに書いた型パラメータのリストのそれぞれを、check_dup_tparams で調べる。
+   インスタンスでは、前提のリストと、本体のメソッドのリストを調べる。
+   メソッドの本体の中の局所の束縛は、elab_exp が調べる *)
+let rec check_decl_tparams ((_, d) : T.decl) =
+  let binding ((_, b) : T.let_binding) = check_dup_tparams b.T.lb_tparams in
+  match d with
+  | T.DType t -> check_dup_tparams t.T.ta_params
+  | T.DNewtype n -> check_dup_tparams n.T.nt_params
+  | T.DLet b -> binding b
+  | T.DLetRec bs -> List.iter binding bs
+  | T.DExtern ex -> check_dup_tparams ex.T.ex_tparams
+  | T.DClass c -> List.iter (fun (v : T.class_val) -> check_dup_tparams v.T.cv_tparams) c.T.cls_vals
+  | T.DInstance i ->
+      check_dup_tparams i.T.ins_tparams;
+      List.iter check_decl_tparams i.T.ins_body
+  | _ -> ()
+
 (* パス 1c のシグネチャの辞書パラメータと、パス 2 で決めた束縛の型の辞書パラメータが、
    位置とクラスで一致することを検査する。
    前方参照の穴はシグネチャの正準順で、束縛の辞書パラメータは本体の型の正準順で並ぶ。
@@ -6568,11 +6611,13 @@ let check_signature_dicts node fn_ty sg =
 
 let process_decls ?(toplevel_extra = []) env ~emit decls =
   let eff0 = toplevel_eff ~extra:toplevel_extra () in
-  (* パス 1a: 型エイリアスと、newtype の名前とカインドと、effect の名前を登録する *)
+  (* パス 1a: 型エイリアスと、newtype の名前とカインドと、effect の名前を登録する。
+     型パラメータの重複は、宣言ごとに、登録の前に調べる *)
   List.iter
     (fun ((_, d) as node : T.decl) ->
       at_node node @@ fun () ->
       with_decl_module node @@ fun () ->
+      check_decl_tparams node;
       match d with
       | T.DType t ->
           no_param_constraints ("型エイリアス " ^ Type.display t.T.ta_name) t.T.ta_params;
