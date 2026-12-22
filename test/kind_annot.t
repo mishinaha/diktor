@@ -967,3 +967,138 @@ getx の `S: RecordRow` は注釈で、`w: RecordRow` は newtype の RecordRow 
   _ : {}
   ! typeclass.kel:5:14: 型エラー: String は Type のインスタンスではありません
   [1]
+
+VariantRow と Row
+=================
+
+VariantRow は、ヴァリアント型の行のカインドの注釈である。newtype、型エイリアス、関数、メソッド、extern の型パラメータに書ける。
+VariantRow のパラメータへの型引数の {} は、ヴァリアントの空の行である(variant):
+
+  $ cat > variant.kel <<'KEL'
+  > newtype V[Q: VariantRow] = MkV(#Z | Q)
+  > type Or[Q: VariantRow] = #A(Int32) | Q
+  > let get[Q: VariantRow](x: Or[Q]): Int32 = x match { case #A(n) => n case _ => 0 }
+  > type class Tag[A] { val tag[Q: VariantRow]: (A, #A | Q) => Int32 }
+  > extern "C" let c_tag[Q: VariantRow](x: #A | Q): Int32
+  > let v: V[{}] = MkV(#Z)
+  > let w: Or[{}] = #A(3)
+  > echoln(show(get(w) + get(#B)))
+  > KEL
+  $ diktor --type-check variant.kel
+  get : (#A(Int32) | R1) => Int32
+  c_tag : (#A | R1) => Int32 @ {Blocking}
+  v : V[{}]
+  w : #A(Int32)
+  _ : {}
+
+VariantRow のパラメータは、レコード型の extends の右、エフェクト行の位置、値の型の位置に書けない(varrec、vareff、varval)。
+注釈のない newtype と型エイリアスのパラメータをヴァリアント型の末尾に書いたときは、VariantRow の注釈を案内する(varnone)。
+データの行に名前を付ける型エイリアスは書けない(varalias)。制約の並びには入れられない(varplus):
+
+  $ cat > varrec.kel <<'KEL'
+  > newtype Bad[Q: VariantRow] = Bad({x: Int32 extends Q})
+  > KEL
+  $ diktor --type-check varrec.kel
+  ! varrec.kel:1:34: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): Q
+  [1]
+  $ cat > vareff.kel <<'KEL'
+  > newtype Bad[Q: VariantRow] = Bad(() => Unit @ Q)
+  > KEL
+  $ diktor --type-check vareff.kel
+  ! vareff.kel:1:47: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): Q
+  [1]
+  $ cat > varval.kel <<'KEL'
+  > newtype Bad[Q: VariantRow] = Bad(Q)
+  > KEL
+  $ diktor --type-check varval.kel
+  ! varval.kel:1:34: 型エラー: コンストラクタ Bad のフィールドの型のカインドが Type ではありません: R1 :: VariantRow
+  [1]
+  $ cat > varnone.kel <<'KEL'
+  > newtype Bad[Q] = Bad(#A | Q)
+  > KEL
+  $ diktor --type-check varnone.kel
+  ! varnone.kel:1:22: 型エラー: 型パラメータ Q のカインドは Type なので、ヴァリアントの行の位置には書けません(ヴァリアントの行のパラメータは、束縛子に Q: VariantRow と書いてください)
+  [1]
+  $ cat > varalias.kel <<'KEL'
+  > type Bad[Q: VariantRow] = Q
+  > KEL
+  $ diktor --type-check varalias.kel
+  ! varalias.kel:1:27: 型エラー: Type エイリアス Bad の本体のカインドが Type ではありません: ς1 :: VariantRow(ヴァリアントの行に名前を付ける型エイリアスは書けません)
+  [1]
+  $ cat > varplus.kel <<'KEL'
+  > let f[Q: VariantRow + Show](x: #A | Q): Int32 = 1
+  > KEL
+  $ diktor --type-check varplus.kel
+  ! varplus.kel:1:5: 型エラー: 型パラメータ Q のカインドの注釈 VariantRow は、型クラスの制約と + で並べて書けません(カインドの注釈は 1 語だけで書きます)
+  [1]
+
+型エイリアスの結果を VariantRow と注釈した宣言と、VariantRow という名前の型クラスの宣言は、型エラーになる(varres、varcls):
+
+  $ cat > varres.kel <<'KEL'
+  > type E: VariantRow = {}
+  > KEL
+  $ diktor --type-check varres.kel
+  ! varres.kel:1:1: 型エラー: 型エイリアス E の結果のカインドの注釈に VariantRow は書けません(書けるのは Type、EffectRow です)
+  [1]
+  $ cat > varcls.kel <<'KEL'
+  > type class VariantRow[A] { val m: (A) => Int32 }
+  > KEL
+  $ diktor --type-check varcls.kel
+  ! varcls.kel:1:1: 型エラー: VariantRow はカインドの注釈に使う語です(EffectRow、RecordRow、VariantRow、Region という名前の型クラスは宣言できません)
+  [1]
+
+Row はカインドの注釈の語ではなく、普通の名前である。制約の位置に書くと、型クラスの名前として読む。
+newtype と型エイリアスのパラメータ(oldnew、oldalias)、関数、メソッド、extern の型パラメータ(oldfn、oldmethod、oldextern)、
+型エイリアスの結果(oldres)のどれでも、型エラーになる:
+
+  $ cat > oldnew.kel <<'KEL'
+  > newtype N[R: Row] = N({a: Int32 extends R})
+  > KEL
+  $ diktor --type-check oldnew.kel
+  ! oldnew.kel:1:1: 型エラー: newtype N の型パラメータ R には型クラスの制約を書けません
+  [1]
+  $ cat > oldalias.kel <<'KEL'
+  > type T[R: Row] = {a: Int32 extends R}
+  > KEL
+  $ diktor --type-check oldalias.kel
+  ! oldalias.kel:1:1: 型エラー: 型エイリアス T の型パラメータ R には型クラスの制約を書けません
+  [1]
+  $ cat > oldfn.kel <<'KEL'
+  > let f[R: Row](x: {a: Int32 extends R}): Int32 = x.a
+  > KEL
+  $ diktor --type-check oldfn.kel
+  ! oldfn.kel:1:5: 型エラー: 未知のクラス: Row
+  [1]
+  $ cat > oldmethod.kel <<'KEL'
+  > type class C[A] { val m[R: Row]: (A, {extends R}) => Int32 }
+  > KEL
+  $ diktor --type-check oldmethod.kel
+  ! oldmethod.kel:1:1: 型エラー: 未知のクラス: Row
+  [1]
+  $ cat > oldextern.kel <<'KEL'
+  > extern "C" let c_f[R: Row](x: {a: Int32 extends R}): Int32
+  > KEL
+  $ diktor --type-check oldextern.kel
+  ! oldextern.kel:1:1: 型エラー: 未知のクラス: Row
+  [1]
+  $ cat > oldres.kel <<'KEL'
+  > type E: Row = {}
+  > KEL
+  $ diktor --type-check oldres.kel
+  ! oldres.kel:1:1: 型エラー: 型エイリアス E の結果のカインドの注釈に Row は書けません(書けるのは Type、EffectRow です)
+  [1]
+
+Row という名前の型クラスは宣言でき、`[A: Row]` はその型クラスの制約になる(rowclass):
+
+  $ cat > rowclass.kel <<'KEL'
+  > type class Row[A] { val width: (A) => Int32 }
+  > type instance Row[String] { let width(s) = 7 }
+  > let twice[A: Row](x: A): Int32 = width(x) + width(x)
+  > echoln(show(twice("ab")))
+  > echoln(show(twice(1)))
+  > KEL
+  $ diktor --type-check rowclass.kel
+  twice : [A: Row] (A) => Int32
+  _ : {}
+  ! rowclass.kel:5:13: 型エラー: Int32 は Row のインスタンスではありません
+  [1]

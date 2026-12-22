@@ -646,3 +646,163 @@ module の外から見えないエイリアスを書いたときは、位置の�
   $ diktor rowargrec.kel
   ! rowargrec.kel:3:10: 型エラー: 型構成子 Rec の第1引数のカインドが一致しません: RecordRow を期待しましたが {b: Int32} は Type です
   [1]
+
+1 個の型パラメータを、レコード型の行とヴァリアント型の行の両方に使う宣言は、どの種類の宣言でも型エラーになる。
+関数(bothfn)、レコードの行をヴァリアントの行へ移す関数(trans)と逆向き(transrev)、クラスのメソッド(bothmethod)、
+extern(bothextern)、型エイリアス(bothalias)、newtype(bothnew):
+
+  $ cat > bothfn.kel <<'KEL'
+  > let h[O](x: {a: Int32 extends O}, y: #A | O): Int32 = x.a
+  > KEL
+  $ diktor --type-check bothfn.kel
+  ! bothfn.kel:1:38: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): O
+  [1]
+  $ cat > trans.kel <<'KEL'
+  > let trans[R](r: {extends R}): #OK | R = #OK
+  > let u = trans({x = 42})
+  > let y = u match { case #OK => 42 }
+  > KEL
+  $ diktor --type-check trans.kel
+  ! trans.kel:1:31: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > transrev.kel <<'KEL'
+  > let rest[R](r: {extends R}, v: #OK | R): {extends R} = r
+  > KEL
+  $ diktor --type-check transrev.kel
+  ! transrev.kel:1:32: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothmethod.kel <<'KEL'
+  > type class C[A] { val m[R]: (A, {extends R}) => #K | R }
+  > KEL
+  $ diktor --type-check bothmethod.kel
+  ! bothmethod.kel:1:49: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothextern.kel <<'KEL'
+  > extern "prim" let foo[R](x: {extends R}, y: #A | R): Int32
+  > KEL
+  $ diktor --type-check bothextern.kel
+  ! bothextern.kel:1:45: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothalias.kel <<'KEL'
+  > type B[R: RecordRow] = ({a: Int32 extends R}, #A | R)
+  > KEL
+  $ diktor --type-check bothalias.kel
+  ! bothalias.kel:1:47: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothnew.kel <<'KEL'
+  > newtype Both[R: VariantRow] = Both(#A | R, {a: Int32 extends R})
+  > KEL
+  $ diktor --type-check bothnew.kel
+  ! bothnew.kel:1:44: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+
+本体で使わないパラメータも、書いた語のカインドを持つ。RecordRow のパラメータを持つ Ph は、ヴァリアントの行と組にできない(bothphantom)。
+行を直接書かず、型引数だけで両方に使う形も同じである(bothargs):
+
+  $ cat > bothphantom.kel <<'KEL'
+  > newtype Ph[R: RecordRow] = MkPh
+  > let pr[R](p: Ph[R], r: {extends R}): Int32 = 1
+  > let pv[R](p: Ph[R], v: #A | R): Int32 = 1
+  > KEL
+  $ diktor --type-check bothphantom.kel
+  pr : (Ph[R1], {extends R1}) => Int32
+  ! bothphantom.kel:3:24: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothargs.kel <<'KEL'
+  > newtype Ph[R: RecordRow] = MkPh
+  > newtype Pv[R: VariantRow] = MkPv
+  > let conv[R](p: Ph[R]): Pv[R] = MkPv
+  > KEL
+  $ diktor --type-check bothargs.kel
+  ! bothargs.kel:3:27: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+
+本体の中の注釈で、外側の型パラメータを両方の行に使う形も型エラーになる。関数の本体の let(bothlet)と fn(bothlam)、
+インスタンスのメソッドの本体(bothinst):
+
+  $ cat > bothlet.kel <<'KEL'
+  > let f[R](r: Int32) = {
+  >   let g(x: #A | R): Int32 = 1
+  >   let h(x: {extends R}): Int32 = 1
+  >   2
+  > }
+  > KEL
+  $ diktor --type-check bothlet.kel
+  ! bothlet.kel:3:12: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothlam.kel <<'KEL'
+  > let f[R](r: {extends R}) = {
+  >   let g = fn(x: #A | R) => 1
+  >   2
+  > }
+  > KEL
+  $ diktor --type-check bothlam.kel
+  ! bothlam.kel:2:17: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+  $ cat > bothinst.kel <<'KEL'
+  > newtype Rec[R: RecordRow] = Rec({a: Int32 extends R})
+  > type class Sz[A] { val sz: (A) => Int32 }
+  > type instance [R] Sz[Rec[_]] {
+  >   let sz(x) = {
+  >     let y: Rec[R] = x
+  >     let g(v: #A | R): Int32 = 1
+  >     1
+  >   }
+  > }
+  > KEL
+  $ diktor --type-check bothinst.kel
+  ! bothinst.kel:6:14: 型エラー: 行の種類が合いません(エフェクト行、レコードの行、ヴァリアントの行は別のカインドです): R
+  [1]
+
+型パラメータを 2 個に分ければ、どの形も型検査に通る(splitall)。
+trans を分けた形では、渡したレコードのフィールドは、結果のヴァリアント型に現れない。#OK だけの match に警告は出ず、
+関数をフィールドに持つレコードを渡しても、match で行が閉じた結果を == で比べられる(splittrans):
+
+  $ cat > splitall.kel <<'KEL'
+  > let h[O, Q](x: {a: Int32 extends O}, y: #A | Q): Int32 = x.a
+  > let rest[R, Q](r: {extends R}, v: #OK | Q): {extends R} = r
+  > type class C[A] { val m[R, Q]: (A, {extends R}) => #K | Q }
+  > type instance C[Int32] { let m(n, r) = #K }
+  > extern "prim" let foo[R, Q](x: {extends R}, y: #A | Q): Int32
+  > type B[R: RecordRow, Q: VariantRow] = ({a: Int32 extends R}, #A | Q)
+  > newtype Both[R: RecordRow, Q: VariantRow] = Both(#A | Q, {a: Int32 extends R})
+  > newtype Ph[R: RecordRow] = MkPh
+  > newtype Pv[Q: VariantRow] = MkPv
+  > let pr[R](p: Ph[R], r: {extends R}): Int32 = 1
+  > let pv[Q](p: Pv[Q], v: #A | Q): Int32 = 1
+  > let conv[R, Q](p: Ph[R]): Pv[Q] = MkPv
+  > let b(x: B[{}, {}]): Int32 = x._0.a
+  > let body[R, Q](r: Int32) = {
+  >   let g(x: #A | Q): Int32 = 1
+  >   let k(x: {extends R}): Int32 = 2
+  >   g(#A) + r
+  > }
+  > echoln(show(h({a = 1, z = 0}, #B) + b(({a = 10}, #A)) + body(100)))
+  > KEL
+  $ diktor --type-check splitall.kel
+  h : ({a: Int32 extends R1}, #A | R2) => Int32
+  rest : ({extends R1}, #OK | R2) => {extends R1}
+  foo : ({extends R1}, #A | R2) => Int32
+  pr : (Ph[R1], {extends R1}) => Int32
+  pv : (Pv[R1], #A | R1) => Int32
+  conv : (Ph[R1]) => Pv[R2]
+  b : (({a: Int32}, #A)) => Int32
+  body : (Int32) => Int32
+  _ : {}
+  $ cat > splittrans.kel <<'KEL'
+  > let trans[R, Q](r: {extends R}): #OK | Q = #OK
+  > let u = trans({x = 42})
+  > let y = u match { case #OK => 42 }
+  > let w = trans({f = fn(n: Int32) => n})
+  > let z = w match { case #OK => 1 }
+  > echoln(show(y + z) + show(w == w))
+  > KEL
+  $ diktor --type-check splittrans.kel
+  trans : ({extends R1}) => #OK | R2
+  u : #OK | _R1
+  y : Int32
+  w : #OK | _R1
+  z : Int32
+  _ : {}
+  $ diktor splittrans.kel
+  43true
