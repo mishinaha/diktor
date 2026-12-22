@@ -2,7 +2,7 @@
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
-トップレベルの関数。後ろの宣言の型エラーや、同じ宣言のほかの型エラーより先に報告する:
+トップレベルの関数。前後の宣言の本体の型エラーや、同じ宣言のほかの型エラーより先に報告する:
 
   $ cat > let.kel <<'KEL'
   > let f[A, A](x: A): A = x
@@ -297,3 +297,12 @@
   ! <stdin>:5:14: 型エラー: 型パラメータ A が二重に宣言されています
   _ : F[Int32] = Mk(2)
   ! <stdin>:8:12: 型エラー: 型パラメータ B が二重に宣言されています
+
+クラスパラメータが 1 個でない型クラスでは、メソッドのリストに重複があっても、クラスパラメータの個数の診断を報告する:
+
+  $ cat > classparam2.kel <<'KEL'
+  > type class C[A, A] { val m[B, B]: (A, B) => A }
+  > KEL
+  $ diktor classparam2.kel; echo "exit: $?"
+  ! classparam2.kel:1:1: 型エラー: type class のパラメータは1個です(多パラメータ型クラスは意図的に排除、sample.kel:356)
+  exit: 1
