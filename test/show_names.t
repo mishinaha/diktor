@@ -328,3 +328,69 @@ newtype B を宣言した入力は型エラーになるので、その前後で�
   _ : (_B, _C) => (_B, _C) = <fn>
   _ : (_C, _D) => (_C, _D) = <fn>
   _ : (_A, _B) => (_A, _B) = <fn>
+
+## ヴァリアントの行、リージョン、型構成子の変数
+
+ヴァリアントの行の変数も、レコードの行やエフェクトの行と同じ並び(R1、R2、…)から名前を採り、
+newtype、エフェクト、型クラスのどの宣言の綴りも飛ばす。
+リージョンの変数の名前(h)は小文字なので、宣言と重ならない:
+
+  $ cat > sn_variant.kel <<'EOF'
+  > newtype R1 = MkR1
+  > effect R2 = { opr: () => Unit }
+  > type class R3[T] { val m: (T) => T }
+  > let v[Q: VariantRow](x: #A | #B(R1) | Q): #A | #B(R1) | Q = x
+  > let h[r: Region](x: Ref[r, Int32]): Ref[r, Int32] = x
+  > EOF
+  $ diktor --type-check sn_variant.kel
+  v : (#A | #B(R1) | R4) => #A | #B(R1) | R4
+  h : (Ref[h, Int32]) => Ref[h, Int32]
+
+型構成子の変数の名前(F、G、H、F1、…)は、型クラス、エフェクト、module の中の型エイリアスと、
+その module の名前の綴りを飛ばす。F、G、H と H1 が宣言されているので、3 つの変数は F1、G1、F2 になる:
+
+  $ cat > sn_ctor.kel <<'EOF'
+  > type class F[T] { val m: (T) => T }
+  > effect G = { opg: () => Unit }
+  > module H1 {
+  >   pub type H = Int32
+  > }
+  > let g[M[_], N[_], O[_], X](x: M[X], y: N[X], z: O[X]): M[X] = x
+  > let k[M[_], X: F](x: M[X]): M[X] = x
+  > EOF
+  $ diktor --type-check sn_ctor.kel
+  g : (F1[A], G1[A], F2[A]) => F1[A]
+  k : [A: F] (F1[A]) => F1[A]
+
+## import していないファイルの型クラスとエフェクト
+
+import していない型クラス(A)とエフェクト(B、R1)も、pub でない型クラス(C)も避ける:
+
+  $ mkdir sn_far
+  $ cat > sn_far/lib.kel <<'EOF'
+  > pub type class A[T] { val m: (T) => T }
+  > pub effect B = { opb: () => Unit }
+  > type class C[T] { val n: (T) => T }
+  > effect R1 = { opr: () => Unit }
+  > pub let one: Int32 = 1
+  > EOF
+  $ printf '%s\n' 'from "./lib" import one' 'let id[T](x: T): T = x' 'let ap[E](f: () => Unit @ E): Unit @ E = f()' 'let bad: Int32 = id' > sn_far/main.kel
+  $ diktor --type-check sn_far/main.kel
+  id : (D) => D
+  ap : (() => {} @ R2) => {} @ R2
+  ! sn_far/main.kel:4:5: 型エラー: 注釈された型を満たしません(型が一致しません: Int32 と (_D) => _D)
+  [1]
+
+## 対話的な実行での型クラスとエフェクト
+
+対話的な実行でも、入力が宣言した型クラスとエフェクトの名前を避ける:
+
+  $ diktor --repl <<'EOF2'
+  > type class A[T] { val m: (T) => T }; let k[T: A](x: T): T = A.m(x)
+  > effect B = { opb: () => Unit }; effect R1 = { opr: () => Unit }
+  > let ap[E](f: () => Unit @ E): Unit @ E = f()
+  > fn(x, y) => (x, y)
+  > EOF2
+  k : [B: A] (B) => B = <fn>
+  ap : (() => {} @ R2) => {} @ R2 = <fn>
+  _ : (_C, _D) => (_C, _D) = <fn>
