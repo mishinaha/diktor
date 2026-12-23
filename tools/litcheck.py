@@ -14,11 +14,15 @@ FILE を省くと lib/*.ml、lib/parser.mly、lib/prelude.kel、bin/main.ml を�
           prelude.kel に埋め込みの終端 |prelude} が無いか
   block   列 0 の記事ブロックの継続行が空白 3 個で始まるか(tools/weave.awk の前提)
   width   表の行を除くコメント行が表示幅 120 桁に収まるか
+  secref  文字列リテラルの中の節番号 § が「LangSpec §N」の形(続く番号は「、§N」)で書いてあり、
+          N が親リポジトリの doc/LangSpec.md の見出しの番号にあるか。
+          利用者に見せる診断が、文書名のない節番号や、もうない節を指さないためである。
+          doc/LangSpec.md が無い場所(Diktor だけを取り出したとき)では、形だけを調べる
   marker  コメントの本文に、経緯の記述、裁定などの番号、です・ます体、空虚な語が
           残っていないか。「」とバッククォートとコードブロックの中は調べない。
           目安の警告で、終了コードには影響しない
 
-code / lex / block / width のどれかが失敗すると、終了コードは 1 になる。
+code / lex / block / width / secref のどれかが失敗すると、終了コードは 1 になる。
 """
 import argparse
 import glob
@@ -31,6 +35,9 @@ import unicodedata
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_FILES = ["lib/*.ml", "lib/parser.mly", "lib/prelude.kel", "bin/main.ml"]
 HARD_WIDTH = 120
+LANGSPEC = os.path.join(os.path.dirname(ROOT), "doc", "LangSpec.md")
+SECREF_RE = re.compile(r"LangSpec §([0-9]+(?:\.[0-9]+)*)((?:、§[0-9]+(?:\.[0-9]+)*)*)")
+HEADING_RE = re.compile(r"^#{2,6} ([0-9]+(?:\.[0-9]+)*)\. ", re.M)
 
 CHAR_RE = re.compile(
     r"'(?:\\[\\'\"ntbr ]|\\[0-9]{3}|\\x[0-9a-fA-F]{2}|\\o[0-7]{3}|\\u\{[0-9a-fA-F]+\}|[^\\'\n])'"
@@ -54,8 +61,10 @@ def display_width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
-def lex_ocaml(src):
+def lex_ocaml(src, strings=None):
     """OCaml / menhir のソースを字句解析し、(コード, コメントの列, 字句の問題の列) を返す。
+
+    strings にリストを渡すと、コメントの外の文字列リテラルと引用文字列を (開始行, 本文) で足す。
 
     コードはコメントを空白 1 個に置き換えた文字列、コメントの列は (開始行, 本文) である。
     文字列リテラル、引用文字列 {id|…|id}、文字リテラルの中の (* は数えない。
@@ -137,11 +146,17 @@ def lex_ocaml(src):
         prev = src[pos - 1] if pos > 0 else " "
         after_ident = prev.isalnum() or prev in "_'"
         if c == '"':
+            start_line = line
             code.append(read_string())
+            if strings is not None:
+                strings.append((start_line, code[-1]))
             continue
         m = QSTR_OPEN.match(src, pos)
         if m and not after_ident:
+            start_line = line
             code.append(read_quoted(m))
+            if strings is not None:
+                strings.append((start_line, code[-1]))
             continue
         if c == "'" and not after_ident:
             m = CHAR_RE.match(src, pos)
@@ -257,6 +272,39 @@ def check_markers(comments):
     return hits
 
 
+def langspec_sections():
+    """doc/LangSpec.md の見出しの番号の集合を返す。ファイルが無ければ None を返す。"""
+    if not os.path.exists(LANGSPEC):
+        return None
+    with open(LANGSPEC, encoding="utf-8") as f:
+        return set(HEADING_RE.findall(f.read()))
+
+
+def check_secrefs(strings, sections):
+    """文字列リテラルの中の § を調べ、(節番号の参照の個数, 問題の列) を返す。
+
+    「LangSpec §N」と、それに続く「、§N」のほかの § は、形の問題として報告する。
+    sections が None でなければ、N がその集合にあることも調べる。
+    """
+    count = 0
+    problems = []
+    for ln, text in strings:
+        total = text.count("§")
+        if total == 0:
+            continue
+        seen = 0
+        for m in SECREF_RE.finditer(text):
+            nums = [m.group(1)] + [x for x in m.group(2).split("、§") if x]
+            seen += len(nums)
+            for num in nums:
+                if sections is not None and num not in sections:
+                    problems.append("%d 行: LangSpec に §%s の見出しがない" % (ln, num))
+        count += seen
+        if seen != total:
+            problems.append("%d 行: 文字列の中の § が「LangSpec §N」の形でない" % ln)
+    return count, problems
+
+
 def repo_path(path):
     return os.path.relpath(os.path.abspath(path), ROOT)
 
@@ -272,7 +320,7 @@ def old_source(path, base, old_file):
     return r.stdout
 
 
-def check_file(path, base, old_file, quiet):
+def check_file(path, base, old_file, quiet, sections):
     name = repo_path(path) if not old_file else path
     with open(path, encoding="utf-8") as f:
         new = f.read()
@@ -280,9 +328,13 @@ def check_file(path, base, old_file, quiet):
     if old is None:
         print("[%s] %s に同じファイルがない" % (name, base))
         return False
-    lex = lex_kel if path.endswith(".kel") else lex_ocaml
-    old_code, _, _ = lex(old)
-    new_code, comments, lex_errors = lex(new)
+    strings = []
+    if path.endswith(".kel"):
+        old_code, _, _ = lex_kel(old)
+        new_code, comments, lex_errors = lex_kel(new)
+    else:
+        old_code, _, _ = lex_ocaml(old)
+        new_code, comments, lex_errors = lex_ocaml(new, strings)
     ok = True
     status = []
     details = []
@@ -313,6 +365,13 @@ def check_file(path, base, old_file, quiet):
         ok = False
         status.append("width: %d 行" % len(wide))
         details.append("  %d 桁を超える行: %s" % (HARD_WIDTH, ", ".join(map(str, wide[:20]))))
+    refs, bad_refs = check_secrefs(strings, sections)
+    if bad_refs:
+        ok = False
+        status.append("secref: %d 件" % len(bad_refs))
+        details.extend("  " + e for e in bad_refs)
+    elif refs:
+        status.append("secref: %d 個%s" % (refs, "" if sections is not None else "(形だけ)"))
     hits = check_markers(comments)
     status.append("marker: %d 件" % len(hits))
 
@@ -336,9 +395,10 @@ def main():
     files = a.files or [f for pat in DEFAULT_FILES for f in sorted(glob.glob(os.path.join(ROOT, pat)))]
     if a.old and len(files) != 1:
         p.error("--old は FILE を 1 つだけ渡すときに使う")
+    sections = langspec_sections()
     ok = True
     for f in files:
-        ok = check_file(f, a.base, a.old, a.quiet) and ok
+        ok = check_file(f, a.base, a.old, a.quiet, sections) and ok
     sys.exit(0 if ok else 1)
 
 
