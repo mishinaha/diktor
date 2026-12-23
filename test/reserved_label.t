@@ -414,3 +414,97 @@ _ と数字だけでない名前は、エフェクト行にフィールドを書
   $ diktor rl_block.kel; echo "exit: $?"
   3
   exit: 0
+
+## 型引数の位置の波括弧
+
+VariantRow のパラメータに渡す型引数に書いた波括弧の型も、同じ構文エラーになる:
+
+  $ cat > rl_ty_varg.kel <<'EOF'
+  > newtype V[Q: VariantRow] = MkV(Int32)
+  > let g(v: V[{_0: Int32}]): Int32 = 1
+  > echoln("ok")
+  > EOF
+  $ diktor rl_ty_varg.kel; echo "exit: $?"
+  rl_ty_varg.kel:2:13: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+
+## 入れ子のレコード
+
+フィールドを読み終えるのは、内側のレコードが先である。
+内側と外側の両方に書いたときは、内側のラベルを報告する:
+
+  $ cat > rl_nest.kel <<'EOF'
+  > let r = {_0 = {_1 = 1}}
+  > EOF
+  $ diktor rl_nest.kel; echo "exit: $?"
+  rl_nest.kel:1:16: 構文エラー: レコードのラベルに _1 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_nest2.kel <<'EOF'
+  > let r = {x = {_1 = 1}, _0 = 2}
+  > EOF
+  $ diktor rl_nest2.kel; echo "exit: $?"
+  rl_nest2.kel:1:15: 構文エラー: レコードのラベルに _1 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_nest_ty.kel <<'EOF'
+  > let f(r: {_0: {_1: Int32}}): Int32 = 1
+  > EOF
+  $ diktor rl_nest_ty.kel; echo "exit: $?"
+  rl_nest_ty.kel:1:16: 構文エラー: レコードのラベルに _1 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_nest_pat.kel <<'EOF'
+  > let {_0 = {_1 = a}} = 1
+  > EOF
+  $ diktor rl_nest_pat.kel; echo "exit: $?"
+  rl_nest_pat.kel:1:12: 構文エラー: レコードのラベルに _1 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+
+## 閉じていない波括弧
+
+フィールドを読み終えた後で波括弧が閉じない形は、ラベルを報告する:
+
+  $ cat > rl_open1.kel <<'EOF'
+  > let f(r: {_0: Int32 ]): Int32 = 1
+  > EOF
+  $ diktor rl_open1.kel; echo "exit: $?"
+  rl_open1.kel:1:11: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_open2.kel <<'EOF'
+  > let r = {_0 = 1, ]
+  > EOF
+  $ diktor rl_open2.kel; echo "exit: $?"
+  rl_open2.kel:1:10: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_open3.kel <<'EOF'
+  > newtype P(_0: Int32 ]
+  > EOF
+  $ diktor rl_open3.kel; echo "exit: $?"
+  rl_open3.kel:1:11: 構文エラー: コンストラクタのフィールドの名前に _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+
+式とパターンのフィールドは、右辺の続きを書けるあいだは読み終えていない。
+右辺のすぐ後ろのトークンが誤りのときは、そちらを報告する:
+
+  $ cat > rl_open4.kel <<'EOF'
+  > let r = {_0 = 1 ]
+  > EOF
+  $ diktor rl_open4.kel; echo "exit: $?"
+  rl_open4.kel:1:17: 構文エラー: 付近のトークンを確認してください
+  exit: 2
+  $ cat > rl_open5.kel <<'EOF'
+  > let {_0 = a ] = 1
+  > EOF
+  $ diktor rl_open5.kel; echo "exit: $?"
+  rl_open5.kel:1:13: 構文エラー: 付近のトークンを確認してください
+  exit: 2
+
+## 型エラーとの順序
+
+構文エラーなので、ラベルより前の行に型エラーがあっても、ラベルを報告する:
+
+  $ cat > rl_tyerr.kel <<'EOF'
+  > let z: Int32 = "s"
+  > let r = {_0 = 1}
+  > EOF
+  $ diktor rl_tyerr.kel; echo "exit: $?"
+  rl_tyerr.kel:2:10: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
