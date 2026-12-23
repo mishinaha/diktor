@@ -104,7 +104,8 @@ module T = Tree.Tree
 
    `ipat` について、次の 2 つが成り立つ。
    `ICtor` の第 2 引数は、フィールドの宣言順に並んでいる。
-   `IRecord` の第 2 引数は閉じたパターンかどうかを表し、反例の表示にだけ使う。 *)
+   `IRecord` の第 2 引数は閉じたパターンかどうかを表し、反例の表示にだけ使う。
+   反例では、その位置の型の行の末尾が空の行のときに真にする(§10.8)。 *)
 
 (* 数値リテラルの比較に使うキー(§10.3)。
    整数の形は、Int32 と Int64 のそれぞれで読んだ値を持つ。
@@ -517,9 +518,29 @@ let complete_sig ty =
    この不変条件が破れたら、内部エラーになる。
    反例の表示のためだけに、この場合に備えた分岐を追加することはしない。
 
-   `IRecord` の第 2 引数を `true`(閉じている)にするのは、
-   反例として表示するレコードが、常にすべてのフィールドを書いたものだからである。
-   この `true` が、§10.12 でレコードをタプルの形で表示する条件の 1 つを満たす。 *)
+   `IRecord` の第 2 引数には、呼び出し元が `~closed` で渡した値を置く。
+   呼び出し元の `missing` は、その列の型を `record_closed` で調べて渡す。
+   `record_closed` は、レコード型の行の末尾が空の行なら真を返す。
+   末尾が行変数なら、注釈で固定された行変数、一般化された行変数、未束縛の単一化変数のどれでも偽を返す。
+   閉じた行の反例は、すべてのフィールドを書いたレコードである。
+   これが、§10.12 でレコードをタプルの形で表示する条件の 1 つを満たす。
+   開いた行の反例は、検査の時点で分かっているフィールドだけを書いたレコードで、
+   値はほかのフィールドを持っていてもよい。
+   これをタプルの形で表示すると、ソースに書いたときに行を閉じるパターンになる。
+   そのパターンは、注釈で固定された行変数とは型が合わず、
+   注釈のない引数では関数の型を狭める。
+   そこで、開いた行の反例はレコードの記法のまま表示する(§10.12)。
+
+   行が開いているかどうかは、検査の時点の型で決める。
+   未束縛の行変数は、検査の後で、同じ宣言の中の単一化によって空の行に決まることがある。
+   そのときも、反例はレコードの記法のままである。
+   レコードの記法のパターンは閉じた行のレコードにも書けるので、反例としては正しい。
+
+   開閉を `CRecord` に持たせることはしない。
+   `CRecord` は `ctor_of` と `complete_sig` の両方が作り、`List.mem` で比べるので、
+   持たせた値が 2 か所でそろっていなければ、シグネチャが完全かどうかの判定が変わる。
+   `rebuild` の引数にすれば、判定には関わらない。
+   レコード以外のコンストラクタでは、`~closed` を使わない。 *)
 
 (* 先頭の n 個とその残りに分ける。標準ライブラリにはなく、List.filteri などでは書きにくい。
    ws が n より短くても例外を投げない。§10.11 の不変条件が破れたときに、
@@ -533,7 +554,13 @@ let rec split_at n xs =
         let a, b = split_at (n - 1) tl in
         (x :: a, b)
 
-let rebuild c ws =
+(* レコード型の行の末尾が空の行なら真を返す。レコード型でなければ真を返す *)
+let record_closed ty =
+  match repr ty with
+  | TRecord row -> ( match repr (snd (row_fields row)) with TRowEmpty -> true | _ -> false)
+  | _ -> true
+
+let rebuild ~closed c ws =
   match c with
   | CVariant l -> IVariant (l, List.hd ws) :: List.tl ws
   | CData l ->
@@ -542,7 +569,7 @@ let rebuild c ws =
   | CLit l -> ILit l :: ws
   | CRecord ls ->
       let fs, rest = split_at (List.length ls) ws in
-      IRecord (List.combine ls fs, true) :: rest
+      IRecord (List.combine ls fs, closed) :: rest
 
 (* ## 10.9 構造的ヴァリアントの行を閉じる
 
@@ -640,6 +667,31 @@ and close_column col ty0 =
      シグネチャが `None` の型では、小節「整数、浮動小数、文字列の反例」で述べる値か、
      ワイルドカードを置く。
 
+   ### 名前で書けないコンストラクタは置かない
+
+   完全でない列に置くコンストラクタは、`match` の位置から名前で書けるとは限らない。
+   module の非公開の `newtype` の値は、公開の型エイリアスや関数を通って module の外に出る。
+   ほかの単位の `newtype` の値も、型を import していない単位に届く。
+   そのコンストラクタを反例に示しても、ユーザは節に書けない。
+   書けば、可視性のエラーか、未知のコンストラクタのエラーになる。
+
+   そこで、置くコンストラクタが `newtype` のもので、
+   どの節もその列にコンストラクタを書いておらず(`roots` が空)、
+   `Decls.ctor_writable` が偽なら、コンストラクタの代わりにワイルドカードを置く。
+   `roots` が空の列では、どの行もその列がワイルドカードである。
+   `default_matrix` の反例 `w` は残りの列だけで決まっているので、
+   その列の値が何であっても、`_ :: w` に当てはまる値はどの節にも一致しない。
+   したがって、ワイルドカードを置いた反例は正しい。
+
+   `roots` が空でなければ、`ctor_writable` が偽でもコンストラクタを置く。
+   このときワイルドカードを置くと、節が覆っている値まで反例に含めてしまう。
+   コンストラクタを名前で書けるかどうかは所有する型ごとに決まるので、
+   節がその型のコンストラクタを書けたのなら、残りのコンストラクタも書ける。
+
+   `ctor_writable` は、第6章の `current_module` と `current_unit` を読む。
+   `missing` を呼ぶ側は、`match` を書いた位置の module と単位を、この 2 つに設定しておく。
+   検査キューの項目は、追加した時点の値を持ち運ぶ(§10.13)。
+
    ### `Some []` を先に判定する
 
    シグネチャが完全かどうかは `sig_complete` が判定し、§10.11 の `useful` も同じ関数を使う。
@@ -713,7 +765,7 @@ let rec missing rows tys =
         List.find_map
           (fun c ->
             match missing (specialize c ty rows) (sub_types c ty @ tys_tail) with
-            | Some w -> Some (rebuild c w)
+            | Some w -> Some (rebuild ~closed:(record_closed ty) c w)
             | None -> None)
           (Option.get sig_)
       else
@@ -724,7 +776,8 @@ let rec missing rows tys =
               match sig_ with
               | Some s -> (
                   match List.find_opt (fun c -> not (List.mem c roots)) s with
-                  | Some c -> List.hd (rebuild c (List.init (arity c) (fun _ -> IWild)))
+                  | Some (CData d) when roots = [] && not (Decls.ctor_writable d) -> IWild
+                  | Some c -> List.hd (rebuild ~closed:(record_closed ty) c (List.init (arity c) (fun _ -> IWild)))
                   | None -> IWild)
               | None -> (
                   (* シグネチャが None の型(Int32/Int64/Float64/String)では、まだ
@@ -815,6 +868,13 @@ let rec useful rows q tys =
      そうでなければ波括弧のレコード記法で書く。
      `(false, false)` という反例はこの分岐で表示される。
      `{_item = false, _item = false}` と表示すると、ユーザにはタプルの反例だと読み取りにくい。
+
+   どちらも、閉じたレコードだけが対象である。
+   行の末尾が開いているレコードの位置(§10.8)は、ラベルが `_item` だけでも波括弧のレコード記法で書く。
+   `{_item: Boolean extends R}` の反例は `{_item = false}` で、`(false,)` ではない。
+   分かっているフィールドがなければ `{}` と書き、
+   それをペイロードに持つヴァリアントは `#A({})` と書く。
+   sample.kel §4(sample.kel:187)は、開いた行をタプルの表記に戻さないと定めている。
 
    1 要素のタプルは、`(a,)` と末尾にカンマを付けて表示する(sample.kel:182)。
    `(false)` はパターンとしてはグループ化なので、
@@ -1066,18 +1126,24 @@ let rec show_ipat = function
    反例を示す通常のメッセージ(`match が非網羅的です。たとえば` で始まるもの)を出す。
    ガード付きの節だけを持つ `match` も、原因はガードにあるので、通常のメッセージを出す。 *)
 
-type entry = { qe_rows : (T.pat * bool (* ガード付きなら真 *)) list; qe_ty : ty }
+type entry = {
+  qe_rows : (T.pat * bool (* ガード付きなら真 *)) list;
+  qe_ty : ty;
+  qe_module : string option; (* 項目を追加した時点の Decls.current_module *)
+  qe_unit : Decls.unit_id; (* 項目を追加した時点の Decls.current_unit *)
+}
 
 let pending : entry list ref = ref []
 
 (* 項目をリストの先頭に追加する。
    追加した順には、drain が List.rev で戻す。
    末尾に @ で追加すると、項目の数の 2 乗に比例する時間がかかる(§10.13) *)
-let queue rows ty = pending := { qe_rows = rows; qe_ty = ty } :: !pending
+let queue rows ty =
+  pending := { qe_rows = rows; qe_ty = ty; qe_module = !Decls.current_module; qe_unit = !Decls.current_unit } :: !pending
 
 (* 節のない match の項目で、照合対象の型が制約のない未束縛の型変数なら、その変数のレベルを返す。
    それ以外の項目には None を返す *)
-let empty_open_scrutinee { qe_rows; qe_ty } =
+let empty_open_scrutinee { qe_rows; qe_ty; _ } =
   if qe_rows <> [] then None
   else match repr qe_ty with TVar { contents = Unbound i } when i.vcls = [] -> Some i.vlevel | _ -> None
 
@@ -1235,7 +1301,7 @@ let inhabited ty =
     !result
   with Too_many_steps -> inhabited_coarse ty
 
-let check_entry { qe_rows; qe_ty } =
+let check_entry_here { qe_rows; qe_ty; _ } =
   let out = ref [] in
   let all = List.map (fun (p, guarded) -> ([ convert p ], guarded)) qe_rows in
   let unguarded = List.filter_map (fun (r, g) -> if g then None else Some r) all in
@@ -1269,6 +1335,20 @@ let check_entry { qe_rows; qe_ty } =
               ])
       all;
     !out)
+
+(* 項目を、追加した時点の module と単位のもとで検査する。
+   反例に置くコンストラクタを名前で書けるかどうかは、match を書いた位置で決まる(§10.10)。
+   外側の束縛まで遅らせた項目は、別の宣言の drain が検査することがあるので、
+   drain の時点の値は使わない *)
+let check_entry e =
+  let cm = !Decls.current_module and cu = !Decls.current_unit in
+  Decls.current_module := e.qe_module;
+  Decls.current_unit := e.qe_unit;
+  Fun.protect
+    ~finally:(fun () ->
+      Decls.current_module := cm;
+      Decls.current_unit := cu)
+    (fun () -> check_entry_here e)
 
 (* 型 t に型変数 r が現れれば真を返す *)
 let rec mentions_var r t =

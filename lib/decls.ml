@@ -674,13 +674,19 @@ let check_value_visible oid decl =
       type_error (Type.display_of oid ^ " は module " ^ Type.display v.vis_module ^ " の外からは参照できません(pub を付けてください)")
   | _ -> ()
 
+(* 型 owner を、現在の module から参照できれば真を返す。
+   可視性の表に項目のない型(トップレベルの型と標準環境の型)は、どこからでも参照できる *)
+let con_visible_here owner =
+  match Hashtbl.find_opt con_visibility owner with Some v -> visible_here v | None -> true
+
 let check_ctor_visible ctor owner =
   match Hashtbl.find_opt con_visibility owner with
-  | Some v when not (visible_here v) ->
+  | Some _ when con_visible_here owner -> ()
+  | Some v ->
       type_error
         ("コンストラクタ " ^ Type.display_of ctor ^ " は module " ^ Type.display v.vis_module ^ " の外からは参照できません(newtype "
        ^ Type.display_of owner ^ " に pub を付けてください)")
-  | _ -> ()
+  | None -> ()
 
 (* コンストラクタに付けた修飾子を検査する。
    `Q.C` と書けるのは、`Q` が、コンストラクタ `C` を持つ newtype を宣言した module の名前のときだけである。
@@ -829,6 +835,17 @@ type data_info = {
 let datas : (oid, data_info) Hashtbl.t = Hashtbl.create 64
 
 let ctor_owner : (oid, oid) Hashtbl.t = Hashtbl.create 128 (* コンストラクタ名 → データ型名 *)
+
+(* コンストラクタ ctor を、現在の module と単位のパターンに名前で書ければ真を返す。
+   書けるのは、次の 2 つがどちらも成り立つときである。
+   表示名を現在の単位で解決すると ctor 自身になる。
+   所有する型を現在の module から参照できる。
+   第11章がコンストラクタパターンの名前を引く手順と同じ表を引くので、
+   ここで真になるコンストラクタは、その位置に書いても未知の名前にも可視性のエラーにもならない。
+   例外は投げない。第10章が、反例に置くコンストラクタを選ぶときに使う *)
+let ctor_writable ctor =
+  resolve_ctor (Type.intern (Type.display_of ctor)) = ctor
+  && match Hashtbl.find_opt ctor_owner ctor with Some owner -> con_visible_here owner | None -> false
 
 let add_data info =
   if Hashtbl.mem reserved_type_names info.dd_name then
