@@ -877,3 +877,138 @@ f が受け取れる値は Ok だけなので、Err(_) の値は作れない:
   ⚠ match が非網羅的です。たとえば Err(_) が漏れています
   1
   exit: 0
+
+## 行の末尾が開いているレコードの位置の反例
+
+行の末尾が開いているレコードの位置は、ラベルが _item だけでも、タプルの記法にしない。
+タプルの記法のパターンは行を閉じるので、注釈で固定された行変数とは型が合わない:
+
+  $ cat > cxor1.kel <<'KEL'
+  > let one[R](r: {_item: Boolean extends R}): Int32 = r match { case {_item = true} => 1 }
+  > let two[R](r: {_item: Boolean, _item: Boolean extends R}): Int32 =
+  >   r match { case {_item = false} => 1 case {_item = true, _item = false} => 2 }
+  > KEL
+  $ diktor --type-check cxor1.kel
+  one : ({_item: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = false} が漏れています
+  two : ({_item: Boolean, _item: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = true, _item = true} が漏れています
+
+分かっているフィールドがなければ {} と示す:
+
+  $ cat > cxor2.kel <<'KEL'
+  > let none[R](r: {extends R}): Int32 = r match { }
+  > KEL
+  $ diktor --type-check cxor2.kel
+  none : ({extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {} が漏れています
+
+どの節もフィールドの値を書いていなければ、そのフィールドを _ と示す:
+
+  $ cat > cxor3.kel <<'KEL'
+  > let any[R](r: {_item: Boolean extends R}): Int32 = r match { }
+  > KEL
+  $ diktor --type-check cxor3.kel
+  any : ({_item: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = _} が漏れています
+
+タプルの要素の位置でも同じである。外側の閉じた行はタプルの記法のままである:
+
+  $ cat > cxor4.kel <<'KEL'
+  > let elem[R](p: ({_item: Boolean extends R}, Boolean)): Int32 =
+  >   p match { case ({_item = true}, true) => 1 case (_, false) => 2 }
+  > KEL
+  $ diktor --type-check cxor4.kel
+  elem : (({_item: Boolean extends R1}, Boolean)) => Int32
+  ⚠ match が非網羅的です。たとえば ({_item = false}, true) が漏れています
+
+ヴァリアントのペイロードが、分かっているフィールドのない開いた行なら、#A({}) と示す:
+
+  $ cat > cxor5.kel <<'KEL'
+  > let pay[R: RecordRow](p: (#A({extends R}) | #B, Boolean)): Int32 =
+  >   p match { case (#A({}), true) => 1 case (#B, _) => 2 }
+  > KEL
+  $ diktor --type-check cxor5.kel
+  pay : ((#A({extends R1}) | #B, Boolean)) => Int32
+  ⚠ match が非網羅的です。たとえば (#A({}), false) が漏れています
+
+newtype の引数の位置でも同じである:
+
+  $ cat > cxor6.kel <<'KEL'
+  > newtype N[R: RecordRow] = MkN({_item: Boolean extends R})
+  > let arg[R: RecordRow](n: N[R]): Int32 = n match { case MkN({_item = true}) => 1 }
+  > KEL
+  $ diktor --type-check cxor6.kel
+  arg : (N[R1]) => Int32
+  ⚠ match が非網羅的です。たとえば MkN({_item = false}) が漏れています
+
+行が開いているかどうかは、検査の時点の型で決まる。
+注釈のない引数の行は、検査の時点では開いている。
+later の行は、検査の後で let (a,) = x が閉じるが、反例の示し方は変わらない:
+
+  $ cat > cxor7.kel <<'KEL'
+  > let free(r) = r match { case {_item = true} => 1 }
+  > let later(x) = { let n = x match { case {_item = true} => 1 }; let (a,) = x; n }
+  > KEL
+  $ diktor --type-check cxor7.kel
+  free : ({_item: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = false} が漏れています
+  later : ((Boolean,)) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = false} が漏れています
+
+示された反例を節として足すと、警告は消え、関数の型は変わらない:
+
+  $ cat > cxor8.kel <<'KEL'
+  > let one[R](r: {_item: Boolean extends R}): Int32 = r match { case {_item = true} => 1 case {_item = false} => 0 }
+  > let two[R](r: {_item: Boolean, _item: Boolean extends R}): Int32 =
+  >   r match { case {_item = false} => 1 case {_item = true, _item = false} => 2 case {_item = true, _item = true} => 0 }
+  > let none[R](r: {extends R}): Int32 = r match { case {} => 0 }
+  > let any[R](r: {_item: Boolean extends R}): Int32 = r match { case {_item = _} => 0 }
+  > let elem[R](p: ({_item: Boolean extends R}, Boolean)): Int32 =
+  >   p match { case ({_item = true}, true) => 1 case (_, false) => 2 case ({_item = false}, true) => 0 }
+  > let pay[R: RecordRow](p: (#A({extends R}) | #B, Boolean)): Int32 =
+  >   p match { case (#A({}), true) => 1 case (#B, _) => 2 case (#A({}), false) => 0 }
+  > newtype N[R: RecordRow] = MkN({_item: Boolean extends R})
+  > let arg[R: RecordRow](n: N[R]): Int32 = n match { case MkN({_item = true}) => 1 case MkN({_item = false}) => 0 }
+  > let free(r) = r match { case {_item = true} => 1 case {_item = false} => 0 }
+  > let later(x) = { let n = x match { case {_item = true} => 1 case {_item = false} => 0 }; let (a,) = x; n }
+  > KEL
+  $ diktor --type-check cxor8.kel
+  one : ({_item: Boolean extends R1}) => Int32
+  two : ({_item: Boolean, _item: Boolean extends R1}) => Int32
+  none : ({extends R1}) => Int32
+  any : ({_item: Boolean extends R1}) => Int32
+  elem : (({_item: Boolean extends R1}, Boolean)) => Int32
+  pay : ((#A({extends R1}) | #B, Boolean)) => Int32
+  arg : (N[R1]) => Int32
+  free : ({_item: Boolean extends R1}) => Int32
+  later : ((Boolean,)) => Int32
+
+閉じた行の位置と、_item 以外のラベルが混じる開いた行の位置は、示し方が変わらない。
+開いたヴァリアントの行の位置も変わらない:
+
+  $ cat > cxor9.kel <<'KEL'
+  > let c1(r: (Boolean,)): Int32 = r match { case (true,) => 1 }
+  > let c2(r: {}): Int32 = r match { }
+  > newtype N[R: RecordRow] = MkN({_item: Boolean extends R})
+  > let c3(n: N[{}]): Int32 = n match { case MkN({_item = true}) => 1 }
+  > let c4(n: N[{y: Int32}]): Int32 = n match { case MkN({_item = true}) => 1 }
+  > let c5[R](r: {_item: Boolean, x: Boolean extends R}): Int32 = r match { case {_item = true} => 1 }
+  > let c6[R](r: {x: Boolean extends R}): Int32 = r match { case {x = true} => 1 }
+  > let c7[R: RecordRow](v: #A({extends R}) | #B): Int32 = v match { case #B => 1 }
+  > KEL
+  $ diktor --type-check cxor9.kel
+  c1 : ((Boolean,)) => Int32
+  ⚠ match が非網羅的です。たとえば (false,) が漏れています
+  c2 : ({}) => Int32
+  ⚠ match が非網羅的です。たとえば () が漏れています
+  c3 : (N[{}]) => Int32
+  ⚠ match が非網羅的です。たとえば MkN((false,)) が漏れています
+  c4 : (N[{y: Int32}]) => Int32
+  ⚠ match が非網羅的です。たとえば MkN({_item = false, y = _}) が漏れています
+  c5 : ({_item: Boolean, x: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = false, x = true} が漏れています
+  c6 : ({x: Boolean extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {x = false} が漏れています
+  c7 : (#A({extends R1}) | #B) => Int32
+  ⚠ match が非網羅的です。たとえば #A(_) が漏れています
