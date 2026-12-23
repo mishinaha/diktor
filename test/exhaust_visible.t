@@ -194,3 +194,80 @@ h の位置の PZero は Mine のコンストラクタを指すので、lib の 
   ⚠ match が非網羅的です。たとえば (_, false) が漏れています
   i : Int32
   ⚠ match が非網羅的です。たとえば (PZero, false) が漏れています
+
+## ほかの形
+
+非公開の型が、開いた行のレコード、ヴァリアントのペイロード、List の要素にあるときと、
+公開の型と同じタプルに並ぶときである。
+公開の型の位置には、コンストラクタを示す:
+
+  $ cat > vis7.kel <<'KEL'
+  > module M {
+  >   pub newtype P = PA | PB
+  >   newtype R = Zero | One
+  >   pub type T = R
+  >   pub let zero: T = Zero
+  > }
+  > let c[Q: RecordRow](p: {x: M.T extends Q}): Int32 = p match { }
+  > let d[Q: RecordRow](p: {_item: M.T extends Q}): Int32 = p match { }
+  > let e(p: (#K(M.T) | #L, Boolean)): Int32 = p match { case (#L, _) => 1 }
+  > let w(l: List[M.T]): Int32 = l match { case Nil => 0 }
+  > let n(l: (M.T, M.T, M.P)): Int32 = l match { case (_, _, M.PA) => 0 }
+  > let b(p: (Option[M.T], M.P)): Int32 = p match { case (None, _) => 1 }
+  > KEL
+  $ diktor --type-check vis7.kel
+  M.zero : M.R
+  c : ({x: M.R extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {x = _} が漏れています
+  d : ({_item: M.R extends R1}) => Int32
+  ⚠ match が非網羅的です。たとえば {_item = _} が漏れています
+  e : ((#K(M.R) | #L, Boolean)) => Int32
+  ⚠ match が非網羅的です。たとえば (#K(_), true) が漏れています
+  w : (List[M.R]) => Int32
+  ⚠ match が非網羅的です。たとえば Cons(_, _) が漏れています
+  n : ((M.R, M.R, M.P)) => Int32
+  ⚠ match が非網羅的です。たとえば (_, _, PB) が漏れています
+  b : ((Option[M.R], M.P)) => Int32
+  ⚠ match が非網羅的です。たとえば (Some(_), PA) が漏れています
+
+節のない match がローカル束縛の中にあるときも、判定に使うのは match を書いた位置の module である:
+
+  $ cat > vis8.kel <<'KEL'
+  > module M {
+  >   newtype R = Zero | One
+  >   pub type T = R
+  >   pub let zero: T = Zero
+  >   pub let d(x: T): Int32 = { let n: Int32 = x match { }; let k = 1; n + k }
+  > }
+  > let d2(x: M.T): Int32 = { let n: Int32 = x match { }; let k = 1; n + k }
+  > let d3(y: M.T): Int32 = { let q(z: M.T): Int32 = { let n: Int32 = z match { }; n }; q(y) }
+  > KEL
+  $ diktor --type-check vis8.kel
+  M.zero : M.R
+  M.d : (M.R) => Int32 @ {}
+  ⚠ match が非網羅的です。たとえば Zero が漏れています
+  d2 : (M.R) => Int32
+  ⚠ match が非網羅的です。たとえば _ が漏れています
+  d3 : (M.R) => Int32
+  ⚠ match が非網羅的です。たとえば _ が漏れています
+
+import した単位が、さらに別の単位から import した型も、起点の単位が import していなければ書けない。
+起点の単位の module が同じ名前の非公開のコンストラクタを宣言しているときは、
+その module の中では自分の型のコンストラクタを示し、module の外ではどちらも示さない:
+
+  $ printf 'from "./lib" import { PRep, pzero, T, zero }\npub let mid(p: (PRep, T)): Int32 = p match { case (PZero, _) => 1 }\npub let pz: PRep = pzero\npub let z: T = zero\n' > imp/mid.kel
+  $ cat > imp/m5.kel <<'KEL'
+  > from "./mid" import { pz, z }
+  > let h = (pz, z) match { case (_, _) if false => 1 }
+  > module L { newtype PRep = PZero | Other; pub let lo: Int32 = (PZero, true) match { case (_, true) => 1 } }
+  > let i = (pz, true) match { case (_, true) => 1 }
+  > KEL
+  $ diktor --type-check imp/m5.kel
+  ⚠ imp/lib.kel: match が非網羅的です。たとえば (Zero, false) が漏れています
+  ⚠ imp/mid.kel: match が非網羅的です。たとえば (POne, _) が漏れています
+  h : Int32
+  ⚠ match が非網羅的です。たとえば (_, _) が漏れています
+  L.lo : Int32
+  ⚠ match が非網羅的です。たとえば (PZero, false) が漏れています
+  i : Int32
+  ⚠ match が非網羅的です。たとえば (_, false) が漏れています
