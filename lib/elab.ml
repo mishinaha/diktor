@@ -6584,7 +6584,26 @@ let rec check_decl_tparams ((_, d) : T.decl) =
       List.iter check_decl_tparams i.T.ins_body
   | _ -> ()
 
+(* 宣言の並びが宣言する newtype、型エイリアス、effect、型クラスの名前を、
+   型変数の表示名に使わない綴りの集合(第6章 §6.1 の shown_taken)に入れる。
+   module は中へ下り、中の宣言の名前に module の名前を前に付けて渡す。
+   平坦化した後の宣言は名前が M.T になっているので、平坦化の前でも後でも、集合に入る綴りは同じである。
+   宣言を登録する各パスより前に呼ぶ。
+   型の表示は、パス 1a と 1b の診断でも行うからである *)
+let rec note_decl_names ?(prefix = "") (decls : T.decl list) =
+  List.iter
+    (fun ((_, d) : T.decl) ->
+      match d with
+      | T.DType t -> Decls.note_shown_name (prefix ^ t.T.ta_name)
+      | T.DNewtype n -> Decls.note_shown_name (prefix ^ n.T.nt_name)
+      | T.DEffect e -> Decls.note_shown_name (prefix ^ e.T.ef_name)
+      | T.DClass c -> Decls.note_shown_name (prefix ^ c.T.cls_name)
+      | T.DModule (_, m, body) -> note_decl_names ~prefix:(prefix ^ m ^ ".") body
+      | _ -> ())
+    decls
+
 let process_decls ?(toplevel_extra = []) env ~emit decls =
+  note_decl_names decls;
   let eff0 = toplevel_eff ~extra:toplevel_extra () in
   (* パス 1a: 型エイリアスと、newtype の名前とカインドと、effect の名前を登録する。
      型パラメータの重複は、宣言ごとに、登録の前に調べる *)
@@ -7852,6 +7871,9 @@ let type_check_units ~prelude (units : src_unit list) =
   let fail e = (List.rev !out, Some e, List.rev !flat) in
   try
     start_program ();
+    (* すべての単位の宣言の名前を、どの単位を処理するよりも前に、型変数の表示名に使わない綴りの集合に入れる。
+       import される側の単位の診断も、プレリュードの診断も、後で処理する単位が宣言する名前を避ける *)
+    List.iter (fun su -> note_decl_names su.su_decls) units;
     let env_std = check_prelude prelude in
     List.iter
       (fun su ->
@@ -7882,3 +7904,5 @@ let type_check_units ~prelude (units : src_unit list) =
   | (Stack_overflow | Out_of_memory) as ex -> fail (limit_error ex)
 
 let () = Show.unit_label := fun o -> Decls.unit_path (Decls.entity_unit o)
+
+let () = Show.taken := Hashtbl.mem Decls.shown_taken

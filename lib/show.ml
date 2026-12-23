@@ -18,7 +18,8 @@
    1. `Generic` は `A, B, C…`、`Unbound` は `_A, _B…`、
       `Rigid`(スコーレム定数。§9.2)は `ς1, ς2…` と書く
    2. カインドごとに名前のプールを変える(`Type` は `A..E`、`F[_]` は `F..H`)。
-      リージョンの位置に現れる変数は `h, h1…` と書く
+      リージョンの位置に現れる変数は `h, h1…` と書く。
+      プログラムが宣言した型、型エイリアス、エフェクト、型クラスの名前と同じ綴りは、変数の名前に使わない(§9.1)
    3. 矢印のエフェクト行が、その表示に 1 回しか現れない行変数だけのときは、`@` ごと省く。
       閉じた空の行は `@ {}` と書く(§9.6)
    4. エフェクトラベルの引数がユニットなら、ラベル名だけを書く。引数を省略できない Heap だけは `Heap[{}]` と書く
@@ -69,6 +70,34 @@ open Type
    行はプールを使い切りやすく、`R` の連番なら何番目の行変数かがそのまま読めるからである。
 
    `pick` はプールを使い切ると、名前に番号を付ける(`A, B, …, E, A1, B1, …`)。
+
+   ### 宣言された名前を避ける
+
+   変数の名前は、プログラムが宣言した名前と同じ綴りにしない。
+   `newtype A = MkA(Int32)` のあるプログラムで `let id(x) = x` の型を `(A) => A` と表示すると、
+   `let only(x: A): A = x` の型と見分けられない。
+   表示をそのまま注釈に書き写せば、型変数のつもりの `A` が名目型の `A` に読まれる。
+   そこで、候補の並びを前から見て、宣言された名前と同じ綴りの候補を飛ばし、次の候補を採る。
+   `newtype A` があれば `id` の型は `(B) => B` で、`newtype B` があれば名前は `A, C, D, E, A1, …` と進む。
+   飛ばした候補の番号は使わないまま、先へ進む。
+   こうしておけば、表示の中の名前のうち、宣言された名前と同じ綴りのものは、必ずその宣言を指す。
+
+   避ける綴りは、表示する型に現れる名前だけではない。
+   プログラムを構成するすべてのファイルと標準環境が宣言する、
+   newtype、型エイリアス、エフェクト、型クラスの名前の全部である。
+   表示する型に現れる名前だけを避けると、`id` と `only` の型はどちらも `(A) => A` のままになる。
+   `id` の型には、名目型の `A` が現れないからである。
+   module の中の宣言 `M.T` は、`M` と `T` の両方の綴りを避ける。
+   module `M` の中では `T` と書けば `M.T` を指し、
+   module と同じ名前の型 `M.M` は、module の外でも `M` と書けば指せるからである。
+   ファイルがその宣言を import しているかどうかと、宣言が表示する束縛より前にあるかどうかは問わない。
+   どちらを条件にしても、同じ型の表示が、表示する位置によって変わってしまう。
+
+   避ける綴りの集合は第6章(decls.ml)の `shown_taken` で、第11章(elab.ml)が宣言を走査して作る。
+   本章は宣言表を参照しないので、集合を引く関数を `taken` で受け取る。
+   どの候補にも同じ検査を通すが、`h` のプールの綴りは小文字で始まるので、宣言された名前と重なることはない。
+   弱い変数の下線は、避ける綴りでない候補を選んだ後に付ける。
+   スコーレム定数の `ς` は、ユーザが書ける名前ではないので、検査しない。
 
    ### リージョンの名前
 
@@ -134,6 +163,10 @@ open Type
    第11章(elab.ml)が、第6章(decls.ml)の単位の表を引く関数を代入する *)
 let unit_label : (oid -> string) ref = ref (fun _ -> "?")
 
+(* 綴りが、型変数の名前に使わない綴りかどうかを調べる関数を持つ。
+   第11章(elab.ml)が、第6章(decls.ml)の集合を引く関数を代入する *)
+let taken : (string -> bool) ref = ref (fun _ -> false)
+
 let show_all ts =
   (* 表示名が同じで宣言が別のもの(別々のファイルの同名の型やエフェクト)が 1 回の show_all に並ぶときだけ、
      その名前にファイルを添えて T(lib/a.kel) と書く。それ以外は表示名だけを書く *)
@@ -198,6 +231,13 @@ let show_all ts =
   let pick pool i =
     String.make 1 pool.[i mod String.length pool] ^ if i >= String.length pool then string_of_int (i / String.length pool) else ""
   in
+  (* count の番号から候補を作り、避ける綴りなら次の番号へ進む。採った番号も飛ばした番号も、二度は使わない *)
+  let rec fresh count candidate =
+    let n = !count in
+    incr count;
+    let name = candidate n in
+    if !taken name then fresh count candidate else name
+  in
   let record_cs name cs =
     let cs = List.filter (fun c -> not (Unify.is_predicate c)) cs in
     (* 同じクラスの重複は、出現順を保ったまま取り除く。add_class も追加するときに
@@ -213,21 +253,10 @@ let show_all ts =
       | None ->
           let base =
             match kind_repr i.vkind with
-            | KEffRow | KRecordRow | KVariantRow ->
-                incr row_count;
-                "R" ^ string_of_int !row_count
-            | KArrow _ ->
-                let n = !arrow_count in
-                incr arrow_count;
-                pick arrow_pool n
-            | _ when Hashtbl.mem regions i.vid ->
-                let n = !region_count in
-                incr region_count;
-                pick "h" n
-            | _ ->
-                let n = !star_count in
-                incr star_count;
-                pick star_pool n
+            | KEffRow | KRecordRow | KVariantRow -> fresh row_count (fun n -> "R" ^ string_of_int (n + 1))
+            | KArrow _ -> fresh arrow_count (pick arrow_pool)
+            | _ when Hashtbl.mem regions i.vid -> fresh region_count (pick "h")
+            | _ -> fresh star_count (pick star_pool)
           in
           let base = if generic then base else "_" ^ base in
           Hashtbl.add names i.vid base;

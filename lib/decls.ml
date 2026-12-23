@@ -127,6 +127,24 @@ let claim_type_name kind name =
       type_error (Type.display_of name ^ " は既に " ^ prev_kind ^ " として宣言されています(" ^ kind ^ " では再宣言できません)")
   | _ -> Hashtbl.replace type_namespace name kind
 
+(* 型を表示するとき(第9章)に、型変数の名前に使わない綴りの集合である。
+   プログラムが宣言した newtype、型エイリアス、effect、型クラスの名前を入れる。
+   `type_namespace` と別の表にするのは、入れる時期と範囲が違うからである。
+   `type_namespace` には、各パスが宣言を処理した時点でその名前が入る。
+   この集合には、第11章(elab.ml)が、宣言を処理する前に、宣言の並びを走査して名前を入れる。
+   そのため、宣言より前の束縛の型を表示するときも、
+   import される側のファイルの診断を表示するときも、同じ綴りを避けられる。
+   型クラスの名前は `type_namespace` に入らないが、制約の表示 `[A: C]` に現れるので、この集合には入れる。
+
+   `note_shown_name` は、単位の接頭辞を外した名前を `.` で分け、それぞれの成分を集合に入れる。
+   module の中の型 `M.T` は、表示では `M.T` と書くが、module `M` の中では `T` と書いて参照できる。
+   module と同じ名前の型 `M.M` は、module の外でも `M` と書いて参照できる。
+   どちらの綴りも、型変数の名前に使うと、宣言された型と読み分けられなくなる *)
+let shown_taken : (string, unit) Hashtbl.t = Hashtbl.create 64
+
+let note_shown_name name =
+  List.iter (fun part -> Hashtbl.replace shown_taken part ()) (String.split_on_char '.' (Type.display name))
+
 (* ## 6.2 extern の登録表
 
    `extern` はプリミティブに型を与える宣言である。
@@ -1474,6 +1492,7 @@ let reset () =
   Hashtbl.reset reserved_predicates;
   Hashtbl.reset externs;
   Hashtbl.reset type_namespace;
+  Hashtbl.reset shown_taken;
   Hashtbl.reset module_con_synonyms;
   Hashtbl.reset module_val_synonyms;
   Hashtbl.reset con_hints;
@@ -1521,6 +1540,7 @@ let snapshot () =
     [
       snapshot_tbl prelude_keys;
       snapshot_tbl type_namespace;
+      snapshot_tbl shown_taken;
       snapshot_tbl externs;
       snapshot_tbl con_kinds;
       snapshot_tbl reserved_type_names;
