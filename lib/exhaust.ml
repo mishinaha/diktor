@@ -897,7 +897,7 @@ let show_lit = function
   | LBool b -> string_of_bool b
   | LText s -> "\"" ^ String.escaped s ^ "\""
   | LShown s -> s
-  | LNum _ -> bug "反例に数値のキーが現れました(§10.10 は LShown を使う)"
+  | LNum _ -> bug "反例に数値のキーが現れました(第10章の 10.10 節は LShown を使う)"
 
 let rec show_ipat = function
   | IWild -> "_"

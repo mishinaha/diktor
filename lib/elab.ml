@@ -427,7 +427,7 @@ let check_call_arity what arg params =
    @ P と書いても、P が空の行のエイリアスなら @ {} と同じになる *)
 let op_row_note what =
   "(" ^ what
-  ^ "が求める関数の行は空 = 純粋です。操作の型の矢印は書いたとおりに読み、@ の省略は @ {} と読みます。エフェクトを起こす関数を通すなら、操作の型のその矢印に @ で行を書いてください。§9)"
+  ^ "が求める関数の行は空 = 純粋です。操作の型の矢印は書いたとおりに読み、@ の省略は @ {} と読みます。エフェクトを起こす関数を通すなら、操作の型のその矢印に @ で行を書いてください。LangSpec §13.2)"
 
 (* 矢印の最も外側のエフェクト行が閉じていれば、行の末尾を新しい行変数に替えて行を開く。
    使用時に行を開く規則(§11.26)の実装である。
@@ -501,7 +501,7 @@ let outer_eff_written (b : T.let_binding') =
    そのときの単一化の失敗は、ラベル `_item` がないと報告するだけなので、選択の意味を補足する。
    補足を付けるのは、受け手の型が単一化の前にそのような閉じたレコードと分かっているときだけである。
    注釈のない引数のように、受け手の型がまだ決まっていない位置では付けない *)
-let tuple_index_note = "(._N はタプルの要素を選びます。ラベル _0 のフィールドは選択では取り出せません。§8)"
+let tuple_index_note = "(._N はタプルの要素を選びます。ラベル _0 のフィールドは選択では取り出せません。LangSpec §8)"
 
 let is_tuple_index_label l =
   let s = display_of l in
@@ -2789,7 +2789,7 @@ and elab_exp' env level eff node e =
          else if callee_arrow && row_failure msg && repr eff = TRowEmpty then
            type_error
              (msg
-            ^ "(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)")
+            ^ "(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)")
          else type_error msg);
       check_call_arity "呼び出す関数は" arg pvar;
       elab_check env level eff arg pvar;
@@ -3044,7 +3044,7 @@ and elab_exp' env level eff node e =
          else if repr eff = TRowEmpty then
            type_error
              ("エフェクト " ^ display_of eff_name ^ " をここでは実行できません(" ^ msg
-            ^ ")(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)")
+            ^ ")(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)")
          else type_error ("エフェクト " ^ display_of eff_name ^ " をここでは実行できません(" ^ msg ^ ")"));
       (* 再開しない操作(返り値の型が Never)の perform の式は、穴と同じく、周囲が要求する型になる *)
       if is_never op_ret then new_var level else op_ret
@@ -3266,7 +3266,7 @@ and elab_construct env level node li ?eff args =
             with Type_error msg when row_failure msg && has_closed_arrow f.Decls.fi_ty ->
               type_error
                 (msg ^ "(コンストラクタ " ^ cname
-               ^ " のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。§9)"))
+               ^ " のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)"))
           args;
         TCon (dname, List.map snd subst)
 
@@ -4934,7 +4934,7 @@ and elab_rec_bindings ?(top = false) ?(expected_params = fun _ -> None) env leve
       then List.map (fun y -> Printf.sprintf "%s の本体が、型パラメータを持つ %s を参照しています" y x) callers
       else []
     in
-    let sections = if flowed <> [] then "§6.3" else "§6.3、§18.2" in
+    let sections = if flowed <> [] then "LangSpec §6.3" else "LangSpec §6.3、§18.2" in
     match facts with
     | [] -> None
     | _ ->
@@ -5333,7 +5333,7 @@ let register_newtype env (n : T.newtype') =
    矢印でない型の診断と名前の重複の診断は、この照合の診断より先に出る。 *)
 
 let register_effect env (e : T.effect') =
-  if e.T.ef_params <> [] then type_error "effect 宣言に型パラメータは書けません(sample.kel §9)";
+  if e.T.ef_params <> [] then type_error "effect 宣言に型パラメータは書けません(LangSpec §13.1)";
   (* return / cancel は、handle の節の分類(§11.22)が return 節と cancel 節の名前として
      先に読むので、操作名としては宣言できない。受理すると、その操作の操作節は
      修飾しても書けないので、その操作を含む effect はハンドルできない *)
@@ -6157,8 +6157,8 @@ let () = signature_of_binding_fwd := signature_of_binding
    最も外側の行の単一化で失敗したときは、診断に純粋性の規則を明記する。
 
    ```
-   型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。
-   インスタンスメソッド size の本体がエフェクトを起こしています。元の報告: (単一化の報告)
+   型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません
+   — LangSpec §12.2)。インスタンスメソッド size の本体がエフェクトを起こしています。元の報告: (単一化の報告)
    ```
 
    規則を明記するかどうかは、宣言の側の行を調べて決める。
@@ -6391,7 +6391,7 @@ let check_instance_bodies env inode (i : T.instance_decl') =
            with Type_error msg ->
              if bare && row_failure msg then
                type_error
-                 ("型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド " ^ mname
+                 ("型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — LangSpec §12.2)。インスタンスメソッド " ^ mname
                 ^ culprit ^ msg)
              else type_error ("インスタンスメソッド " ^ mname ^ " がクラス宣言の型を満たしません(" ^ msg ^ ")")));
         finish_adapter ()
