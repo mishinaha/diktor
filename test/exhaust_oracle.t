@@ -30,6 +30,8 @@ Never は、3 つ目の組だけで使う。
   > #                             節を足しても関数の型が変わらず、足した節に到達できることを確かめる
   > # 最後に never を付けると、Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype を作る。
   > # 最後に open を付けると、行の末尾が開いたレコードを含む型を作る。gen、cx、same だけが使える。
+  > # 最後に free を付けると、open と同じ形の型から match を作り、関数の引数に型の注釈を書かない。
+  > # 引数の型は節のパターンから決まるので、反例の節が行を閉じれば、エラーにならずに関数の型が変わる
   > # 同じ SEED と N からは、いつも同じ match ができる(乱数は自前の線形合同法)。
   > import math, sys
   > from itertools import product
@@ -56,7 +58,8 @@ Never は、3 つ目の組だけで使う。
   > SCALARS = [I32, I32, I64, I64, F64, F64, STR, BOOL]
   > NEVER = ('never',)
   > EMPTY = sys.argv[-1] == 'never'
-  > OPEN = sys.argv[-1] == 'open'
+  > FREE = sys.argv[-1] == 'free'
+  > OPEN = FREE or sys.argv[-1] == 'open'
   > def box(t): return ('data', 'Box', (('Box', (t,)),))
   > def wrap2(t): return ('data', 'Wr', (('Wr', (box(t), BOOL)),))
   > def two(t, u): return ('data', 'Two', (('L', (t,)), ('R', (u, t))))
@@ -118,8 +121,17 @@ Never は、3 つ目の組だけで使う。
   >     v = ('var', (('A', o), ('B', None)))
   >     return v if k == 4 else ('tup', (v, BOOL))
   > 
+  > # 注釈を書かない関数には、ヴァリアントを作らない。どの節もラベルを書いた位置では
+  > # ヴァリアントの行が閉じ、反例の _ を節に足すと行が開いて、関数の型が変わるからである
+  > def novar(t):
+  >     if t[0] == 'var': return BOOL
+  >     if t[0] == 'tup': return ('tup', tuple(novar(u) for u in t[1]))
+  >     if t[0] in ('rec', 'orec'): return (t[0], tuple((l, novar(u)) for l, u in t[1]))
+  >     if t[0] == 'data': return ('data', t[1], tuple((c, tuple(novar(u) for u in us)) for c, us in t[2]))
+  >     return t
+  > 
   > def rand_case_ty(r):
-  >     if OPEN: return rand_open(r)
+  >     if OPEN: return novar(rand_open(r)) if FREE else rand_open(r)
   >     if not EMPTY: return rand_ty(r, 2)
   >     t = rand_empty(r, 3)
   >     if r.below(4): return t
@@ -156,6 +168,8 @@ Never は、3 つ目の組だけで使う。
   >     if r.below(5) == 0 or t == NEVER: return '_'
   >     k = t[0]
   >     if k == 'row': return ('con', 'MkV', (rand_pat(r, t[1]),))
+  >     # 注釈がなければ、接尾辞のない整数のリテラルは Int32 になる
+  >     if FREE and k == 'i64': k = 'i32'
   >     if k in LITS:
   >         # 同じ値の別の表記が重なりやすいように、半分は最初の 8 個から選ぶ
   >         ls = LITS[k]
@@ -187,6 +201,7 @@ Never は、3 つ目の組だけで使う。
   > 
   > # 関数の先頭。型パラメータは、引数の型を書いた後で決まる
   > def head(i, t):
+  >     if FREE: return f'let f{i}(x, b: Boolean): Int32 = x match {{'
   >     ROWS.clear()
   >     ty = show_ty(t)
   >     return f'let f{i}{tparams()}(x: {ty}, b: Boolean): Int32 = {subject(t)} match {{'
@@ -511,4 +526,18 @@ Never を含む型、1 引数の newtype の入れ子、行の引数を持つ ne
   $ grep -c '^let' cx.kel
   35
   $ python3 oracle.py same 5 80 warn.out cx.out open
+  書き戻しの誤り 0 件
+
+同じ形の型で、関数の引数に型の注釈を書かない。
+引数の型は節のパターンから決まり、レコードのパターンを書いた位置の行は開いている。
+反例がタプルの記法で行を閉じれば、節を足した関数は型検査に通ったまま、型が狭まる。
+示された反例を節として足しても、関数の型は変わらない:
+
+  $ python3 oracle.py gen 5 80 free > warn.kel
+  $ diktor --type-check warn.kel > warn.out
+  $ python3 oracle.py cx 5 80 warn.out free > cx.kel
+  $ diktor --type-check cx.kel > cx.out
+  $ grep -c '^let' cx.kel
+  36
+  $ python3 oracle.py same 5 80 warn.out cx.out free
   書き戻しの誤り 0 件
