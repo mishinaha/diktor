@@ -495,36 +495,6 @@ let outer_eff_written (b : T.let_binding') =
   | Some _ -> b.T.lb_eff <> None
   | None -> ( match b.T.lb_ret with Some (_, T.EArrow (_, _, eff)) -> eff <> None | Some _ -> true | None -> false)
 
-(* タプルの要素の選択 `t._N` は、ラベル `_item` の除去を N 回重ねた後の選択に脱糖されている。
-   受け手が `_0` のように `_` と数字だけの表記のラベルを持つ閉じたレコードのとき、
-   利用者はそのフィールドを選ぶつもりで `r._0` と書いたと考えられる。
-   そのときの単一化の失敗は、ラベル `_item` がないと報告するだけなので、選択の意味を補足する。
-   補足を付けるのは、受け手の型が単一化の前にそのような閉じたレコードと分かっているときだけである。
-   注釈のない引数のように、受け手の型がまだ決まっていない位置では付けない *)
-let tuple_index_note = "(._N はタプルの要素を選びます。ラベル _0 のフィールドは選択では取り出せません。LangSpec §8)"
-
-let is_tuple_index_label l =
-  let s = display_of l in
-  let n = String.length s in
-  n >= 2
-  && s.[0] = '_'
-  &&
-  let rec digits i = i >= n || (s.[i] >= '0' && s.[i] <= '9' && digits (i + 1)) in
-  digits 1
-
-let with_tuple_index_note l tr k =
-  let noted =
-    l = "_item"
-    &&
-    match repr tr with
-    | TRecord row ->
-        let fs, tail = row_fields row in
-        tail = TRowEmpty && List.exists (fun (fl, _) -> is_tuple_index_label fl) fs
-    | _ -> false
-  in
-  if not noted then k ()
-  else try k () with Aux.Type_error msg when msg = "ラベル _item がありません(行は閉じています)" -> type_error (msg ^ tuple_index_note)
-
 (* pub で先頭の矢印の @ を省略した値束縛の、注釈の型と初期化式の型を単一化する(§11.28、§11.29)。
    注釈の先頭の矢印の行は空の行である。
    初期化式の型も矢印なら、引数と返り値を先に単一化し、最も外側の行どうしを最後に単一化する。
@@ -2883,13 +2853,13 @@ and elab_exp' env level eff node e =
       let tf = new_var level in
       let rest = new_record_row_var level in
       let tr = elab_exp env level eff r in
-      with_tuple_index_note l tr (fun () -> Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest))));
+      Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest)));
       tf
   | T.RecordRestriction (r, l) ->
       let tf = new_var level in
       let rest = new_record_row_var level in
       let tr = elab_exp env level eff r in
-      with_tuple_index_note l tr (fun () -> Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest))));
+      Unify.unify tr (TRecord (TRowExtend (intern l, tf, rest)));
       TRecord rest
   | T.RecordUpdate (r, l, v) ->
       (* フィールドを除去してから拡張するのと同じ型付けである。

@@ -175,7 +175,22 @@ let syntax_error_at pos msg = raise (Syntax_error_at (pos, msg))
    `int` で表せない桁数の添字も、同じ構文エラーにする。
    先頭の `0` は値を変えないので、`_0001` は `_1` と同じ要素を選ぶ。
    RustKeleut の構文解析にも同じ定数があり(`keleut-front` の `src/actions.rs` の `MAX_TUPLE_INDEX`)、
-   2 つの値は等しくなければならない。 *)
+   2 つの値は等しくなければならない。
+
+   添字のラベルと同じ表記の名前は、レコードのラベルにも、
+   コンストラクタの名前付きフィールドの宣言にも書けない(LangSpec §8)。
+   `{_0 = 1, _item = 2}` というレコードがあると、`r._0` は上の書き換えによって `_item` のフィールドを読み、
+   ラベル `_0` のフィールドを選択で読む方法はないからである。
+   `label_name` は、ラベルを書く位置の意味動作が呼び、その表記なら構文エラーにし、ほかの名前はそのまま返す。
+   呼ぶ位置は、レコード式のフィールド(省略記法を含む。更新と `extends` も同じ規則で読む)、
+   除去 `\`、レコードパターンのフィールド(省略記法を含む)、レコード型のフィールド、
+   コンストラクタの名前付きフィールドの宣言である。
+   値の名前、パターンの変数、モジュールの値、型パラメータには呼ばないので、`let _0 = 5` は書ける。
+   コンストラクタの構築とパターンの名前付き引数(`arg`、`pat_arg`)にも呼ばない。
+   この 2 つの規則は関数適用、`perform`、`#Foo(...)` の引数も読み、
+   そこに書いたラベルは別の構文エラーになる(§3.5)。
+   構築とパターンに書いた `_0` は、その名前のフィールドを宣言できないので、
+   型検査がフィールドのない誤りとして報告する。 *)
 let is_upper s = s <> "" && s.[0] >= 'A' && s.[0] <= 'Z'
 
 let is_index_label s =
@@ -185,6 +200,14 @@ let is_index_label s =
       !ok)
 
 let max_tuple_index = 10_000
+
+let label_name what pos s =
+  if is_index_label s then
+    syntax_error_at pos
+      (Printf.sprintf "%sに %s は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)" what s)
+  else s
+
+let record_label pos s = label_name "レコードのラベル" pos s
 
 let dot_select sloc e (id_pos, id) =
   match e with
@@ -930,7 +953,9 @@ ctor_field_list:
   | ctor_field                       { [ $1 ] }
   | ctor_field COMMA                 { [ $1 ] }
   | ctor_field COMMA ctor_field_list { $1 :: $3 }
-ctor_field: ty { { fd_label = None; fd_ty = $1 } } | lower_id COLON ty { { fd_label = Some $1; fd_ty = $3 } }
+ctor_field:
+  | ty                { { fd_label = None; fd_ty = $1 } }
+  | lower_id COLON ty { { fd_label = Some (label_name "コンストラクタのフィールドの名前" $startpos($1) $1); fd_ty = $3 } }
 
 eff_decl_body: lbrace eff_ops RBRACE { $2 }
 eff_ops: { [] } | eff_op_list { $1 }
@@ -1114,7 +1139,7 @@ prefix_exp:
 postfix_exp:
   | postfix_exp DOT lower_id            { dot_select $sloc $1 ($startpos($3), $3) }
   | postfix_exp DOT upper_id            { dot_select $sloc $1 ($startpos($3), $3) }
-  | postfix_exp BACKSLASH lower_id      { mk $sloc (RecordRestriction ($1, $3)) }
+  | postfix_exp BACKSLASH lower_id      { mk $sloc (RecordRestriction ($1, record_label $startpos($3) $3)) }
   | postfix_exp LPAREN call_args RPAREN { call $sloc $1 $3 }
   | tb_call                             { $1 }
   | atom                                { $1 }
@@ -1261,8 +1286,8 @@ field_list:
   | field COMMA            { [ $1 ] }
   | field COMMA field_list { $1 :: $3 }
 field:
-  | lower_id EQ exp { ($1, $3) }
-  | lower_id        { ($1, mk $sloc (Ident (LongId [ $1 ]))) } (* 省略記法 {a, b} = {a = a, b = b} *)
+  | lower_id EQ exp { (record_label $startpos($1) $1, $3) }
+  | lower_id        { (record_label $startpos($1) $1, mk $sloc (Ident (LongId [ $1 ]))) } (* 省略記法 {a, b} = {a = a, b = b} *)
 
 paren_exp:
   | LPAREN RPAREN                    { mk $sloc RecordEmpty }
@@ -1384,8 +1409,8 @@ rp_items:
   | pat_field                  { ([ $1 ], None) }
   | pat_field COMMA rp_items   { let fs, r = $3 in ($1 :: fs, r) }
 pat_field:
-  | lower_id EQ pat { ($1, $3) }
-  | lower_id        { ($1, mk $sloc (PVar $1)) } (* 省略記法 *)
+  | lower_id EQ pat { (record_label $startpos($1) $1, $3) }
+  | lower_id        { (record_label $startpos($1) $1, mk $sloc (PVar $1)) } (* 省略記法 *)
 
 paren_pat: LPAREN pp_items RPAREN
   { match $2 with
@@ -1499,7 +1524,7 @@ brace_item_list:
   | brace_item COMMA                 { [ $1 ] }
   | brace_item COMMA brace_item_list { $1 :: $3 }
 brace_item:
-  | lower_id COLON ty { BField ($1, $3) }   (* レコード型のフィールド *)
+  | lower_id COLON ty { BField (record_label $startpos($1) $1, $3) }   (* レコード型のフィールド *)
   | eff_name          { let li, args = $1 in BLabel (li, args) }   (* エフェクト行の要素 *)
 
 eff:
