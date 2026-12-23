@@ -1794,3 +1794,131 @@ module が後ろで宣言する値と同じ綴りの使用は、前のトップ�
   copy : (() => {} @ {}) => {}
   ! copyshown.kel:4:14: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
   [1]
+
+effect の操作の型の先頭の矢印の @ は、どの書き方でも型エラーになる(LangSpec §13.2)。
+空の行 @ {} も書けない(opheadempty)。
+返り値の型を括弧で包んだ矢印にして、その外に @ を書くと、@ は先頭の矢印に付く(opheadret)。
+操作の型の全体を括弧で包んでも、中の @ は先頭の矢印に付く(opheadparen)。
+先頭の矢印に @ を書いた操作が 2 個あれば、先に書いた操作を報告する(opheadtwo)。
+型検査だけのときも、実行のときも、同じ診断で終了コード 1 になる:
+
+  $ cat > opheadempty.kel <<'KEL'
+  > type Text = String
+  > effect Quiet = { say: (Text) => Unit @ {} }
+  > let f(): Unit @ Quiet = perform say("a")
+  > f() handle { case say(s) => { echoln(s); resume() } }
+  > KEL
+  $ cat > opheadret.kel <<'KEL'
+  > effect Later = { op: (String) => (() => Unit) @ Console }
+  > echoln("yes")
+  > KEL
+  $ cat > opheadparen.kel <<'KEL'
+  > effect Wrapped = { op: ((String) => Unit @ Console) }
+  > echoln("yes")
+  > KEL
+  $ cat > opheadtwo.kel <<'KEL'
+  > effect Two = {
+  >   first: () => Unit,
+  >   second: (Int32) => Int32 @ Console,
+  >   third: () => Unit @ Print
+  > }
+  > echoln("yes")
+  > KEL
+  $ cat > opheadrun.kel <<'KEL'
+  > effect Weird = { op: (String) => Unit @ Print }
+  > let f(): Unit @ Weird = perform op("a")
+  > f() handle { case op(s) => { echoln(s); resume() } }
+  > echoln("yes")
+  > KEL
+  $ diktor --type-check opheadempty.kel
+  ! opheadempty.kel:2:40: 型エラー: 操作 say の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor opheadempty.kel
+  ! opheadempty.kel:2:40: 型エラー: 操作 say の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --type-check opheadret.kel
+  ! opheadret.kel:1:49: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor opheadret.kel
+  ! opheadret.kel:1:49: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --type-check opheadparen.kel
+  ! opheadparen.kel:1:44: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor opheadparen.kel
+  ! opheadparen.kel:1:44: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --type-check opheadtwo.kel
+  ! opheadtwo.kel:3:30: 型エラー: 操作 second の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --type-check opheadrun.kel
+  ! opheadrun.kel:1:41: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor opheadrun.kel
+  ! opheadrun.kel:1:41: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+
+予約された操作名の診断は、この診断より先に出る(opheadreserved)。
+矢印でない型の診断とこの診断は、操作を書いた順に調べて、先に当たったものを報告する(opheadnotarrow)。
+操作名の重複の診断は、すべての操作の型を調べた後に出るので、この診断より後になる(opheaddup):
+
+  $ printf 'effect Bad = { return: () => Unit @ Print }\n' > opheadreserved.kel
+  $ printf 'effect Bad = { one: Int32, two: () => Unit @ Print }\n' > opheadnotarrow.kel
+  $ printf 'effect Bad = { one: () => Unit @ Print, one: () => Unit }\n' > opheaddup.kel
+  $ diktor --type-check opheadreserved.kel
+  ! opheadreserved.kel:1:24: 型エラー: 操作名 return は予約されています(handle の return 節と衝突するため宣言できません)
+  [1]
+  $ diktor --type-check opheadnotarrow.kel
+  ! opheadnotarrow.kel:1:21: 型エラー: 操作 one の型は矢印型でなければなりません
+  [1]
+  $ diktor --type-check opheaddup.kel
+  ! opheaddup.kel:1:34: 型エラー: 操作 one の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+
+対話的な実行でも同じ診断になり、その入力だけを捨てて続ける:
+
+  $ printf 'effect Weird = { op: (String) => Unit @ Print }\neffect Fine = { op: (String) => Unit }\nlet f(): Unit @ Fine = perform op("a")\n' | diktor --repl
+  ! <stdin>:1:41: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  f : () => {} @ {Fine} = <fn>
+
+先頭の矢印に @ を書かない操作は、これまでどおり受理する。
+引数の中の矢印の @ と、返り値の型に括弧なしで書いた矢印の @(get。@ は内側の矢印に付く)、
+返り値を括弧で包んだ矢印の中の @(wrap)は、入れ子の矢印の規則で読む:
+
+  $ cat > opheadok.kel <<'KEL'
+  > effect Keep = {
+  >   plain: (String) => Unit,
+  >   spawn: (() => Unit @ Console) => Unit,
+  >   get: () => () => Unit @ Console,
+  >   wrap: (String) => (() => Unit @ Console),
+  >   both: (() => Unit @ Console) => () => Unit @ Console
+  > }
+  > let hello(): Unit @ Console = echoln("get")
+  > let go(): Unit @ {Keep, Console} = {
+  >   perform plain("plain")
+  >   perform spawn(fn() => echoln("spawn"))
+  >   let g = perform get()
+  >   g()
+  >   let w = perform wrap("wrap")
+  >   w()
+  >   let b = perform both(fn() => echoln("both"))
+  >   b()
+  > }
+  > go() handle {
+  >   case plain(s) => { echoln(s); resume() }
+  >   case spawn(f) => { f(); resume() }
+  >   case get() => resume(hello)
+  >   case wrap(s) => resume(fn() => echoln(s))
+  >   case both(f) => resume(f)
+  > }
+  > KEL
+  $ diktor --type-check opheadok.kel
+  hello : () => {} @ {Console}
+  go : () => {} @ {Keep, Console}
+  _ : {}
+  $ diktor opheadok.kel
+  plain
+  spawn
+  get
+  wrap
+  both

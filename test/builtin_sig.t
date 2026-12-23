@@ -354,3 +354,33 @@ print の型も (String) => {} と照合する。対話的でない実行でも�
   $ printf 'let y = 1\n' | diktor --repl --prelude bsprint4.kel; echo "exit: $?"
   y : Int32 = 1
   exit: 0
+
+プレリュードの effect でも、操作の型の先頭の矢印に @ は書けない(LangSpec §13.2)。空の行 @ {} も書けない。
+この診断は、型の照合の診断より先に出る(bsconrow2 は、型も (String) => {} と合わない)。
+対話的な実行でも、プレリュードを読んだところで終了コード 1 になる:
+
+  $ cat > bsconrow1.kel <<'KEL'
+  > pub effect Console = { write: (String) => {} @ {}, flush: () => {} }
+  > KEL
+  $ cat > bsconrow2.kel <<'KEL'
+  > pub effect Console = { write: (Int32) => {} @ Console }
+  > KEL
+  $ cat > bsconrow3.kel <<'KEL'
+  > pub effect Console = { write: (String) => {} }
+  > pub effect Print = { print: (String) => {} @ {} }
+  > KEL
+  $ diktor --prelude bsconrow1.kel --type-check bsuse.kel
+  ! bsconrow1.kel:1:48: 型エラー: 操作 write の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --prelude bsconrow1.kel bsuse4.kel
+  ! bsconrow1.kel:1:48: 型エラー: 操作 write の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --prelude bsconrow2.kel --type-check bsuse.kel
+  ! bsconrow2.kel:1:47: 型エラー: 操作 write の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ diktor --prelude bsconrow3.kel --type-check bsuse.kel
+  ! bsconrow3.kel:2:46: 型エラー: 操作 print の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
+  $ printf 'let y = 1\n' | diktor --repl --prelude bsconrow1.kel; echo "exit: $?"
+  ! bsconrow1.kel:1:48: 型エラー: 操作 write の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  exit: 1
