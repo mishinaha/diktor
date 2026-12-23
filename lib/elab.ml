@@ -243,9 +243,14 @@ let at_node node f =
    式のリテラルとパターンのリテラルは 1 つのリストに入れ、推論した順で最初のものを報告する。
    診断の文言は、式とパターンで分ける。
    読み取りには、第14章の照合と同じく、OCaml の `Int32.of_string` などを使う。
-   浮動小数点数の読み取りは、オーバーフローしても無限大になるだけで失敗しないので、
-   調べるのは整数の 2 つの型だけである。
-   この検査があるので、評価器と KIR の書き出し(第18章)が範囲外の整数リテラルを読むことはない。
+   浮動小数点数の読み取り(`float_of_string`)は、絶対値が大きすぎても失敗せず、無限大を返す。
+   そこで Float64 のリテラルは、読み取った値が無限大のときに範囲外とする。
+   読み取りは最も近い値への丸めなので、範囲外になるのは、
+   絶対値が 2^1024 − 2^970 以上のリテラルである。
+   この値は、最大の有限値 2^1024 − 2^971 と、
+   指数に上限がなければその次に来る値 2^1024 との中間に当たる。
+   絶対値が小さすぎるリテラルは、同じ丸めで非正規化数か 0 になり、範囲外にはしない。
+   この検査があるので、評価器と KIR の書き出し(第18章)が範囲外の数値リテラルを読むことはない。
 
    リテラルを推論する時点で検査しないのは、その時点ではまだ型が決まっていないことがあるからである。
    注釈のない引数を照合する `fn(x) => x match { case 4294967295 => … }` では、
@@ -277,8 +282,9 @@ let number_ty ~loc level (n : number) : ty =
    elab_exp と elab_pat がリストの先頭に追加し、check_number_ranges が読み取る *)
 let ranged_numbers : (bool * Location.span * ty * number) list ref = ref []
 
-(* 既定化の後に、式とパターンの整数リテラルを、その型の数値として読み取る。
-   読み取れないものがあれば、推論した順で最初のものを型エラーにする *)
+(* 既定化の後に、式とパターンの数値リテラルを、その型の数値として読み取る。
+   読み取れない整数リテラルか、読み取った値が無限大になる Float64 のリテラルがあれば、
+   推論した順で最初のものを型エラーにする *)
 let check_number_ranges () =
   let nums = List.rev !ranged_numbers in
   ranged_numbers := [];
@@ -288,6 +294,10 @@ let check_number_ranges () =
         match repr ty with
         | TCon (c, []) when c = intern "Int32" -> Some ("Int32", Option.is_some (Int32.of_string_opt n.n_text))
         | TCon (c, []) when c = intern "Int64" -> Some ("Int64", Option.is_some (Int64.of_string_opt n.n_text))
+        | TCon (c, []) when c = intern "Float64" ->
+            (* 読み取りは失敗しない。無限大になったときだけ範囲外とする *)
+            let infinite = match float_of_string_opt n.n_text with Some v -> Float.abs v = Float.infinity | None -> false in
+            Some ("Float64", not infinite)
         | _ -> None
       in
       match fits with
