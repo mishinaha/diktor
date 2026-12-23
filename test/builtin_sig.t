@@ -278,13 +278,13 @@ Float64 を別の型にして、extern "C" の既知名 sin の照合を通そ�
   ! bscon5.kel:2:31: 型エラー: プレリュードの effect Console の操作 write の型は (String) => {} でなければなりません
   [1]
 
-(String) => {} と一致する宣言は受理する。エイリアスで書いてもよく、操作の行を書いてもよい。
+(String) => {} と一致する宣言は受理する。エイリアスで書いてもよい。
 write のほかの操作を足した Console と、write のない Console も受理する。操作の集合は照合しない:
 
   $ cat > bscon6.kel <<'KEL'
   > type Unit = {}
   > type Text = String
-  > pub effect Console = { write: (Text) => Unit @ {}, flush: () => Unit }
+  > pub effect Console = { write: (Text) => Unit, flush: () => Unit }
   > KEL
   $ cat > bscon7.kel <<'KEL'
   > pub effect Console = { flush: () => {} }

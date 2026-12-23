@@ -1583,23 +1583,23 @@ k の行は、初期化式の閉じた行 {} に決まる。組み込みの Show
   p
   1
 
-effect の操作の型の**先頭**の矢印に書いた @ は受理するが、型検査の結果には影響しない(LangSpec §13.2)。
-操作を perform した文脈の行はハンドラの側で決まるので、ここに書いた行を使う箇所がない。
-下の op は先頭の矢印に @ Print と書いているが、f の行に Print は現れない。
-行そのものは精緻化するので、未知のラベルを書くと宣言の位置で型エラーになる。
-Diktor はこの位置の @ を宣言の時点で拒否しないので、
-ophead.kel は型検査に通る:
+effect の操作の型の**先頭**の矢印に @ は書けない。書くと、宣言の位置で型エラーになる(LangSpec §13.2)。
+操作を perform した文脈の行は、操作を処理する handle の位置で決まるので、ここに書いた行を読む検査がないからである。
+診断は @ の右に書いた行を指す。
+検査は行を読む前に行うので、宣言されていないエフェクトを書いても(ophead2)、同じ診断になる。
+ophead.kel は、先頭の矢印に @ Print と書いているので、型検査に通らない:
 
   $ cat > ophead.kel <<'KEL'
   > effect Weird = { op: (String) => Unit @ Print }
   > let f(): Unit @ Weird = perform op("a")
   > KEL
   $ diktor --type-check ophead.kel
-  f : () => {} @ {Weird}
+  ! ophead.kel:1:41: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
+  [1]
 
   $ printf 'effect Weird = { op: (String) => Unit @ Undeclared }\n' > ophead2.kel
   $ diktor --type-check ophead2.kel
-  ! ophead2.kel:1:41: 型エラー: 未知のエフェクト: Undeclared
+  ! ophead2.kel:1:41: 型エラー: 操作 op の型の先頭の矢印に @ は書けません(perform の行は、操作を処理する handle が決めます。LangSpec §13.2)
   [1]
 
 標準環境の Console も操作 write を宣言しているので、write を宣言したファイルでは、行に自分のエフェクトしかない関数の中でも
