@@ -12,8 +12,10 @@ oracle.py は、数値、文字列、Boolean、タプル、レコード、newtyp
 同じ match に最後の節 case _ => -1 を足したプログラムの実行結果とも比べる。
 Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 の 0xFFFFFFFF と -1 など)を含む match だけは、
 到達できない節を報告しなくてもよいとする。
-行の末尾が開いた型、再帰型、省略したフィールドは作らない。
-Never は、最後の組だけで使う。
+再帰型と、省略したフィールドは作らない。
+Never は、3 つ目の組だけで使う。
+行の末尾が開いたレコードは、最後の組だけで使う。
+その組では、値を作って照合し直すことはせず、反例を節に書き戻した結果だけを確かめる。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
@@ -23,8 +25,11 @@ Never は、最後の組だけで使う。
   > #   oracle.py plan SEED N FILE   FILE(diktor --type-check warn.kel の出力)を読み、
   > #                             警告を確かめ、反例と標本の値を照合し直すプログラムを書く
   > #   oracle.py check SEED N FILE RUN  RUN(そのプログラムの出力)を、期待する節の番号と比べる
-  > #   oracle.py cx SEED N FILE     FILE の反例を case に書き戻したプログラムを書く
+  > #   oracle.py cx SEED N FILE     反例のある match に、FILE の反例を最後の節として足したプログラムを書く
+  > #   oracle.py same SEED N FILE CX  CX(そのプログラムの型検査の出力)を FILE と比べ、
+  > #                             節を足しても関数の型が変わらず、足した節に到達できることを確かめる
   > # 最後に never を付けると、Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype を作る。
+  > # 最後に open を付けると、行の末尾が開いたレコードを含む型を作る。gen、cx、same だけが使える。
   > # 同じ SEED と N からは、いつも同じ match ができる(乱数は自前の線形合同法)。
   > import math, sys
   > from itertools import product
@@ -41,7 +46,9 @@ Never は、最後の組だけで使う。
   > # ('rec', (ラベル, 型) の並び)、('data', 名前, (コンストラクタ, 型の並び) の並び)、
   > # ('var', (ラベル, 型か None) の並び) のどれかである。never を付けると、次の 2 つも作る。
   > # ('never',) と、('row', ヴァリアント)。後者は newtype V の値で、V の行の引数はヴァリアントから決まる。
-  > # 行の引数は型に書けないので、関数の引数はヴァリアントの型で受け取り、照合の前に MkV で包む
+  > # 行の引数は型に書けないので、関数の引数はヴァリアントの型で受け取り、照合の前に MkV で包む。
+  > # open を付けると、('orec', (ラベル, 型) の並び) も作る。行の末尾が行変数のレコードで、
+  > # 並びは検査の時点で分かっているフィールドである。行変数には、関数ごとに R0、R1、… と名前を付ける
   > I32, I64, F64, STR, BOOL = ('i32',), ('i64',), ('f64',), ('str',), ('bool',)
   > def opt(t): return ('data', 'Option', (('None', ()), ('Some', (t,))))
   > W = ('data', 'W', (('WI', (I32,)), ('WP', (F64, BOOL)), ('WN', ())))
@@ -49,6 +56,7 @@ Never は、最後の組だけで使う。
   > SCALARS = [I32, I32, I64, I64, F64, F64, STR, BOOL]
   > NEVER = ('never',)
   > EMPTY = sys.argv[-1] == 'never'
+  > OPEN = sys.argv[-1] == 'open'
   > def box(t): return ('data', 'Box', (('Box', (t,)),))
   > def wrap2(t): return ('data', 'Wr', (('Wr', (box(t), BOOL)),))
   > def two(t, u): return ('data', 'Two', (('L', (t,)), ('R', (u, t))))
@@ -56,8 +64,15 @@ Never は、最後の組だけで使う。
   >     DECLS = ('newtype Box[A] = Box(A)\nnewtype Wr[A] = Wr(Box[A], Boolean)\n'
   >              'newtype Two[A, B] = L(A) | R(B, A)\nnewtype V[E: VariantRow] = MkV(#N(Never) | E)\n')
   > 
+  > # show_ty が開いたレコードの行変数に付けた名前。関数の型を書くたびに空にする
+  > ROWS = []
+  > def tparams(): return '[' + ', '.join(f'{r}: RecordRow' for r in ROWS) + ']' if ROWS else ''
+  > 
   > def show_ty(t):
   >     k = t[0]
+  >     if k == 'orec':
+  >         ROWS.append(f'R{len(ROWS)}')
+  >         return '{' + ', '.join([f'{l}: {show_ty(u)}' for l, u in t[1]]) + f'{" " if t[1] else ""}extends {ROWS[-1]}}}'
   >     if k == 'tup': return '(' + ', '.join(map(show_ty, t[1])) + (',)' if len(t[1]) == 1 else ')')
   >     if k == 'rec': return '{' + ', '.join(f'{l}: {show_ty(u)}' for l, u in t[1]) + '}'
   >     if k == 'row': return show_ty(t[1])
@@ -81,7 +96,30 @@ Never は、最後の組だけで使う。
   >     if k == 6: return two(sub(), sub())
   >     return ('var', (('A', sub()), ('B', None)))
   > 
+  > # 開いたレコード。フィールドは、_item が 1 個、_item が 2 個、ほかのラベルが 1 個、
+  > # _item とほかのラベル、0 個のどれかである
+  > def rand_orec(r):
+  >     sub = lambda: rand_ty(r, 1)
+  >     k = r.below(5)
+  >     if k == 0: return ('orec', (('_item', sub()),))
+  >     if k == 1: return ('orec', (('_item', sub()), ('_item', sub())))
+  >     if k == 2: return ('orec', ((r.pick(['a', 'b']), sub()),))
+  >     if k == 3: return ('orec', (('_item', sub()), ('a', sub())))
+  >     return ('orec', ())
+  > 
+  > # 開いたレコードを、最上位、タプルの要素、ヴァリアントのペイロードの位置に置く
+  > def rand_open(r):
+  >     o = rand_orec(r)
+  >     k = r.below(6)
+  >     if k == 0: return o
+  >     if k == 1: return ('tup', (o, rand_ty(r, 1)))
+  >     if k == 2: return ('tup', (rand_ty(r, 1), o))
+  >     if k == 3: return ('tup', (o, rand_orec(r)))
+  >     v = ('var', (('A', o), ('B', None)))
+  >     return v if k == 4 else ('tup', (v, BOOL))
+  > 
   > def rand_case_ty(r):
+  >     if OPEN: return rand_open(r)
   >     if not EMPTY: return rand_ty(r, 2)
   >     t = rand_empty(r, 3)
   >     if r.below(4): return t
@@ -123,7 +161,7 @@ Never は、最後の組だけで使う。
   >         ls = LITS[k]
   >         return ('lit', r.pick(ls[:8] if r.below(2) else ls))
   >     if k == 'tup': return ('tup', tuple(rand_pat(r, u) for u in t[1]))
-  >     if k == 'rec': return ('rec', tuple((l, rand_pat(r, u)) for l, u in t[1]))
+  >     if k in ('rec', 'orec'): return ('rec', tuple((l, rand_pat(r, u)) for l, u in t[1]))
   >     if k == 'data':
   >         c, us = r.pick(t[2])
   >         return ('con', c, tuple(rand_pat(r, u) for u in us))
@@ -146,6 +184,12 @@ Never は、最後の組だけで使う。
   >         t = rand_case_ty(r)
   >         out.append((t, [(rand_pat(r, t), r.below(6) == 0) for _ in range(1 if EMPTY and r.below(2) else 1 + r.below(5))]))
   >     return out
+  > 
+  > # 関数の先頭。型パラメータは、引数の型を書いた後で決まる
+  > def head(i, t):
+  >     ROWS.clear()
+  >     ty = show_ty(t)
+  >     return f'let f{i}{tparams()}(x: {ty}, b: Boolean): Int32 = {subject(t)} match {{'
   > 
   > def clauses(cs): return '\n'.join(f'  case {show_pat(p)}{" if b" if g else ""} => {i}' for i, (p, g) in enumerate(cs))
   > 
@@ -369,12 +413,32 @@ Never は、最後の組だけで使う。
   >     cs = cases(seed, n)
   >     if cmd == 'gen':
   >         print(DECLS, end='')
-  >         for i, (t, c) in enumerate(cs): print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = {subject(t)} match {{\n{clauses(c)}\n}}')
+  >         for i, (t, c) in enumerate(cs): print(f'{head(i, t)}\n{clauses(c)}\n}}')
   >         return
   >     rep = read_report(open(argv[3]).read(), n)
+  >     if cmd == 'same':
+  >         # 反例の節を足した関数の型が、足す前と同じであることと、足した節に到達できることを確かめる。
+  >         # 反例はどの節にも一致しない値を表すので、足した節は冗長にならない。
+  >         # 値を持たない部分のある型では、反例に当てはまる値がないことがあるので、到達は確かめない
+  >         text = open(argv[4]).read()
+  >         for line in text.splitlines():
+  >             if line.startswith('!'): sys.exit('予期しない行: ' + line)
+  >         after = read_report(text, n)
+  >         tys = [{l[:l.index(' : ')]: l for l in s.splitlines() if l.startswith('f') and ' : ' in l} for s in (open(argv[3]).read(), text)]
+  >         bad = 0
+  >         for i, (t, c) in enumerate(cs):
+  >             if rep[i][0] is None: continue
+  >             if tys[0].get(f'f{i}') != tys[1].get(f'f{i}'):
+  >                 bad += 1
+  >                 print(f'誤り f{i}: 反例 {rep[i][0]} を節に足すと型が変わる\n{tys[0].get(f"f{i}")}\n{tys[1].get(f"f{i}")}', file=sys.stderr)
+  >             if not EMPTY and len(c) in after[i][1]:
+  >                 bad += 1
+  >                 print(f'誤り f{i}: 反例 {rep[i][0]} を足した節に到達できない\n{clauses(c)}', file=sys.stderr)
+  >         print(f'書き戻しの誤り {bad} 件')
+  >         return
   >     probes = []
   >     bad = 0
-  >     for i, (t, c) in enumerate(cs):
+  >     for i, (t, c) in enumerate([] if cmd == 'cx' else cs):
   >         err, vs = judge(t, c, rep[i][0], rep[i][1])
   >         for e in err: print(f'誤り f{i}: {e}\n{clauses(c)}', file=sys.stderr)
   >         bad += len(err)
@@ -382,14 +446,13 @@ Never は、最後の組だけで使う。
   >     if cmd == 'cx':
   >         print(DECLS, end='')
   >         for i, (t, c) in enumerate(cs):
-  >             if rep[i][0] is not None:
-  >                 print(f'let g{i}(x: {show_ty(t)}): Int32 = {subject(t)} match {{\n  case {rep[i][0]} => 0\n  case _ => 1\n}}')
+  >             if rep[i][0] is not None: print(f'{head(i, t)}\n{clauses(c)}\n  case {rep[i][0]} => {len(c)}\n}}')
   >         return
   >     if cmd == 'plan':
   >         # 最後に、どの値も受け取る節 -1 を足して、どの節にも一致しないことを値で表す
   >         print(DECLS, end='')
   >         for i, (t, c) in enumerate(cs):
-  >             print(f'let f{i}(x: {show_ty(t)}, b: Boolean): Int32 = {subject(t)} match {{\n{clauses(c)}\n  case _ => -1\n}}')
+  >             print(f'{head(i, t)}\n{clauses(c)}\n  case _ => -1\n}}')
   >         for i, v, b, _ in probes: print(f'echoln(show(f{i}({show_val(v, cs[i][0])}, {str(b).lower()})))')
   >         return
   >     got = [l for l in open(argv[4]).read().split('\n') if l and not l.startswith('⚠')]
@@ -409,12 +472,15 @@ Never は、最後の組だけで使う。
   $ python3 oracle.py check 7 60 warn.out run.out
   警告の誤り 0 件
 
-反例を case に書き戻したプログラムも、型検査に通る:
+反例を最後の節として足したプログラムも、型検査に通る。
+節を足しても関数の型は変わらず、足した節は到達不能と報告されない:
 
   $ python3 oracle.py cx 7 60 warn.out > cx.kel
   $ diktor --type-check cx.kel > cx.out
   $ grep -c '^let' cx.kel
   33
+  $ python3 oracle.py same 7 60 warn.out cx.out
+  書き戻しの誤り 0 件
 
 Never を含む型、1 引数の newtype の入れ子、行の引数を持つ newtype でも、同じことを確かめる。
 節が 1 つの match では、照合する型が値を持たなければ、警告が 1 つも出ないことも確かめる。
@@ -431,3 +497,18 @@ Never を含む型、1 引数の newtype の入れ子、行の引数を持つ ne
   $ diktor --type-check cx.kel > cx.out
   $ grep -c '^let' cx.kel
   25
+  $ python3 oracle.py same 2 80 warn.out cx.out never
+  書き戻しの誤り 0 件
+
+行の末尾が開いたレコードを、最上位、タプルの要素、ヴァリアントのペイロードの位置に含む型でも、
+示された反例を節として足した関数が型検査に通り、元の型を保つ。
+行変数は注釈で固定してあるので、反例がタプルの記法で行を閉じれば、型エラーになる:
+
+  $ python3 oracle.py gen 5 80 open > warn.kel
+  $ diktor --type-check warn.kel > warn.out
+  $ python3 oracle.py cx 5 80 warn.out open > cx.kel
+  $ diktor --type-check cx.kel > cx.out
+  $ grep -c '^let' cx.kel
+  35
+  $ python3 oracle.py same 5 80 warn.out cx.out open
+  書き戻しの誤り 0 件
