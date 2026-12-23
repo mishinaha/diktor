@@ -361,3 +361,56 @@ _ の後に数字でない文字のある名前と、_ で始まらない名前�
   _0 : Int32 = 2
   _ : {x: Int32} = {x = 2}
   exit: 0
+
+## 波括弧の型のほかの位置
+
+ヴァリアントの引数に書いたレコードの型も、レコードの型である:
+
+  $ cat > rl_ty_variant.kel <<'EOF'
+  > let f(v: #A({_0: Int32})): Int32 = 1
+  > echoln("ok")
+  > EOF
+  $ diktor rl_ty_variant.kel; echo "exit: $?"
+  rl_ty_variant.kel:1:14: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+
+名前と型の組は、波括弧の型がレコードの型かエフェクト行かを決める前に読む。
+エフェクト行を書く位置でも、同じ構文エラーになる。
+_ と数字だけでない名前は、エフェクト行にフィールドを書いたという型エラーのままである:
+
+  $ cat > rl_eff.kel <<'EOF'
+  > let f(x: Int32): Int32 @ {_0: Int32} = x
+  > echoln("ok")
+  > EOF
+  $ diktor rl_eff.kel; echo "exit: $?"
+  rl_eff.kel:1:27: 構文エラー: レコードのラベルに _0 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_eff2.kel <<'EOF'
+  > let g(h: (Int32) => Int32 @ {_1: Int32, Console}): Int32 = 1
+  > echoln("ok")
+  > EOF
+  $ diktor rl_eff2.kel; echo "exit: $?"
+  rl_eff2.kel:1:30: 構文エラー: レコードのラベルに _1 は書けません(_ と数字だけの名前は、タプルの要素の選択 t._N のためのものです。LangSpec §8)
+  exit: 2
+  $ cat > rl_eff3.kel <<'EOF'
+  > let f(x: Int32): Int32 @ {_a: Int32} = x
+  > echoln("ok")
+  > EOF
+  $ diktor rl_eff3.kel; echo "exit: $?"
+  ! rl_eff3.kel:1:26: 型エラー: エフェクト行にフィールド _a は書けません
+  exit: 1
+
+## 式の位置の波括弧
+
+名前 1 個だけを囲んだ波括弧は、式の位置ではブロックである。
+ラベルを書いていないので、値の名前 _0 を書ける。
+レコードのパターンの位置では、ラベルの省略記法である:
+
+  $ cat > rl_block.kel <<'EOF'
+  > let _0 = 3
+  > let v = {_0}
+  > echoln(show(v))
+  > EOF
+  $ diktor rl_block.kel; echo "exit: $?"
+  3
+  exit: 0
