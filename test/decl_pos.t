@@ -86,7 +86,7 @@ effpos5 は effect に型パラメータを書いた形で、この診断は操�
   > }
   > KEL
   $ diktor --type-check effpos5.kel
-  ! effpos5.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(sample.kel §9)
+  ! effpos5.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(LangSpec §13.1)
   [1]
 
 clspos は type class のメソッド h の型が矢印でない形で、診断はその型(3:10)を指す。

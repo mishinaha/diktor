@@ -173,7 +173,7 @@ test/dictionary_passing.t の read と pureamb が扱う)。
   > type instance Sizer[Box] { let size(b) = b match { case Box(x) => { echo("eff!"); x } } }
   > KEL
   $ diktor --type-check clsimpure.kel
-  ! clsimpure.kel:3:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド size の本体がエフェクトを起こしています。元の報告: ラベル Console がありません(行は閉じています)
+  ! clsimpure.kel:3:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — LangSpec §12.2)。インスタンスメソッド size の本体がエフェクトを起こしています。元の報告: ラベル Console がありません(行は閉じています)
   [1]
 
 型クラスのメソッドの最も外側の矢印に書いたラベル付きの行も、let や extern と同じく、閉じたまま束縛の型になり、
@@ -204,7 +204,7 @@ test/dictionary_passing.t の read と pureamb が扱う)。
   > let use3(b: Box): Unit @ {} = pr(b)
   > KEL
   $ diktor --type-check clsrow4.kel
-  ! clsrow4.kel:4:31: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)
+  ! clsrow4.kel:4:31: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
   [1]
 
 純粋性の規則を明記したメッセージにするかどうかは、宣言の形で決まる。宣言が @ Print のようにラベルを書いた形では、
@@ -229,7 +229,7 @@ test/dictionary_passing.t の read と pureamb が扱う)。
   > type instance Pr2[Box] { let pr2(b) = b match { case Box(x) => echo("n") } }
   > KEL
   $ diktor --type-check clsbarerow.kel
-  ! clsbarerow.kel:3:30: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド pr2 の本体がエフェクトを起こしています。元の報告: 行 ς1 は注釈で固定された行変数なので、ラベル Console を追加できません(注釈側に Console を(必要なら引数つきで)書き足してください)
+  ! clsbarerow.kel:3:30: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — LangSpec §12.2)。インスタンスメソッド pr2 の本体がエフェクトを起こしています。元の報告: 行 ς1 は注釈で固定された行変数なので、ラベル Console を追加できません(注釈側に Console を(必要なら引数つきで)書き足してください)
   [1]
 
 メッセージの後半は、実装の束縛の形に応じて変わる。clsannotrow は、実装の関数束縛が最も外側に
@@ -242,7 +242,7 @@ echo を呼び出し、型注釈を書かない形は上の clsimpure である)
   > type instance Sizer[Box] { let size(b: Box): Int32 @ Print = b match { case Box(x) => x } }
   > KEL
   $ diktor --type-check clsannotrow.kel
-  ! clsannotrow.kel:3:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド size の注釈に @ {} 以外の行を書いています。元の報告: ラベル Print がありません(行は閉じています)
+  ! clsannotrow.kel:3:32: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — LangSpec §12.2)。インスタンスメソッド size の注釈に @ {} 以外の行を書いています。元の報告: ラベル Print がありません(行は閉じています)
   [1]
 
 規則を明記したメッセージは、最も外側の行の単一化が失敗したときに出すので、同じ宣言でも実装によって
@@ -255,7 +255,7 @@ echo を呼び出し、型注釈を書かない形は上の clsimpure である)
   > type instance R3[Box] { let r3(b, f) = { echo("x"); () } }
   > KEL
   $ diktor --type-check clsargpure.kel
-  ! clsargpure.kel:3:29: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — 仕様 §9)。インスタンスメソッド r3 の本体がエフェクトを起こしています。元の報告: 行 ς1 は注釈で固定された行変数なので、ラベル Console を追加できません(注釈側に Console を(必要なら引数つきで)書き足してください)
+  ! clsargpure.kel:3:29: 型エラー: 型クラスのメソッドの実装は純粋でなければなりません(宣言の最も外側の行にラベルがありません — LangSpec §12.2)。インスタンスメソッド r3 の本体がエフェクトを起こしています。元の報告: 行 ς1 は注釈で固定された行変数なので、ラベル Console を追加できません(注釈側に Console を(必要なら引数つきで)書き足してください)
   [1]
   $ cat > clsargcall.kel <<'KEL'
   > newtype Box = Box(Int32)

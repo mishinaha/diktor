@@ -95,7 +95,7 @@ effect の名前の検査(重複、標準環境の名前)は名前を登録す�
   [1]
   $ printf 'newtype N = N(() => Unit @ {Log})\neffect Log[A] = { log: (String) => Unit }\n' > effparams.kel
   $ diktor --type-check effparams.kel
-  ! effparams.kel:2:1: 型エラー: effect 宣言に型パラメータは書けません(sample.kel §9)
+  ! effparams.kel:2:1: 型エラー: effect 宣言に型パラメータは書けません(LangSpec §13.1)
   [1]
   $ printf 'newtype N = N(() => Unit @ {Nope})\neffect Log[A] = { log: (String) => Unit }\n' > effparams2.kel
   $ diktor --type-check effparams2.kel

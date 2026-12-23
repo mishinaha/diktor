@@ -222,7 +222,7 @@
   > effect E[A, A] = { op: (Int32) => Int32 }
   > KEL
   $ diktor effparam.kel; echo "exit: $?"
-  ! effparam.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(sample.kel §9)
+  ! effparam.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(LangSpec §13.1)
   exit: 1
 
 外側と内側の別のリストには、同じ名前を書ける。内側のリストのスコープでは、その名前は内側の型パラメータを指す:

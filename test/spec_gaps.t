@@ -77,7 +77,7 @@ r.k(閉じた @ {})と並べたときにその変数が {} に決まるので、
   > }
   > KEL
   $ diktor --type-check orderfirst.kel
-  ! orderfirst.kel:4:3: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。§9)
+  ! orderfirst.kel:4:3: 型エラー: ラベル Console がありません(行は閉じています)(この位置の行は空 = 純粋です — 注釈の @ {} か、高階の引数の行が @ {} だからです(入れ子の矢印の @ 省略も @ {} と読みます)。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
   [1]
   $ cat > orderlist.kel <<'KEL'
   > let h = fn(f, r: {k: () => Unit}) => {
@@ -160,5 +160,5 @@ test/verify_fixes.t の vrgen で型検査に通る)。本体が x + 1 のよう
   > effect E[A] = { op: (A) => A }
   > KEL
   $ diktor --type-check effparam.kel
-  ! effparam.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(sample.kel §9)
+  ! effparam.kel:1:1: 型エラー: effect 宣言に型パラメータは書けません(LangSpec §13.1)
   [1]
