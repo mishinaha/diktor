@@ -614,3 +614,49 @@ import した値を指す形:
   exit: 1
   $ diktor file_g.kel file_f.kel; echo "exit: $?"
   exit: 0
+
+型検査は、インスタンス宣言を実行する前にメソッドを呼ぶかどうかを調べない。実行時エラーになるかどうかは、実行の順序で決まる。
+標準環境の Show[Option[_]] の前提として使う形と、その場で呼ぶ無名関数の中で使う形は、実行時エラーになる:
+
+  $ cat > instopt.kel <<'KEL'
+  > newtype N(Int32)
+  > let n = N(12)
+  > echoln(show(Some(n)))
+  > type instance Show[N] { let show(N(x)) = show(x) }
+  > KEL
+  $ diktor instopt.kel; echo "exit: $?"
+  実行時エラー: Show[N] のインスタンスは宣言より前の位置では使えません(実行はまだ実体を持ちません。インスタンス宣言を使用より前に置いてください)
+  exit: 3
+
+  $ cat > instlam.kel <<'KEL'
+  > newtype N(Int32)
+  > let n = N(12)
+  > echoln((fn() => show(n))())
+  > type instance Show[N] { let show(N(x)) = show(x) }
+  > KEL
+  $ diktor instlam.kel; echo "exit: $?"
+  実行時エラー: Show[N] のインスタンスは宣言より前の位置では使えません(実行はまだ実体を持ちません。インスタンス宣言を使用より前に置いてください)
+  exit: 3
+
+実行されない枝に書いた使用と、メソッドを呼ばずに値として指すだけの使用は、関数の本体の外にあっても正常に終わる:
+
+  $ cat > instbranch.kel <<'KEL'
+  > newtype N(Int32)
+  > let n = N(12)
+  > echoln(if false then show(n) else "x")
+  > type instance Show[N] { let show(N(x)) = show(x) }
+  > KEL
+  $ diktor instbranch.kel; echo "exit: $?"
+  x
+  exit: 0
+
+  $ cat > instref.kel <<'KEL'
+  > newtype N(Int32)
+  > let n = N(12)
+  > let s: (N) => String = show
+  > type instance Show[N] { let show(N(x)) = show(x) }
+  > echoln(s(n))
+  > KEL
+  $ diktor instref.kel; echo "exit: $?"
+  12
+  exit: 0
