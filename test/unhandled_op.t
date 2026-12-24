@@ -48,3 +48,26 @@ Console はユーザのハンドラで処理できないので、足した操作
   $ printf '%s\n' 'let r = perform Console.other()' 'let s = 1' | diktor --prelude pre.kel --repl
   未処理のエフェクト操作: Console.other
   s : Int32 = 1
+
+cancel 節の中で起こした操作も未処理になる。その脱出は抑制され、抑制の記録には、最上位に達したときと同じ文言が出る。
+巻き戻しは続き、外側のハンドラの cancel 節も実行する:
+
+  $ printf '%s\n' 'let r = perform Console.other() handle { case tidy() => resume(()) case cancel() => { let n = perform Console.other(); perform write("not reached\n") } }' > incancel.kel
+  $ diktor --prelude pre.kel --type-check incancel.kel
+  r : Int32
+  $ diktor --prelude pre.kel incancel.kel
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  未処理のエフェクト操作: Console.other
+  [3]
+
+  $ printf '%s\n' 'let r = (perform Console.other() handle { case tidy() => resume(()) case cancel() => { perform write("inner cancel\n"); let n = perform Console.other(); perform write("not reached\n") } }) handle { case tidy() => resume(()) case cancel() => perform write("outer cancel\n") }' > nested.kel
+  $ diktor --prelude pre.kel nested.kel
+  inner cancel
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  outer cancel
+  未処理のエフェクト操作: Console.other
+  [3]
+  $ diktor --prelude pre.kel nested.kel 2> /dev/null
+  inner cancel
+  outer cancel
+  [3]
