@@ -754,22 +754,187 @@ let sig_complete sig_ roots =
   | Some s -> List.for_all (fun c -> List.mem c roots) s
   | None -> false
 
+(* 検査中の項目で、missing と useful がした仕事の量と、仕事を省くための費用。
+   仕事の量は、呼び出しごとに行列の行の数に 1 を足した値を数え、表に当たったときは、
+   覚えていた結果を求めたときの量を足す。表がなかったときの仕事の量を超えない。
+   費用は、ワイルドカードだけの行を探すためと、表のキーを作るために読んだパターンの数である *)
+let memo_work = ref 0
+let memo_cost = ref 0
+
+(* 費用の限度。
+   ワイルドカードだけの行を探すにも、表のキーを作るにも、行列の全体を読むことがある。
+   行の末尾を共有する行列では、これは missing と useful の 1 回の呼び出しの仕事より大きく、
+   省ける仕事がない形や小さい形では、費用が検査の時間より大きくなりうる。
+   そこで、費用 memo_cost が、memo_free と仕事の量 memo_work の memo_share 分の 1 の和を
+   超えている間は、ワイルドカードだけの行を探さず、表も引かない。どちらも、しなくても答えは変わらない。
+   仕事の量は表がなかったときの量を超えないので、費用は、項目ごとに、
+   表がなかったときの仕事の量の memo_share 分の 1 と memo_free の和までである。
+   表が効く形では、当たるたびに省いた仕事の量が足されるので、限度に掛からない *)
+let memo_free = 262144
+let memo_share = 4
+let memo_over () = !memo_cost > memo_free + (!memo_work / memo_share)
+
+(* 行がワイルドカードだけからなれば真を返す。読んだワイルドカードの数 n を費用に足す *)
+let rec all_wild n = function
+  | [] ->
+      memo_cost := !memo_cost + n;
+      true
+  | IWild :: rest -> all_wild (n + 1) rest
+  | _ ->
+      memo_cost := !memo_cost + n;
+      false
+
+let rec wild_rows n = function
+  | [] ->
+      memo_work := !memo_work + n + 1;
+      false
+  | row :: rest -> all_wild 0 row || wild_rows (n + 1) rest
+
+(* 行のどれかが、ワイルドカードだけからなれば真を返す。
+   そのような行は specialize でも default_matrix でも残り、列がなくなったときに行列を空でなくする。
+   したがって、missing は None を、useful は偽を返す。
+   なければ、行の数を仕事の量に足して偽を返す。費用が限度を超えている間は、探さずに偽を返す *)
+let has_wild_row rows =
+  if memo_over () then (
+    memo_work := !memo_work + List.length rows + 1;
+    false)
+  else wild_rows 0 rows
+
+(* 2 つの型が同じ構造なら真を返す。型変数は、同じ変数のときだけ等しい。
+   missing と useful が列の型から読むのは repr の後の構造だけなので、
+   この意味で等しい型の列は、同じ行列に同じ答えを与える *)
+let rec same_ty a b =
+  a == b
+  ||
+  let a = repr a and b = repr b in
+  a == b
+  ||
+  match (a, b) with
+  | TCon (n, xs), TCon (m, ys) -> n = m && same_tys xs ys
+  | TApp (f, x), TApp (g, y) -> same_ty f g && same_ty x y
+  | TArrow (a1, r1, e1), TArrow (a2, r2, e2) -> same_ty a1 a2 && same_ty r1 r2 && same_ty e1 e2
+  | TRecord r, TRecord s | TVariant r, TVariant s -> same_ty r s
+  | TRowEmpty, TRowEmpty -> true
+  | TRowExtend (l, f, r), TRowExtend (m, g, s) -> l = m && same_ty f g && same_ty r s
+  | TVar r, TVar s -> r == s
+  | _ -> false
+
+and same_tys xs ys =
+  xs == ys
+  || match (xs, ys) with [], [] -> true | x :: xs, y :: ys -> same_ty x y && same_tys xs ys | _ -> false
+
+(* 型のハッシュ値。先頭の構成子だけを読む。
+   同じ値になる型の区別は、same_ty に任せる *)
+let hash_ty ty =
+  match repr ty with
+  | TCon (n, _) -> n
+  | TRowExtend (l, _, _) -> l
+  | TRecord _ -> 1
+  | TVariant _ -> 2
+  | TArrow _ -> 3
+  | TApp _ -> 4
+  | TVar _ -> 5
+  | TRowEmpty -> 6
+
+(* 表のキー。行列、ベクトル q(missing では空)、列の型の並びと、その全体のハッシュ値を持つ。
+   標準の Hashtbl.hash は値の先頭の一部しか読まないので、行列の全体を読むハッシュ関数を別に書く。
+   読んだパターンの数を費用に足す *)
+type memo_key = { k_hash : int; k_rows : ipat list list; k_q : ipat list; k_tys : ty list }
+
+let rec hash_ipat h p =
+  incr memo_cost;
+  match p with
+  | IWild -> (h * 31) + 1
+  | ILit l -> (((h * 31) + 2) * 31) + Hashtbl.hash l
+  | IVariant (l, sub) -> hash_ipat ((((h * 31) + 3) * 31) + l) sub
+  | ICtor (c, subs) -> List.fold_left hash_ipat ((((h * 31) + 4) * 31) + c) subs
+  | IRecord (fs, closed) ->
+      List.fold_left (fun h (l, p) -> hash_ipat ((h * 31) + l) p) ((h * 31) + if closed then 5 else 6) fs
+
+let hash_row h row = List.fold_left hash_ipat ((h * 31) + 7) row
+
+let memo_key rows q tys =
+  let h = List.fold_left hash_row 17 rows in
+  let h = hash_row h q in
+  let h = List.fold_left (fun h ty -> (h * 31) + hash_ty ty) h tys in
+  { k_hash = h land max_int; k_rows = rows; k_q = q; k_tys = tys }
+
+module Memo = Hashtbl.Make (struct
+  type t = memo_key
+
+  (* リテラルのキーは浮動小数を含むので、= ではなく compare で比べる *)
+  let equal a b =
+    a.k_hash = b.k_hash && same_tys a.k_tys b.k_tys && compare a.k_q b.k_q = 0 && compare a.k_rows b.k_rows = 0
+
+  let hash k = k.k_hash
+end)
+
+(* 表の項目の数の上限。超えたら、新しい結果を覚えない *)
+let memo_max = 65536
+
+(* 1 回しか現れていない行列のハッシュ値を覚える個数の上限。超えたら、はじめて現れた行列の結果も覚える *)
+let memo_seen_max = 4 * memo_max
+
+(* 仕事の量の上限。当たったときに足す量は指数的に増えうるので、この値で止める *)
+let memo_work_max = max_int / 2
+
+(* 結果の表。m_tbl は、キーから、結果と、それを求めたときの仕事の量を引く。
+   m_seen は、1 回だけ現れたキーのハッシュ値である。
+   結果を覚えるのは、同じハッシュ値のキーが 2 回目に現れたときからである。
+   同じ部分行列が現れない形では、行列を 1 つも覚えずに済む。
+   覚えるかどうかを決めるだけなので、ハッシュ値が衝突しても答えは変わらない *)
+type 'a memo = { m_tbl : ('a * int) Memo.t; m_seen : (int, unit) Hashtbl.t }
+
+let new_memo () = { m_tbl = Memo.create 16; m_seen = Hashtbl.create 16 }
+
+(* 表を引いた結果。Hit は当たりで、値は覚えていた結果である。
+   Store は外れで、求めた結果をこのキーで覚える(memo_store)。Skip は外れで、結果を覚えない *)
+type 'a probe = Hit of 'a | Store of memo_key | Skip
+
+(* 枝分かれする位置の結果を、表 m から引く。列の型の並びは ty :: tys_tail である。
+   費用が限度を超えている間は、引かない *)
+let memo_look m rows q ty tys_tail =
+  if memo_over () then Skip
+  else
+    let k = memo_key rows q (ty :: tys_tail) in
+    match Memo.find_opt m.m_tbl k with
+    | Some (r, w) ->
+        memo_work := min memo_work_max (!memo_work + w);
+        Hit r
+    | None ->
+        if Hashtbl.mem m.m_seen k.k_hash || Hashtbl.length m.m_seen >= memo_seen_max then Store k
+        else (
+          Hashtbl.replace m.m_seen k.k_hash ();
+          Skip)
+
+(* キー k の結果 r を覚える。w0 は、r を求め始めたときの仕事の量である *)
+let memo_store m k r w0 = if Memo.length m.m_tbl < memo_max then Memo.replace m.m_tbl k (r, !memo_work - w0)
+
+(* 検査中の項目の表。check_entry と check_entry_here が置く。
+   missing の表は missing を呼ぶ間だけ、useful の表は節ごとに作り直して置く。
+   節が違えば、行列かベクトル q が違い、同じキーはほとんど現れないからである。
+   missing の答えは、行列と列の型のほかに、Decls.ctor_writable が読む module と単位で決まり、
+   この 2 つは 1 つの項目の検査の間は変わらない *)
+let memo_missing : ipat list option memo option ref = ref None
+let memo_useful : bool memo option ref = ref None
+
+(* 完全なシグネチャ sig_ を持つ列での枝分かれは、missing_split、missing_store、missing_cases に分けて書く。
+   missing は missing_split を、missing_split は残りの 2 つを末尾で呼ぶので、
+   再帰の間にスタックに残るのは、結果を覚える位置の missing_store の小さいフレームだけで、
+   再帰の 1 段が使うスタックは増えない。
+   コンストラクタが 1 個以下の列は枝分かれしないので、表を引かない。
+   同じ部分行列を何度も調べるのは、枝分かれの先だけだからである *)
 let rec missing rows tys =
   match tys with
+  | _ when has_wild_row rows -> None
   | [] -> if rows = [] then Some [] else None
   | ty :: tys_tail -> (
       let ty = repr ty in
       let roots = roots_of rows ty in
       let sig_ = complete_sig ty in
-      let is_complete = sig_complete sig_ roots in
-      if is_complete then
-        List.find_map
-          (fun c ->
-            match missing (specialize c ty rows) (sub_types c ty @ tys_tail) with
-            | Some w -> Some (rebuild ~closed:(record_closed ty) c w)
-            | None -> None)
-          (Option.get sig_)
-      else
+      match sig_ with
+      | Some s when sig_complete sig_ roots -> missing_split rows ty tys_tail s
+      | _ -> (
         match missing (default_matrix rows) tys_tail with
         | None -> None
         | Some w ->
@@ -803,7 +968,30 @@ let rec missing rows tys =
                     let is_float = List.exists (function KFloat _ -> true | KInt _ -> false) used_num in
                     ILit (LShown (if is_float then Printf.sprintf "%.1f" (float_of_int i) else string_of_int i)))
             in
-            Some (head :: w))
+            Some (head :: w)))
+
+and missing_split rows ty tys_tail sig_ =
+  match (!memo_missing, sig_) with
+  | Some m, _ :: _ :: _ -> (
+      match memo_look m rows [] ty tys_tail with
+      | Hit r -> r
+      | Skip -> missing_cases rows ty tys_tail sig_
+      | Store k -> missing_store m k rows ty tys_tail sig_)
+  | _ -> missing_cases rows ty tys_tail sig_
+
+and missing_store m k rows ty tys_tail sig_ =
+  let w0 = !memo_work in
+  let r = missing_cases rows ty tys_tail sig_ in
+  memo_store m k r w0;
+  r
+
+and missing_cases rows ty tys_tail sig_ =
+  List.find_map
+    (fun c ->
+      match missing (specialize c ty rows) (sub_types c ty @ tys_tail) with
+      | Some w -> Some (rebuild ~closed:(record_closed ty) c w)
+      | None -> None)
+    sig_
 
 (* ## 10.11 アルゴリズム U による冗長な節の検出
 
@@ -836,6 +1024,7 @@ let rec missing rows tys =
 
 let rec useful rows q tys =
   match tys with
+  | _ when has_wild_row rows -> false
   | [] -> rows = []
   | ty :: tys_tail -> (
       let ty = repr ty in
@@ -846,13 +1035,30 @@ let rec useful rows q tys =
       | None ->
           let roots = roots_of rows ty in
           let sig_ = complete_sig ty in
-          let is_complete = sig_complete sig_ roots in
-          if is_complete then
-            List.exists
-              (fun c ->
-                useful (specialize c ty rows) (List.init (arity c) (fun _ -> IWild) @ List.tl q) (sub_types c ty @ tys_tail))
-              (Option.get sig_)
-          else useful (default_matrix rows) (List.tl q) tys_tail)
+          match sig_ with
+          | Some s when sig_complete sig_ roots -> useful_split rows q ty tys_tail s
+          | _ -> useful (default_matrix rows) (List.tl q) tys_tail)
+
+(* missing_split、missing_store、missing_cases と同じ分け方である *)
+and useful_split rows q ty tys_tail sig_ =
+  match (!memo_useful, sig_) with
+  | Some m, _ :: _ :: _ -> (
+      match memo_look m rows q ty tys_tail with
+      | Hit r -> r
+      | Skip -> useful_cases rows q ty tys_tail sig_
+      | Store k -> useful_store m k rows q ty tys_tail sig_)
+  | _ -> useful_cases rows q ty tys_tail sig_
+
+and useful_store m k rows q ty tys_tail sig_ =
+  let w0 = !memo_work in
+  let r = useful_cases rows q ty tys_tail sig_ in
+  memo_store m k r w0;
+  r
+
+and useful_cases rows q ty tys_tail sig_ =
+  List.exists
+    (fun c -> useful (specialize c ty rows) (List.init (arity c) (fun _ -> IWild) @ List.tl q) (sub_types c ty @ tys_tail))
+    sig_
 
 (* ## 10.12 反例の表示
 
@@ -1345,11 +1551,14 @@ let check_entry_here { qe_rows; qe_ty; _ } =
     | Some _ when qe_rows = [] && undetermined qe_ty -> out := !out @ [ undetermined_msg ]
     | Some w -> out := !out @ [ "match が非網羅的です。たとえば " ^ String.concat ", " (List.map show_ipat w) ^ " が漏れています" ]
     | None -> ());
+    (* missing の表は、ここから後では使わない *)
+    memo_missing := None;
     (* 到達不能の判定では、先行するガードのない節だけを、覆う側の行として数える *)
     List.iteri
       (fun i (row, _) ->
         let prior = List.filteri (fun j _ -> j < i) all in
         let prior_unguarded = List.filter_map (fun (r, g) -> if g then None else Some r) prior in
+        memo_useful := Some (new_memo ());
         if not (useful prior_unguarded row tys) then
           out :=
             !out
@@ -1363,13 +1572,20 @@ let check_entry_here { qe_rows; qe_ty; _ } =
 (* 項目を、追加した時点の module と単位のもとで検査する。
    反例に置くコンストラクタを名前で書けるかどうかは、match を書いた位置で決まる(§10.10)。
    外側の束縛まで遅らせた項目は、別の宣言の drain が検査することがあるので、
-   drain の時点の値は使わない *)
+   drain の時点の値は使わない。
+   結果の表は項目の検査の間だけ置き、検査が終わったら外す。
+   操作節の判定(op_clause_total)は 1 行の行列しか調べないので、表を置かない *)
 let check_entry e =
   let cm = !Decls.current_module and cu = !Decls.current_unit in
   Decls.current_module := e.qe_module;
   Decls.current_unit := e.qe_unit;
+  memo_work := 0;
+  memo_cost := 0;
+  memo_missing := Some (new_memo ());
   Fun.protect
     ~finally:(fun () ->
+      memo_missing := None;
+      memo_useful := None;
       Decls.current_module := cm;
       Decls.current_unit := cu)
     (fun () -> check_entry_here e)
