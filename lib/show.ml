@@ -169,13 +169,21 @@ let taken : (string -> bool) ref = ref (fun _ -> false)
 
 let show_all ts =
   (* 表示名が同じで宣言が別のもの(別々のファイルの同名の型やエフェクト)が 1 回の show_all に並ぶときだけ、
-     その名前にファイルを添えて T(lib/a.kel) と書く。それ以外は表示名だけを書く *)
-  let seen : (string, oid list) Hashtbl.t = Hashtbl.create 16 in
-  let note n =
+     その名前にファイルを添えて T(lib/a.kel) と書く。それ以外は表示名だけを書く。
+     note_in は名前を表に入れ、name_in は表を引いて名前を文字列にする。
+     表を引数に取るのは、型クラスの名前を別の表で数えるためである(§9.7) *)
+  let note_in tbl n =
     let d = display_of n in
-    let prev = Option.value ~default:[] (Hashtbl.find_opt seen d) in
-    if not (List.mem n prev) then Hashtbl.replace seen d (n :: prev)
+    let prev = Option.value ~default:[] (Hashtbl.find_opt tbl d) in
+    if not (List.mem n prev) then Hashtbl.replace tbl d (n :: prev)
   in
+  let name_in tbl n =
+    match Hashtbl.find_opt tbl (display_of n) with
+    | Some (_ :: _ :: _) -> display_of n ^ "(" ^ !unit_label n ^ ")"
+    | _ -> display_of n
+  in
+  let seen : (string, oid list) Hashtbl.t = Hashtbl.create 16 in
+  let note = note_in seen in
   let regions : (oid, unit) Hashtbl.t = Hashtbl.create 8 in
   let region t =
     match repr t with TVar { contents = Unbound i | Generic i } -> Hashtbl.replace regions i.vid () | _ -> ()
@@ -214,11 +222,7 @@ let show_all ts =
     | TRowEmpty -> ()
   in
   List.iter collect ts;
-  let con_name n =
-    match Hashtbl.find_opt seen (display_of n) with
-    | Some (_ :: _ :: _) -> display_of n ^ "(" ^ !unit_label n ^ ")"
-    | _ -> display_of n
-  in
+  let con_name = name_in seen in
   let names : (oid, string) Hashtbl.t = Hashtbl.create 16 in
   let constrained : (string * cls) list ref = ref [] in
   let star_pool = "ABCDE" in
@@ -590,6 +594,24 @@ let show_all ts =
    `vcls` の順(`add_class` が追加した順、つまり単一化の順)をそのまま出すと、
    意味的に同じ型が推論の経路によって違う文字列になり、ゴールデンテストの期待出力と合わなくなる。
 
+   ### 同じ綴りの型クラスにファイルを添える
+
+   別々のファイルが同じ綴りの型クラスを宣言していると、
+   1 回の表示の制約の一覧に、同じ綴りで別の宣言の型クラスが並ぶことがある。
+   そのときは、型やエフェクトと同じく、その綴りのクラスすべてに宣言したファイルを添えて
+   `[A: C(a.kel) + C(b.kel)]` と書く。
+   数えるのは制約の一覧の全体で、別々の変数に付いたクラスも含める。
+   同じ宣言のクラスが 2 つの変数に付いているだけなら、宣言は 1 つなので、ファイルを添えない。
+
+   型クラスの表 `cls_seen` は、型とラベルの表 `seen` と分ける。
+   型クラスは型と別の名前空間にあり、書く位置も角括弧の中に限られるので、
+   同じ綴りの型と型クラスが 1 回の表示に並んでも取り違えないからである。
+
+   `cls_seen` を作るのも、`strs` を作った後でなければならない。
+   制約の一覧は `go` の副作用でたまるからである。
+   並べ替えは、ファイルを添えた後の文字列に当てる。
+   `(` は識別子に使えるどの文字よりも小さいので、綴りの違うクラスの間の順は、ファイルを添えても変わらない。
+
    ### show2 と show_pair は制約を書かない
 
    `show2` は `ctx` を捨てる。
@@ -606,13 +628,15 @@ let show_all ts =
    show.ml がリンクされず、この初期化が実行されなければ、型エラーの本文には `<型>` が並ぶ(§8.2)。 *)
 
   let strs = map_ordered go ts in
+  let cls_seen : (string, oid list) Hashtbl.t = Hashtbl.create 8 in
+  List.iter (fun (_, cls) -> List.iter (note_in cls_seen) cls) !constrained;
   let ctx =
     match !constrained with
     | [] -> ""
     | cs ->
         "["
         ^ String.concat ", "
-            (List.map (fun (n, cls) -> n ^ ": " ^ String.concat " + " (List.sort compare (List.map display_of cls))) cs)
+            (List.map (fun (n, cls) -> n ^ ": " ^ String.concat " + " (List.sort compare (List.map (name_in cls_seen) cls))) cs)
         ^ "] "
   in
   (strs, ctx)
