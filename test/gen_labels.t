@@ -11,7 +11,8 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   $ cat > labels.py <<'PY'
   > # 型注釈のラベルの順序だけが違うプログラムの組を作る。
   > #   labels.py SEED N K   N 個の例を持つプログラムを K 本、lab0.kel から書く
-  > #   labels.py SEED N K refine   値を持たない型を絞り込むパターンの例を N 個持つプログラムを K 本、ref0.kel から書く
+  > #   labels.py SEED N K refine   値を持たない型を絞り込むパターンの例を N 個持つプログラムを K 本、ref0.kel から書く。
+  > #                               例ごとの出力の行を、台本が決めた数から計算して ref.exp に書く
   > # 同じ SEED と N からは、いつも同じプログラムができる(乱数は自前の線形合同法)。
   > import sys
   > 
@@ -120,11 +121,13 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   > # ほかのフィールドをリテラルかケースで絞り込むパターンを、操作節、return 節、節が 1 つの match、関数の引数に書く。
   > # パターンが 1 つだけの位置では、受け取る型が値を持たなければ、網羅漏れを報告せず(§11.2)、
   > # 操作節は、ガードがなく、どんな引数にも一致する節になる(§13.4)。
-  > # op は起こせないので、ハンドラは、同じエフェクトの ask と stop を起こして動かす
+  > # op は起こせないので、ハンドラは、同じエフェクトの ask と stop を起こして動かす。
+  > # h は ask の節が再開に渡す k + 1 を、g は stop の節の k + 3 を返す。この 2 つを並べた行を EXPECT に足す
   > VOID = [('Never', '_'), ('Never', 'n'), ('Void', 'MkVoid(_)'), ('Void', '_'), ('#V(Never)', '#V(_)'), ('(Never,)', '(_,)')]
   > NARROW = [('Int32', ['0', '1', '7']), ('Boolean', ['true', 'false']), ('String', ['"s"', '""']),
   >           ('#A | #B(Int32)', ['#A', '#B(_)', '#B(3)']), ('Option[Boolean]', ['None', 'Some(_)', 'Some(true)'])]
   > REF_PRE = 'newtype Void = MkVoid(Never)\n'
+  > EXPECT = []
   > 
   > def refine(r, i):
   >     n = 2 + r.below(3)
@@ -135,6 +138,7 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >     pat = lambda p: '{' + ', '.join(f'{l} = {q}' for l, q in p([(l, f[1]) for l, f in zip(ls, fs)])) + '}'
   >     k = r.below(90)
   >     e = f'Q{i}'
+  >     EXPECT.append(f'{k + 1} {k + 3}\n')
   >     return lambda p: (f'effect {e} = {{ op: ({ty(p)}) => Unit, ask: (Int32) => Int32, stop: () => Never }}\n'
   >                       f'let h{i}(): Int32 = (perform {e}.ask({k})) handle {{\n'
   >                       f'  case {e}.op({pat(p)}) => 0\n  case {e}.ask(v) => resume(v + 1)\n  case {e}.stop() => -1\n}}\n'
@@ -151,6 +155,7 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >     r = Rng(seed + 1000000)
   >     cases = [refine(r, i) for i in range(n)]
   >     pre, name = REF_PRE, 'ref'
+  >     open('ref.exp', 'w').write(''.join(EXPECT))
   > else:
   >     r = Rng(seed)
   >     cases = [r.pick([shared, shared, shared, compare, effects, rowargs, rowargs])(r, i) for i in range(n)]
@@ -272,7 +277,8 @@ labels.py に refine を付けると、フィールドの 1 つの型が値を�
 #V(Never)、(Never,) のどれかをフィールドに持つ)と、ほかのフィールドをリテラルかケースで絞り込むパターンを、
 操作節、return 節、節が 1 つの match、関数の引数に書いた例を作る。
 レコード型は値を持たないので、絞り込む操作節も、ガードがなく、どんな引数にも一致する節であり、どの位置にも警告は出ない。
-順序を変えた 5 本のプログラムが、どれも受理され、警告のない同じ出力(例ごとに 1 行)になることを、種ごとに確かめる:
+順序を変えた 5 本のプログラムが、どれも受理され、警告のない同じ出力(例ごとに 1 行)になることを、種ごとに確かめる。
+出力は、台本が例ごとに決めた数から計算した行(ref.exp)とも比べる:
 
   $ for s in 1 2 3 4; do
   >   python3 labels.py $s 10 5 refine
@@ -280,6 +286,7 @@ labels.py に refine を付けると、フィールドの 1 つの型が値を�
   >     diktor ref$j.kel > ref$j.out 2>&1 || { echo "種 $s: $j 番目の順序で失敗した"; cat ref$j.out; }
   >     cmp ref0.out ref$j.out
   >   done
+  >   cmp ref.exp ref0.out
   >   echo "種 $s: $(grep -c . ref0.out) 行"
   > done
   種 1: 10 行
