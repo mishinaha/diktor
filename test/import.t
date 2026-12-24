@@ -1087,3 +1087,38 @@ snr の Describe を import するファイルを 1 枚挟む:
   $ (cd sn && diktor snmain.kel)
   R
   L
+
+別々のファイルが宣言した同じ名前の型クラスは、別の型クラスである。1 回の型の表示の制約の一覧に両方が現れるときは、
+型と同じく、ファイル名を添えて区別する。1 つしか現れないときと、同じ宣言が 2 つの型変数に付くときは、添えない。
+型と型クラスは別々に数えるので、同じ名前の型が並んでも添えない。型クラスの名前だけを書く診断にも添えない:
+
+  $ mkdir -p cc/lib
+  $ printf '%s\n' 'pub type class Describe[A] { val desc: (A) => String }' 'type instance Describe[Int32] { let desc(n) = "L" }' 'pub let left[A: Describe](x: A): String = desc(x)' > cc/lib/dl.kel
+  $ printf '%s\n' 'pub type class Describe[A] { val desc: (A) => String }' 'type instance Describe[String] { let desc(s) = "R" }' 'pub let right[A: Describe](x: A): String = desc(x)' > cc/lib/dr.kel
+  $ printf '%s\n' 'pub type class Describe[A] { val desc: (A) => String }' 'pub let third[A: Describe](x: A): String = desc(x)' > cc/lib/dt.kel
+  $ printf '%s\n' 'from "./lib/dl" import left' 'from "./lib/dr" import right' 'let one(x) = left(x)' 'let both(x) = left(x) + right(x)' 'let pair = (left, right)' 'let two(x, y) = left(x) + left(y)' 'newtype Describe = Describe(Int32)' 'let mix(x, d: Describe) = (left(x), d)' 'let bad = both(1)' > cc/m7.kel
+  $ (cd cc && diktor --type-check m7.kel)
+  one : [A: Describe] (A) => String
+  both : [A: Describe(lib/dl.kel) + Describe(lib/dr.kel)] (A) => String
+  pair : [A: Describe(lib/dl.kel), B: Describe(lib/dr.kel)] ((A) => String, (B) => String)
+  two : [A: Describe, B: Describe] (A, B) => String
+  mix : [A: Describe] (A, Describe) => (String, Describe)
+  ! m7.kel:9:11: 型エラー: Int32 は Describe のインスタンスではありません
+  [1]
+
+数えるのは制約の一覧の全体で、別々の型変数に付いた型クラスも含める。名前の違う型クラスには添えない。
+起点のファイルが宣言した型クラスにも添える。型を 1 つ示す診断の制約の一覧も、同じである:
+
+  $ printf '%s\n' 'from "./lib/dl" import left' 'from "./lib/dr" import right' 'from "./lib/dt" import third' 'type class Describe[A] { val desc: (A) => String }' 'let three(x, y) = left(x) + right(x) + show(x) + third(y)' 'let own(x) = desc(x) + right(x)' 'let sum = own + 1' > cc/m8.kel
+  $ (cd cc && diktor --type-check m8.kel)
+  three : [A: Describe(lib/dl.kel) + Describe(lib/dr.kel) + Show, B: Describe(lib/dt.kel)] (A, B) => String
+  own : [A: Describe(lib/dr.kel) + Describe(m8.kel)] (A) => String
+  ! m8.kel:7:11: 型エラー: [_A: Describe(lib/dr.kel) + Describe(m8.kel)] (_A) => String は Add のインスタンスではありません
+  [1]
+
+コマンド行で連結したファイルが宣言した型クラスには、連結したファイルの名前をすべて添える:
+
+  $ printf '%s\n' 'from "./lib/dr" import right' 'type class Describe[A] { val desc: (A) => String }' > cc/c1.kel
+  $ printf '%s\n' 'let k(x) = desc(x) + right(x)' > cc/c2.kel
+  $ (cd cc && diktor --type-check c1.kel c2.kel)
+  k : [A: Describe(c1.kel、c2.kel) + Describe(lib/dr.kel)] (A) => String
