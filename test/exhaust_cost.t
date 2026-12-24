@@ -95,3 +95,43 @@ W[Boolean] のフィールドを開くたびに、フィールドの型は型引
   $ timeout 20 diktor --type-check tag_wrap.kel > tag_wrap.out; echo "exit: $?"; grep '⚠' tag_wrap.out
   exit: 0
   ⚠ 第 41 節は到達不能です(冗長)
+
+はじめの形のフィールドを 64 個にする。
+覚えた結果に当たるたびに、省いた仕事の量を数える。
+その量は 2 の 64 乗を超えるので、数が上限で止まることを確かめる:
+
+  $ python3 - > tag_many.kel <<'PY'
+  > n = 64
+  > print('newtype Tag = ' + ' | '.join(f'A{i}' for i in range(n)))
+  > ty = '{' + ', '.join([f'b{i}: Boolean' for i in range(n)] + ['tag: Tag']) + '}'
+  > cs = [f'  case {{tag = A{i}, b{i} = {b}}} => {i}' for i in range(n) for b in ('true', 'false')]
+  > for name, body in [('f', cs), ('h', cs + cs[3:4])]:
+  >     print(f'let {name}(t: {ty}): Int32 = t match {{')
+  >     print('\n'.join(body))
+  >     print('}')
+  > PY
+  $ timeout 20 diktor --type-check tag_many.kel > tag_many.out; echo "exit: $?"; grep '⚠' tag_many.out
+  exit: 0
+  ⚠ 第 129 節は到達不能です(冗長)
+
+コンストラクタが 3 個の型のフィールド 30 個とタグを持つレコードで、第 1 節を除き、case _ を足し、
+その後に、タグと 2 個のフィールドを書いた節を置く。
+最後の節を調べるとき、case _ の行は、どの列で枝分かれしても部分行列に残る。
+その行がワイルドカードだけになった部分行列では、列を進めずに答えが決まる:
+
+  $ python3 - > tag_after.kel <<'PY'
+  > n = 30
+  > vals = ['C0', 'C1', 'C2']
+  > print('newtype T3 = C0 | C1 | C2')
+  > print('newtype Tag = ' + ' | '.join(f'A{i}' for i in range(n)))
+  > ty = '{' + ', '.join([f'b{i}: T3' for i in range(n)] + ['tag: Tag']) + '}'
+  > cs = [f'  case {{tag = A{i}, b{i} = {b}}} => {i}' for i in range(n) for b in vals]
+  > print(f'let f(t: {ty}): Int32 = t match {{')
+  > print('\n'.join(cs[1:]))
+  > print('  case _ => 0')
+  > print('  case {tag = A0, b1 = C0, b2 = C2} => 0')
+  > print('}')
+  > PY
+  $ timeout 20 diktor --type-check tag_after.kel > tag_after.out; echo "exit: $?"; grep '⚠' tag_after.out
+  exit: 0
+  ⚠ 第 91 節は到達不能です(冗長)
