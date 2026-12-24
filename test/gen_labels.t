@@ -11,6 +11,7 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   $ cat > labels.py <<'PY'
   > # 型注釈のラベルの順序だけが違うプログラムの組を作る。
   > #   labels.py SEED N K   N 個の例を持つプログラムを K 本、lab0.kel から書く
+  > #   labels.py SEED N K refine   値を持たない型を絞り込むパターンの例を N 個持つプログラムを K 本、ref0.kel から書く
   > # 同じ SEED と N からは、いつも同じプログラムができる(乱数は自前の線形合同法)。
   > import sys
   > 
@@ -115,14 +116,50 @@ labels.py は、決まった乱数の種から例を作り、それぞれにつ�
   >                       f'let ar{i}[R](x: AR{i}[R]): Int32 = x match {{ case NR{i}(y) => y.k + y.m }}\n'
   >                       f'echoln(show(sr{i}(mr{i}(7)) match {{ case NR{i}(y) => y.k }}) + (sv{i}(mv{i}(7)) match {{ case NV{i}(#K) => "k"\n case NV{i}(#{o.upper()}(_)) => "{o}"\n case _ => "z" }}) + show(ar{i}(NR{i}({{k = 1, n = "n", z = 0, m = 2}}))))\n')
   > 
-  > seed, n, k = map(int, sys.argv[1:])
-  > r = Rng(seed)
-  > cases = [r.pick([shared, shared, shared, compare, effects, rowargs, rowargs])(r, i) for i in range(n)]
+  > # 値を持たない型を絞り込むパターン。レコード型のフィールドの 1 つは型が値を持たないので、レコード型も値を持たない。
+  > # ほかのフィールドをリテラルかケースで絞り込むパターンを、操作節、return 節、節が 1 つの match、関数の引数に書く。
+  > # パターンが 1 つだけの位置では、受け取る型が値を持たなければ、網羅漏れを報告せず(§11.2)、
+  > # 操作節は、ガードがなく、どんな引数にも一致する節になる(§13.4)。
+  > # op は起こせないので、ハンドラは、同じエフェクトの ask と stop を起こして動かす
+  > VOID = [('Never', '_'), ('Never', 'n'), ('Void', 'MkVoid(_)'), ('Void', '_'), ('#V(Never)', '#V(_)'), ('(Never,)', '(_,)')]
+  > NARROW = [('Int32', ['0', '1', '7']), ('Boolean', ['true', 'false']), ('String', ['"s"', '""']),
+  >           ('#A | #B(Int32)', ['#A', '#B(_)', '#B(3)']), ('Option[Boolean]', ['None', 'Some(_)', 'Some(true)'])]
+  > REF_PRE = 'newtype Void = MkVoid(Never)\n'
+  > 
+  > def refine(r, i):
+  >     n = 2 + r.below(3)
+  >     ls = r.shuffle('abcdxyz')[:n]
+  >     void = r.below(n)
+  >     fs = [r.pick(VOID) if j == void else (lambda t: (t[0], r.pick(t[1])))(r.pick(NARROW)) for j in range(n)]
+  >     ty = lambda p: record(p([(l, f[0]) for l, f in zip(ls, fs)]))
+  >     pat = lambda p: '{' + ', '.join(f'{l} = {q}' for l, q in p([(l, f[1]) for l, f in zip(ls, fs)])) + '}'
+  >     k = r.below(90)
+  >     e = f'Q{i}'
+  >     return lambda p: (f'effect {e} = {{ op: ({ty(p)}) => Unit, ask: (Int32) => Int32, stop: () => Never }}\n'
+  >                       f'let h{i}(): Int32 = (perform {e}.ask({k})) handle {{\n'
+  >                       f'  case {e}.op({pat(p)}) => 0\n  case {e}.ask(v) => resume(v + 1)\n  case {e}.stop() => -1\n}}\n'
+  >                       f'let g{i}(k: () => {ty(p)} @ {e}): Int32 = k() handle {{\n'
+  >                       f'  case return({pat(p)}) => 1\n  case {e}.op(_) => 2\n'
+  >                       f'  case {e}.ask(v) => resume(v)\n  case {e}.stop() => {k + 3}\n}}\n'
+  >                       f'let m{i}(x: {ty(p)}): Int32 = x match {{ case {pat(p)} => 4 }}\n'
+  >                       f'let a{i}({pat(p)}: {ty(p)}): Int32 = 5\n'
+  >                       f'echoln(show(h{i}()) + " " + show(g{i}(fn() => perform {e}.stop())))\n')
+  > 
+  > seed, n, k = map(int, sys.argv[1:4])
+  > if sys.argv[4:] == ['refine']:
+  >     # ほかの例と別の乱数の列から作る
+  >     r = Rng(seed + 1000000)
+  >     cases = [refine(r, i) for i in range(n)]
+  >     pre, name = REF_PRE, 'ref'
+  > else:
+  >     r = Rng(seed)
+  >     cases = [r.pick([shared, shared, shared, compare, effects, rowargs, rowargs])(r, i) for i in range(n)]
+  >     pre, name = PRE, 'lab'
   > for j in range(k):
   >     q = Rng(seed * 1000 + j)
   >     # 1 本目は、作ったときの順序のままにする
   >     p = (lambda xs: list(xs)) if j == 0 else q.shuffle
-  >     open(f'lab{j}.kel', 'w').write(PRE + ''.join(c(p) for c in cases))
+  >     open(f'{name}{j}.kel', 'w').write(pre + ''.join(c(p) for c in cases))
   > PY
 
 順序を変えた 5 本のプログラムが、どれも受理され、同じ出力になることを、種ごとに確かめる:
@@ -229,3 +266,23 @@ fixed では、パラメータをエフェクト行の位置に使う宣言が�
   96 型エラー: 型パラメータ E のカインドは Type なので、エフェクト行の位置には書けません(エフェクト行のパラメータは、束縛子に E: EffectRow と書いてください)
   48 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが R1 は EffectRow です
   48 型エラー: 型構成子 Tag の第1引数のカインドが一致しません: Type を期待しましたが {Console} は EffectRow です
+
+値を持たない型を受け取る位置でも、ラベルの順序は結果に影響しない(§11.2、§13.4)。
+labels.py に refine を付けると、フィールドの 1 つの型が値を持たないレコード型(Never、Never を包んだ newtype、
+#V(Never)、(Never,) のどれかをフィールドに持つ)と、ほかのフィールドをリテラルかケースで絞り込むパターンを、
+操作節、return 節、節が 1 つの match、関数の引数に書いた例を作る。
+レコード型は値を持たないので、絞り込む操作節も、ガードがなく、どんな引数にも一致する節であり、どの位置にも警告は出ない。
+順序を変えた 5 本のプログラムが、どれも受理され、警告のない同じ出力(例ごとに 1 行)になることを、種ごとに確かめる:
+
+  $ for s in 1 2 3 4; do
+  >   python3 labels.py $s 10 5 refine
+  >   for j in 0 1 2 3 4; do
+  >     diktor ref$j.kel > ref$j.out 2>&1 || { echo "種 $s: $j 番目の順序で失敗した"; cat ref$j.out; }
+  >     cmp ref0.out ref$j.out
+  >   done
+  >   echo "種 $s: $(grep -c . ref0.out) 行"
+  > done
+  種 1: 10 行
+  種 2: 10 行
+  種 3: 10 行
+  種 4: 10 行
