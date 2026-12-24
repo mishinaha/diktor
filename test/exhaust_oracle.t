@@ -13,9 +13,9 @@ oracle.py は、数値、文字列、Boolean、タプル、レコード、newtyp
 Int32 と Int64 の片方だけで同じ値になる整数の表記の組(Int32 の 0xFFFFFFFF と -1 など)を含む match だけは、
 到達できない節を報告しなくてもよいとする。
 再帰型と、省略したフィールドは作らない。
-Never は、3 つ目の組だけで使う。
-行の末尾が開いたレコードは、最後の組だけで使う。
-その組では、値を作って照合し直すことはせず、反例を節に書き戻した結果だけを確かめる。
+Never は、3 つ目の組と、最後の操作節の組だけで使う。
+行の末尾が開いたレコードは、4 つ目と 5 つ目の組だけで使う。
+その 2 つの組では、値を作って照合し直すことはせず、反例を節に書き戻した結果だけを確かめる。
 
   $ export PATH="$TESTDIR/../_build/install/default/bin:$PATH"
 
@@ -32,6 +32,10 @@ Never は、3 つ目の組だけで使う。
   > # 最後に open を付けると、行の末尾が開いたレコードを含む型を作る。gen、cx、same だけが使える。
   > # 最後に free を付けると、open と同じ形の型から match を作り、関数の引数に型の注釈を書かない。
   > # 引数の型は節のパターンから決まるので、反例の節が行を閉じれば、エラーにならずに関数の型が変わる
+  > #   oracle.py ops SEED N never   節が 1 つの match を N 個持つ opm.kel と、同じ型を引数に取る操作に
+  > #                             同じパターンの操作節を 1 つ書いたハンドラを、op0.kel から 1 本ずつ書く
+  > #   oracle.py opcheck SEED N FILE never  FILE(diktor --type-check opm.kel の出力)と、op0.kel からの
+  > #                             型検査の出力(op0.out)と終了コード(op0.code)を読み、操作節の受理を確かめる
   > # 同じ SEED と N からは、いつも同じ match ができる(乱数は自前の線形合同法)。
   > import math, sys
   > from itertools import product
@@ -198,6 +202,48 @@ Never は、3 つ目の組だけで使う。
   >         t = rand_case_ty(r)
   >         out.append((t, [(rand_pat(r, t), r.below(6) == 0) for _ in range(1 if EMPTY and r.below(2) else 1 + r.below(5))]))
   >     return out
+  > 
+  > # 操作節の組。never の組と同じ型から、節が 1 つの match を作る。
+  > # 行の引数を持つ newtype は、型に書けないので作らない
+  > def op_cases(seed, n):
+  >     r = Rng(seed)
+  >     out = []
+  >     while len(out) < n:
+  >         t = rand_case_ty(r)
+  >         if t[0] == 'row' or t[0] == 'tup' and any(u[0] == 'row' for u in t[1]): continue
+  >         out.append((t, [(rand_pat(r, t), r.below(6) == 0)]))
+  >     return out
+  > 
+  > # 型 t の値を引数に取る操作と、節 c だけを操作節に持つハンドラ
+  > def op_program(i, t, c):
+  >     p, g = c[0]
+  >     return (f'{DECLS}effect E{i} = {{ o{i}: ({show_ty(t)}) => Unit }}\n'
+  >             f'let h{i}(b: Boolean): Unit = () handle {{ case E{i}.o{i}({show_pat(p)}){" if b" if g else ""} => () }}\n')
+  > 
+  > # 操作節の受理を確かめる(LangSpec §13.4)。操作節が条件を満たすかどうかは、その節だけを持つ match が
+  > # 網羅的かどうかで決まり、ガードのある節は条件を満たさない。
+  > # 値を持たない型と、値を持たない部分のない型では、受理するかどうかを、値の集まりからも計算する。
+  > # 値を持つ型に値を持たない部分があるときは、match の反例に当てはまる値がなくてもよい(§11.2)ので、
+  > # 受理するかどうかは問わず、match の警告と合うことだけを見る
+  > NOCLAUSE = '型エラー: 操作 o{} には、ガードがなく、どんな引数にも一致する節がありません'
+  > def judge_op(i, t, c, cx, code, out):
+  >     p, g = c[0]
+  >     dom = domain(t, [p])
+  >     if code == 0: ok = True
+  >     elif code == 1 and NOCLAUSE.format(i) in out.split('\n')[0]: ok = False
+  >     else: return 'ほか', [f'受理でも、節の条件の型エラーでもない(終了コード {code})']
+  >     err = []
+  >     if g:
+  >         if ok: err.append('ガードのある節だけのハンドラを受理した')
+  >         return 'ガード', err
+  >     if ok != (cx is None): err.append(f'操作節は{"受理" if ok else "拒否"}だが、同じ節の match は{"網羅的" if cx is None else "網羅漏れ"}')
+  >     if not dom:
+  >         if not ok: err.append('引数の型が値を持たないのに、ガードのない節を拒否した')
+  >         return '値を持たない型', err
+  >     if has_empty(t): return '値を持たない部分のある型', err
+  >     want = all(matches(p, v, t) for v in dom)
+  >     if ok != want: err.append(f'{"拒否" if want else "受理"}のはずが{"受理" if ok else "拒否"}')
+  >     return '値を持たない部分のない型', err
   > 
   > # 関数の先頭。型パラメータは、引数の型を書いた後で決まる
   > def head(i, t):
@@ -425,6 +471,23 @@ Never は、3 つ目の組だけで使う。
   > 
   > def main(argv):
   >     cmd, seed, n = argv[0], int(argv[1]), int(argv[2])
+  >     if cmd in ('ops', 'opcheck'):
+  >         cs = op_cases(seed, n)
+  >         if cmd == 'ops':
+  >             with open('opm.kel', 'w') as f:
+  >                 f.write(DECLS)
+  >                 for i, (t, c) in enumerate(cs): f.write(f'{head(i, t)}\n{clauses(c)}\n}}\n')
+  >             for i, (t, c) in enumerate(cs): open(f'op{i}.kel', 'w').write(op_program(i, t, c))
+  >             return
+  >         rep = read_report(open(argv[3]).read(), n)
+  >         bad, kinds = 0, {}
+  >         for i, (t, c) in enumerate(cs):
+  >             kind, err = judge_op(i, t, c, rep[i][0], int(open(f'op{i}.code').read()), open(f'op{i}.out').read())
+  >             kinds[kind] = kinds.get(kind, 0) + 1
+  >             for e in err: print(f'誤り op{i}.kel: {e}\n{open(f"op{i}.kel").read()}', file=sys.stderr)
+  >             bad += len(err)
+  >         print(f'操作節の誤り {bad} 件(' + '、'.join(f'{k} {v}' for k, v in sorted(kinds.items())) + ')')
+  >         return
   >     cs = cases(seed, n)
   >     if cmd == 'gen':
   >         print(DECLS, end='')
@@ -541,3 +604,22 @@ Never を含む型、1 引数の newtype の入れ子、行の引数を持つ ne
   36
   $ python3 oracle.py same 5 80 warn.out cx.out free
   書き戻しの誤り 0 件
+
+操作節が、ガードがなく、どんな引数にも一致する節かどうかは、その節だけを持つ match が網羅的かどうかで決まる(§13.4)。
+Never を含む型と 1 引数の newtype の入れ子から、節が 1 つの match と、
+同じ型を引数に取る操作に同じパターンの操作節を 1 つ書いたハンドラを作る。ハンドラは 1 つずつ別のファイルに書く。
+ガードのない操作節では、ハンドラが受理されることと、同じ節の match に網羅漏れの警告がないことが、合うことを確かめる。
+ガードのある節だけのハンドラは、拒否される。
+引数の型が値を持たなければ受理され、値を持たない部分のない型では、節がどの値にも一致するときだけ受理されることも、
+値の集まりから確かめる。
+値を持つ型に値を持たない部分があるときは、match の反例に当てはまる値がなくてもよい(§11.2)ので、
+受理されるかどうかは問わず、警告と合うことだけを見る:
+
+  $ python3 oracle.py ops 2 80 never
+  $ diktor --type-check opm.kel > opm.out
+  $ for f in op[0-9]*.kel; do
+  >   diktor --type-check $f > ${f%.kel}.out 2>&1
+  >   echo $? > ${f%.kel}.code
+  > done
+  $ python3 oracle.py opcheck 2 80 opm.out never
+  操作節の誤り 0 件(ガード 12、値を持たない型 30、値を持たない部分のある型 19、値を持たない部分のない型 19)
