@@ -353,3 +353,151 @@ dreci と drecip は、宣言の 2 行を、型のラベルの順が違う宣言
   $ for f in drecp drect dreci drecip; do
   >   (cd dimport && diktor --type-check $f.kel 2>&1 | diff drec.out - && diktor $f.kel 2>&1 | diff drec.run -)
   > done
+
+== 構造的ヴァリアントの引数の並びと、タプルの引数(LangSpec §9)
+
+#Pair(a, b) は #Pair((a, b)) と同じであり、型とパターンでも同じ規則に従う。
+dpair は、型、式、パターンの 3 つの位置に、引数を並べた形を書く。
+dpairt は型を、dpaire は式を、dpairp はパターンを、タプルを 1 つ渡す形に書き直したものである:
+
+  $ cat > dpair.kel <<'EOF'
+  > let a: #Pair(Int32, String) = #Pair(1, "s")
+  > let f(v: #Pair(Int32, String)): String = v match { case #Pair(x, y) => y + show(x) }
+  > let #Pair(m, n) = a
+  > echoln(f(a) + show(m) + n)
+  > EOF
+  $ sed 's/#Pair(Int32, String)/#Pair((Int32, String))/g' dpair.kel > dpairt.kel
+  $ sed 's/#Pair(1, "s")/#Pair((1, "s"))/' dpair.kel > dpaire.kel
+  $ sed 's/#Pair(x, y)/#Pair((x, y))/; s/#Pair(m, n)/#Pair((m, n))/' dpair.kel > dpairp.kel
+  $ diktor --type-check dpair.kel > dpair.out 2>&1; cat dpair.out
+  a : #Pair((Int32, String))
+  f : (#Pair((Int32, String))) => String
+  _ : {}
+  $ diktor dpair.kel
+  s11s
+  $ for f in dpairt dpaire dpairp; do diktor --type-check $f.kel 2>&1 | diff dpair.out -; diktor $f.kel; done
+  s11s
+  s11s
+  s11s
+
+引数の個数が型と合わない式は、どちらの形で書いても同じ診断になる:
+
+  $ for u in '#Pair(1, "s", true)' '#Pair((1, "s", true))'; do
+  >   printf 'let a: #Pair(Int32, String) = %s\n' "$u" > dpairx.kel
+  >   diktor --type-check dpairx.kel 2>&1 | sed 's/^! [^ ]* //'
+  > done | LC_ALL=C sort | uniq -c | sed 's/^ *//'
+  2 型エラー: 注釈された型を満たしません(ラベル _item がありません(行は閉じています))
+
+== パターンが 1 つだけの位置と、節が 1 つの match(LangSpec §11.2)
+
+警告が保証することを定めるとき、関数と無名関数の引数のパターン、let のパターン束縛、return 節のパターンは、
+それぞれ、ガードのない節が 1 つの match とみなす。引数が 2 つ以上あるときは、引数ごとに別の match とみなす。
+dargs は、値を絞り込む 2 つのパターンを、関数の 2 つの引数、無名関数の 2 つの引数、2 つの let、2 つの match に書く。
+どの書き方にも、パターンごとに 1 つ、同じ網羅漏れの警告が出る。return 節のパターンは 1 つなので、警告も 1 つである:
+
+  $ cat > dargs.kel <<'EOF'
+  > effect Tick = { tick: () => Unit }
+  > let viafn({b = true}: {b: Boolean}, {c = true}: {c: Boolean}): Int32 = 1
+  > let vialam = fn({b = true}: {b: Boolean}, {c = true}: {c: Boolean}) => 1
+  > let vialet(x: {b: Boolean}, y: {c: Boolean}): Int32 = {
+  >   let {b = true} = x
+  >   let {c = true} = y
+  >   1
+  > }
+  > let viaret(k: () => {b: Boolean} @ Tick): Int32 = k() handle {
+  >   case return({b = true}) => 1
+  >   case tick() => resume(())
+  > }
+  > let viamatch(x: {b: Boolean}, y: {c: Boolean}): Int32 = x match {
+  >   case {b = true} => y match { case {c = true} => 1 }
+  > }
+  > EOF
+  $ diktor --type-check dargs.kel
+  viafn : ({b: Boolean}, {c: Boolean}) => Int32
+  ⚠ match が非網羅的です。たとえば {b = false} が漏れています
+  ⚠ match が非網羅的です。たとえば {c = false} が漏れています
+  vialam : ({b: Boolean}, {c: Boolean}) => Int32
+  ⚠ match が非網羅的です。たとえば {b = false} が漏れています
+  ⚠ match が非網羅的です。たとえば {c = false} が漏れています
+  vialet : ({b: Boolean}, {c: Boolean}) => Int32
+  ⚠ match が非網羅的です。たとえば {b = false} が漏れています
+  ⚠ match が非網羅的です。たとえば {c = false} が漏れています
+  viaret : (() => {b: Boolean} @ {Tick}) => Int32
+  ⚠ match が非網羅的です。たとえば {b = false} が漏れています
+  viamatch : ({b: Boolean}, {c: Boolean}) => Int32
+  ⚠ match が非網羅的です。たとえば {c = false} が漏れています
+  ⚠ match が非網羅的です。たとえば {b = false} が漏れています
+
+== インスタンスのメソッドの本体と、仮引数に型を注釈した関数(LangSpec §12.2)
+
+仮引数の型がシグネチャの型に決まるメソッドでは、本体の数値リテラルの型と、網羅漏れの検査は、
+仮引数にシグネチャの型を注釈した関数と同じ型に基づいて決まる。
+dmeth は、同じ本体を、K[Int64] のメソッド k と、仮引数に Int64 と Option[Boolean] を注釈した関数 k2 に書く。
+パターンの 4294967296 は Int64 のリテラルとして読まれ、2 つの本体に同じ警告が出る:
+
+  $ cat > dmeth.kel <<'EOF'
+  > type class K[A] { val k: (A, Option[Boolean]) => Int32 }
+  > type instance K[Int64] {
+  >   let k(n, o) = o match { case Some(true) => n match { case 4294967296 => 1 } }
+  > }
+  > let k2(n: Int64, o: Option[Boolean]) = o match { case Some(true) => n match { case 4294967296 => 1 } }
+  > EOF
+  $ diktor --type-check dmeth.kel
+  ⚠ match が非網羅的です。たとえば 0 が漏れています
+  ⚠ match が非網羅的です。たとえば None が漏れています
+  k2 : (Int64, Option[Boolean]) => Int32
+  ⚠ match が非網羅的です。たとえば 0 が漏れています
+  ⚠ match が非網羅的です。たとえば None が漏れています
+
+Int64 を Int32 に書き換えると、メソッドだけを残したプログラムも、関数だけを残したプログラムも、同じ型エラーになる:
+
+  $ sed 's/Int64/Int32/' dmeth.kel > dmeth32.kel
+  $ sed 5d dmeth32.kel > dmethi.kel
+  $ sed 2,4d dmeth32.kel > dmethf.kel
+  $ for f in dmethi dmethf; do diktor --type-check $f.kel 2>&1 | grep '^!' | sed 's/^! [^ ]* //'; done | uniq -c | sed 's/^ *//'
+  2 型エラー: 数値リテラルのパターン 4294967296 は Int32 の範囲を超えるので、どの値にも一致しません
+
+== 無名関数、末尾ブロック、with が作る無名関数(LangSpec §5.5、§6.5、§13.5、§14.1)
+
+末尾ブロックの本体は無名関数の本体であり、with は、後ろの文を無名関数にして、呼び出しの最後の引数として渡す。
+どちらの本体にも、無名関数の本体と同じく、resume の制限と、関数の本体を run の本体に含めない規則を適用する。
+dfn は、run の本体で作った参照を読む関数を、無名関数、末尾ブロック、with の 3 つの書き方で call1 に渡す:
+
+  $ cat > dfn.kel <<'EOF'
+  > let call1[R, E](n: Int32, f: (Int32) => R @ E): R @ E = f(n)
+  > let viafn(): Int32 = run h {
+  >   let r = Ref.new(10)
+  >   call1(1, fn(x) => Ref.get(r) + x)
+  > }
+  > let viablock(): Int32 = run h {
+  >   let r = Ref.new(10)
+  >   call1(1) { x => Ref.get(r) + x }
+  > }
+  > let viawith(): Int32 = run h {
+  >   let r = Ref.new(10)
+  >   with x = call1(1)
+  >   Ref.get(r) + x
+  > }
+  > echoln(show(viafn()) + " " + show(viablock()) + " " + show(viawith()))
+  > EOF
+  $ diktor --type-check dfn.kel
+  call1 : (Int32, (Int32) => A @ R1) => A @ R1
+  viafn : () => Int32
+  viablock : () => Int32
+  viawith : () => Int32
+  _ : {}
+  $ diktor dfn.kel
+  11 11 11
+
+操作節の resume を本体に書くと、3 つの書き方のどれも、同じ型エラーになる。
+入れ子の run の本体に書いて、外側の run の参照を読むときも、3 つの書き方で同じ型エラーになる:
+
+  $ for k in 'call1(1, fn(x) => %s)' 'call1(1) { x => %s }' '{ with x = call1(1); %s }'; do
+  >   { printf 'effect Ask = { ask: () => Int32 }\nlet call1[R, E](n: Int32, f: (Int32) => R @ E): R @ E = f(n)\n'
+  >     printf "let a(): Int32 = perform ask() handle { case ask() => $k }\n" 'resume(x)'; } > dfnr.kel
+  >   { printf 'let call1[R, E](n: Int32, f: (Int32) => R @ E): R @ E = f(n)\n'
+  >     printf "let leak(): Int32 = run h { let r = Ref.new(1); run k { $k } }\n" 'Ref.get(r) + x'; } > dfnk.kel
+  >   for f in dfnr dfnk; do diktor --type-check $f.kel 2>&1 | grep '^!' | sed 's/^! [^ ]* //'; done
+  > done | LC_ALL=C sort | uniq -c | sed 's/^ *//'
+  3 型エラー: resume は second-class です(クロージャに閉じ込める・節の外へ持ち出すことはできません)
+  3 型エラー: ほかのリージョンの Ref を使おうとしています(スコープ付きの型が一致しません: ς1 と ς2)
