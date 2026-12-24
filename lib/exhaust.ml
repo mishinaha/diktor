@@ -910,25 +910,30 @@ module Memo = Hashtbl.Make (struct
   let hash k = k.k_hash
 end)
 
-(* 表の項目の数の上限。超えたら、新しい結果を覚えない *)
+(* 表の項目の数の上限 *)
 let memo_max = 65536
 
-(* 表が覚える行列の、行の数に 1 を足した値の合計の上限。超える結果は覚えない。
-   キーは行列の行の並びを持つので、表が使うメモリは、項目の数ではなく、この合計で決まる *)
-let memo_rows_max = 524288
+(* 表が覚えるキーの大きさ(k_size)に 1 を足した値の合計の上限。
+   キーは行列とベクトルを持つので、表が使うメモリは、項目の数と、この合計で決まる。
+   新しい結果を覚えると項目の数かこの合計が上限を超えるときは、表を空にしてから覚える。
+   空にせずに覚えるのをやめると、表が深い位置の結果で埋まった後は、浅い位置の結果を覚えられず、
+   同じ部分行列を調べ直す回数が減らないからである。
+   空にすると、消えた結果は、次に同じ位置に来たときに求め直す。
+   1 つで上限を超える結果は覚えない *)
+let memo_size_max = 524288
 
 (* 1 回しか現れていない行列のハッシュ値を覚える個数の上限。超えたら、はじめて現れた行列の結果も覚える *)
 let memo_seen_max = 4 * memo_max
 
 (* 結果の表。m_tbl は、キーから、結果と、それを求めたときの仕事の量を引く。
-   m_rows は、覚えた行列の、行の数に 1 を足した値の合計である。
+   m_size は、覚えたキーの大きさに 1 を足した値の合計である。
    m_seen は、1 回だけ現れたキーのハッシュ値である。
    結果を覚えるのは、同じハッシュ値のキーが 2 回目に現れたときからである。
    同じ部分行列が現れない形では、行列を 1 つも覚えずに済む。
    覚えるかどうかを決めるだけなので、ハッシュ値が衝突しても答えは変わらない *)
-type 'a memo = { m_tbl : ('a * int) Memo.t; mutable m_rows : int; m_seen : (int, unit) Hashtbl.t }
+type 'a memo = { m_tbl : ('a * int) Memo.t; mutable m_size : int; m_seen : (int, unit) Hashtbl.t }
 
-let new_memo () = { m_tbl = Memo.create 16; m_rows = 0; m_seen = Hashtbl.create 16 }
+let new_memo () = { m_tbl = Memo.create 16; m_size = 0; m_seen = Hashtbl.create 16 }
 
 (* 表を引いた結果。Hit は当たりで、値は覚えていた結果である。
    Miss は外れで、値は枝分かれする位置である。結果を覚える位置では、k_start が 0 以上である *)
@@ -956,13 +961,17 @@ let memo_look m sig_ rows q tys =
           Miss k)
   | _ -> Miss { k_hash = 0; k_size = 0; k_rows = rows; k_q = q; k_tys = tys; k_start = -1 }
 
-(* 位置 k の結果 r を、表 m に覚えて、r を返す。k が結果を覚える位置でなければ、覚えない *)
+(* 位置 k の結果 r を、表 m に覚えて、r を返す。k が結果を覚える位置でなければ、覚えない。
+   覚えると上限(memo_max、memo_size_max)を超えるときは、先に表を空にする *)
 let memo_store m k r =
   (match m with
   | Some m when k.k_start >= 0 ->
-      let n = List.length k.k_rows + 1 in
-      if Memo.length m.m_tbl < memo_max && n <= memo_rows_max - m.m_rows then (
-        m.m_rows <- m.m_rows + n;
+      let n = k.k_size + 1 in
+      if n <= memo_size_max then (
+        if Memo.length m.m_tbl >= memo_max || n > memo_size_max - m.m_size then (
+          Memo.reset m.m_tbl;
+          m.m_size <- 0);
+        m.m_size <- m.m_size + n;
         Memo.replace m.m_tbl k (r, !memo_work - k.k_start))
   | _ -> ());
   r
@@ -1569,11 +1578,16 @@ let inhabited ty =
     !result
   with Too_many_steps -> inhabited_coarse ty
 
+(* op_clause_total のうち、ワイルドカードだけでない並びを調べる部分 *)
+let op_clause_total_rows pats tys args_ty = missing [ pats ] tys = None || not (inhabited args_ty)
+
 (* 操作節の引数のパターンが、どんな引数にも一致するなら真を返す(§10.13)。
    pats は節の引数のパターンの並び、tys は引数の型の並び、
-   args_ty は引数の並びをそのままレコード型にしたものである *)
-let op_clause_total pats tys args_ty =
-  all_wild pats || missing [ pats ] tys = None || not (inhabited args_ty)
+   args_ty は引数の並びをそのままレコード型にしたものである。
+   ワイルドカードだけの並びは、どんな引数にも一致する。
+   そうでない並びを調べる部分を別の関数にして末尾で呼ぶのは、
+   missing を呼ぶ時点でスタックに残る量を増やさないためである *)
+let op_clause_total pats tys args_ty = if all_wild pats then true else op_clause_total_rows pats tys args_ty
 
 let check_entry_here { qe_rows; qe_ty; _ } =
   let out = ref [] in
