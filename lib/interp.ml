@@ -1029,12 +1029,14 @@ and eval_handle env body clauses =
     match cancel_clause with
     | None -> ()
     | Some (_, c) -> (
-        (* cancel 節の中の例外は抑制してログに記録する(sample.kel:585) *)
+        (* cancel 節の中の例外は抑制してログに記録する(sample.kel:585)。
+           どのハンドラも受け取らなかった操作は、最上位に達したときと同じ文言で記録する *)
         try ignore (eval { env with resume = None } c.T.cl_body)
         with
         | Runtime_error msg -> !cancel_log msg
         | Unwind _ -> !cancel_log "cancel 節から操作の巻き戻しで脱出しようとしました"
         | Sys_error msg -> !cancel_log ("標準出力に書き出せません: " ^ msg)
+        | Effect.Unhandled (Value.Op (op, _)) -> !cancel_log ("未処理のエフェクト操作: " ^ Type.display_of op)
         | ex -> !cancel_log (Printexc.to_string ex))
   in
   let clause_arg_pats (c : T.clause') =

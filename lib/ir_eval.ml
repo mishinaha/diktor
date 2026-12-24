@@ -1107,13 +1107,15 @@ and eval_handle ctx fr h =
     | Some (r, caps) ->
         (* cancel 節の中の例外は抑制してログに記録する(第14章 §14.9 の「cancel 節の実行文脈」)。
            節の中で深さが上限を超えると、上限は予備の深さだけ引き上がる。
-           節を出るときに、上限を節に入る前の値に戻す *)
+           節を出るときに、上限を節に入る前の値に戻す。
+           宛先の起動がない操作は、最上位に達したときと同じ文言で記録する *)
         let saved = ctx.c_limit in
         (try ignore (eval ctx { slots = new_slots r; caps; dicts = [||]; anchor = anchor_parent x; off = x.an_off; res = None } r.body)
          with
          | Value.Runtime_error msg -> !Interp.cancel_log msg
          | Unwind _ -> !Interp.cancel_log "cancel 節から操作の巻き戻しで脱出しようとしました"
          | Sys_error msg -> !Interp.cancel_log ("標準出力に書き出せません: " ^ msg)
+         | Effect.Unhandled (Value.Op (op, _)) -> !Interp.cancel_log ("未処理のエフェクト操作: " ^ Type.display_of op)
          | ex -> !Interp.cancel_log (Printexc.to_string ex));
         ctx.c_limit <- saved
   in
