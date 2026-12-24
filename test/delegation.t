@@ -306,3 +306,50 @@ dimp は、宣言の 2 行を import に置き換えたものである:
   g : (() => Int32 @ {Ask}) => Int32
   g : (() => Int32 @ {Ask}) => Int32
   g : (() => Int32 @ {Ask}) => Int32
+
+修飾していない操作節のパターンも、修飾した節と同じ規則で、エフェクトの宣言に書いた引数の型と照合する。
+レコードのパターンのラベルの順と、宣言の引数の型のラベルの順は、結果に影響しない(LangSpec §18.3)。
+drec は、レコードを引数に取る操作を、修飾しない操作節だけのハンドラと、修飾した節と修飾しない節を混ぜたハンドラで処理する。
+drecp はパターンのラベルの順を、drect は宣言の型のラベルの順を入れ替えたものである。
+dreci と drecip は、宣言の 2 行を、型のラベルの順が違う宣言の import に置き換えたものである:
+
+  $ cat > dimport/drec.kel <<'EOF'
+  > effect Log = { put: ({level: Int32, text: String}) => Unit, last: () => Int32 }
+  > effect Other = { peek: () => Int32 }
+  > let body(): Int32 @ {Log, Other} = {
+  >   perform put({level = perform peek(), text = "a"})
+  >   perform put({text = "b", level = 2})
+  >   perform Log.last()
+  > }
+  > let plain(): Int32 @ {Other, Console} = body() handle {
+  >   case put({level = l, text = t}) => { echoln(t + show(l)); resume(()) }
+  >   case last() => resume(1)
+  > }
+  > let mixed(): Int32 @ {Other, Console} = body() handle {
+  >   case Log.last() => resume(2)
+  >   case put({level = l, text = t}) => { echoln(t + show(l)); resume(()) }
+  > }
+  > echoln(show(plain() handle { case peek() => resume(10) }))
+  > echoln(show(mixed() handle { case Other.peek() => resume(20) }))
+  > EOF
+  $ sed 's/{level = l, text = t}/{text = t, level = l}/' dimport/drec.kel > dimport/drecp.kel
+  $ sed 's/{level: Int32, text: String}/{text: String, level: Int32}/' dimport/drec.kel > dimport/drect.kel
+  $ printf 'pub effect Log = { put: ({text: String, level: Int32}) => Unit, last: () => Int32 }\npub effect Other = { peek: () => Int32 }\n' > dimport/librec.kel
+  $ { printf 'from "./librec" import { Log, Other }\n'; sed 1,2d dimport/drec.kel; } > dimport/dreci.kel
+  $ { printf 'from "./librec" import { Log, Other }\n'; sed 1,2d dimport/drecp.kel; } > dimport/drecip.kel
+  $ (cd dimport && diktor --type-check drec.kel > drec.out 2>&1; cat drec.out)
+  body : () => Int32 @ {Log, Other}
+  plain : () => Int32 @ {Other, Console}
+  mixed : () => Int32 @ {Other, Console}
+  _ : {}
+  _ : {}
+  $ (cd dimport && diktor drec.kel > drec.run 2>&1; cat drec.run)
+  a10
+  b2
+  1
+  a20
+  b2
+  2
+  $ for f in drecp drect dreci drecip; do
+  >   (cd dimport && diktor --type-check $f.kel 2>&1 | diff drec.out - && diktor $f.kel 2>&1 | diff drec.run -)
+  > done
