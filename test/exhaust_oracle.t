@@ -224,7 +224,7 @@ Never は、3 つ目の組と、最後の操作節の組だけで使う。
   > # 網羅的かどうかで決まり、ガードのある節は条件を満たさない。
   > # 値を持たない型と、値を持たない部分のない型では、受理するかどうかを、値の集まりからも計算する。
   > # 値を持つ型に値を持たない部分があるときは、match の反例に当てはまる値がなくてもよい(§11.2)ので、
-  > # 受理するかどうかは問わず、match の警告と合うことだけを見る
+  > # どの値にも一致する節を受理するかどうかは問わない。一致しない値のある節は、この型でも拒否である
   > NOCLAUSE = '型エラー: 操作 o{} には、ガードがなく、どんな引数にも一致する節がありません'
   > def judge_op(i, t, c, cx, code, out):
   >     p, g = c[0]
@@ -240,10 +240,10 @@ Never は、3 つ目の組と、最後の操作節の組だけで使う。
   >     if not dom:
   >         if not ok: err.append('引数の型が値を持たないのに、ガードのない節を拒否した')
   >         return '値を持たない型', err
-  >     if has_empty(t): return '値を持たない部分のある型', err
-  >     want = all(matches(p, v, t) for v in dom)
-  >     if ok != want: err.append(f'{"拒否" if want else "受理"}のはずが{"受理" if ok else "拒否"}')
-  >     return '値を持たない部分のない型', err
+  >     want, part = all(matches(p, v, t) for v in dom), has_empty(t)
+  >     if ok and not want: err.append('一致しない値のある節を受理した')
+  >     if want and not ok and not part: err.append('どの値にも一致する節を拒否した')
+  >     return ('値を持たない部分のある型' if part else '値を持たない部分のない型'), err
   > 
   > # 関数の先頭。型パラメータは、引数の型を書いた後で決まる
   > def head(i, t):
@@ -613,7 +613,7 @@ Never を含む型と 1 引数の newtype の入れ子から、節が 1 つの m
 引数の型が値を持たなければ受理され、値を持たない部分のない型では、節がどの値にも一致するときだけ受理されることも、
 値の集まりから確かめる。
 値を持つ型に値を持たない部分があるときは、match の反例に当てはまる値がなくてもよい(§11.2)ので、
-受理されるかどうかは問わず、警告と合うことだけを見る:
+どの値にも一致する節が受理されるかどうかは問わず、一致しない値のある節が拒否されることと、警告と合うことを見る:
 
   $ python3 oracle.py ops 2 80 never
   $ diktor --type-check opm.kel > opm.out
