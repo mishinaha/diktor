@@ -3767,12 +3767,15 @@ and elab_handle env level eff clauses body =
             env args param_tys
         in
         (* 引数のパターンが必ず一致する節なら真にする。
-           条件は、ガードがなく、引数のパターンの並びを 1 行のパターン行列として
-           第10章の missing に渡したときに、反例が返らないことである。
-           引数の並びを照合対象とし、この節だけを持つ match が網羅的かどうかを調べるのと同じ判定である *)
+           条件は、ガードがなく、引数の並びを照合対象として、
+           この節だけを持つ match が網羅的であることである。
+           判定は第10章の op_clause_total が行う。
+           引数の並びの型が値を持たなければ、パターンの形によらず真になる *)
         let total =
           c.T.cl_guard = None
-          && Exhaust.missing [ List.map (fun (a : T.ctor_arg_pat) -> Exhaust.convert a.T.cap_pat) args ] param_tys = None
+          && Exhaust.op_clause_total
+               (List.map (fun (a : T.ctor_arg_pat) -> Exhaust.convert a.T.cap_pat) args)
+               param_tys (repr args_row)
         in
         (cl, env2, op_ret, total))
       ops
