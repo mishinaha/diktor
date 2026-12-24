@@ -395,3 +395,35 @@ with の右辺に末尾ブロック付きの呼び出しを書くと、継続は
   (exp
    (apply f
     (extend _item a (extend _item (fn () k) (extend _item (fn (x) x) {})))))
+
+末尾ブロックを付けられる名前と、{ x => … } の引数は、小文字または _ で始まる識別子である(LangSpec §5.5、付録 A.2 の lower_ident):
+
+  $ cat > lead.kel <<'KEL'
+  > let _pass(f) = f()
+  > let pass(f) = f(41)
+  > module M { pub let _f(g: () => Int32 @ {}): Int32 @ {} = g() }
+  > let r = {_g = fn(g: () => Int32) => g() + 1}
+  > echoln(show(_pass { 42 }))
+  > echoln(show(pass { _n => _n + 1 }))
+  > echoln(show(M._f { 41 }))
+  > echoln(show(r._g { 41 }))
+  > KEL
+  $ diktor lead.kel
+  42
+  42
+  41
+  42
+
+単独の _ は識別子ではないので、引数には書けない:
+
+  $ printf '%s\n' 'let pass(f) = f(41)' 'echoln(show(pass { _ => 1 }))' > under.kel
+  $ diktor under.kel
+  under.kel:2:20: 構文エラー: 末尾ブロックの引数に _ は書けません(引数なしは { 式 }、引数を捨てる 1 引数は { case _ => 式 })
+  [2]
+
+エフェクトの操作の名前は、英小文字で始める。_ では始められない(LangSpec §2.2):
+
+  $ printf '%s\n' 'effect E = { _op: () => Int32 }' > op.kel
+  $ diktor --type-check op.kel
+  ! op.kel:1:19: 型エラー: 操作名 _op は英小文字で始めてください(handle の節が操作名として読めません)
+  [1]

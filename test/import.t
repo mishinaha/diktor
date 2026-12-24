@@ -1067,3 +1067,23 @@ import 先が別のファイルを import していれば(opx7 の libx は libz
   exit: 1
   ! usew.kel:1:19: import エラー: 標準環境の型 Widget と同じ名前の型は import できません(module を import し、修飾名で書いてください)
   exit: 1
+
+別々のファイルが宣言した同じ名前の型クラスは、1 個のファイルに両方とも import できない(LangSpec §15.4)。
+推論された型の制約にそのような型クラスが現れる関数は、その型クラスを import する別のファイルで包めば、
+注釈を付けて公開できる:
+
+  $ mkdir -p sn
+  $ printf '%s\n' 'pub type class Describe[A] { val desc: (A) => String }' 'type instance Describe[Int32] { let desc(n) = "L" }' 'pub let left[A: Describe](x: A): String = desc(x)' > sn/snl.kel
+  $ printf '%s\n' 'pub type class Describe[A] { val desc: (A) => String }' 'type instance Describe[String] { let desc(s) = "R" }' 'pub let right[A: Describe](x: A): String = desc(x)' > sn/snr.kel
+  $ printf '%s\n' 'from "./snl" import {left, Describe}' 'from "./snr" import {right, Describe}' > sn/snboth.kel
+  $ (cd sn && diktor --type-check snboth.kel)
+  ! snboth.kel:2:29: import エラー: Describe は ./snl からも import しています(別の宣言です)
+  [1]
+
+snr の Describe を import するファイルを 1 枚挟む:
+
+  $ printf '%s\n' 'from "./snr" import {right, Describe}' 'pub let h[A: Describe](x: A): String = right(x)' > sn/snw.kel
+  $ printf '%s\n' 'from "./snl" import {left, Describe}' 'from "./snw" import h' 'pub let l[A: Describe](x: A): String = left(x)' 'echoln(h("s"))' 'echoln(l(1))' > sn/snmain.kel
+  $ (cd sn && diktor snmain.kel)
+  R
+  L
