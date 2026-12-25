@@ -536,8 +536,19 @@ let rec exp env ((_, e) as node : T.exp) : I.exp =
   | T.Seq [] -> I.Rec_empty
   | T.Seq [ x ] -> exp env x
   | T.Seq es ->
+      (* 最後の式が、ブロックを囲んだフィールドが 0 個の拡張であれば、そのブロックの式をこの列に並べる。
+         構文解析は、最後の式がブロックであるブロックを 1 つの Seq にまとめるが(第3章の block_of_items)、
+         間に RecordExtend0 があるとまとめない。
+         RecordExtend0 は KIR のノードを作らないので、囲まずに書いた形と同じ seq にする。 *)
+      let rec strip ((_, e) as n : T.exp) = match e with T.RecordExtend0 r -> strip r | _ -> n in
+      let rec items = function
+        | [ ((_, T.RecordExtend0 _) as last) ] as es -> (
+            match strip last with (_, T.Seq (_ :: _ :: _ as inner)) -> items inner | _ -> es)
+        | ([] | [ _ ]) as es -> es
+        | x :: rest -> x :: items rest
+      in
       let rec go = function [] -> [] | [ last ] -> [ exp env last ] | x :: rest -> let v = exp (nt env) x in v :: go rest in
-      I.Seq (go es)
+      I.Seq (go (items es))
   | T.Match (scrut, clauses) ->
       let s = exp (nt env) scrut in
       let cls =

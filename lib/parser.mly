@@ -419,6 +419,9 @@ let rec block_of_items sloc items =
    右辺が呼び出しでなければ構文エラーにする。
    継続を差し込む先の引数行がないからである。
    これは、パーサが形だけで判断できる数少ない意味上の検査の 1 つである。
+   右辺が、呼び出しを囲んだフィールドが 0 個の拡張 `{extends f(a)}` であれば、中の呼び出しに継続を差し込み、
+   `RecordExtend0` の節は外側に残す。
+   この拡張の構文の上の扱いは、中の式に従うからである(§3.20)。
 
    継続を引数行に差し込む処理は `append_last_arg` に切り出し、末尾ブロック(§3.19)と共有する。
    差し込む先は、どちらも引数行の最も内側である。 *)
@@ -434,9 +437,13 @@ let append_last_arg sloc (d, f, args) k =
 let with_splice sloc pat call k_body =
   let k_params = match snd pat with PWildcard -> [] | _ -> [ pat ] in
   let k = mk sloc (Lambda { l_params = k_params; l_body = k_body }) in
-  match call with
-  | (d, Apply (f, args)) -> append_last_arg sloc (d, f, args) k
-  | _ -> syntax_error_at (start_of call) "with の右辺は関数呼び出しでなければなりません"
+  let rec splice call =
+    match call with
+    | (d, Apply (f, args)) -> append_last_arg sloc (d, f, args) k
+    | (d, RecordExtend0 inner) -> (d, RecordExtend0 (splice inner))
+    | _ -> syntax_error_at (start_of call) "with の右辺は関数呼び出しでなければなりません"
+  in
+  splice call
 
 (* 以下は末尾ブロック(§3.19)の補助関数である。
    `trailing_call` は、`{` の位置(lbrace_pos)と、その直前のトークンの終わり(prev_end)を受け取る。
