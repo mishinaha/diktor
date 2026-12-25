@@ -447,3 +447,14 @@ f の入力では A だけが見えるので受理し、B を宣言した後の 
   _ : Int32 = 1
   ! <stdin>:5:1: 型エラー: handle の対象エフェクトが曖昧です(A, B)。A.op のように修飾してください
   _ : Int32 = 2
+
+フィールドが 0 個の拡張 `{extends e}` の右がレコードでなければ型エラーになり、次の入力に進む:
+
+  $ diktor --repl <<'EOF2'
+  > let n = {extends 42}
+  > let r = {extends {x = 1}}
+  > {extends r}.x
+  > EOF2
+  ! <stdin>:1:9: 型エラー: {extends _R1} は Integral のインスタンスではありません
+  r : {x: Int32} = {x = 1}
+  _ : Int32 = 1

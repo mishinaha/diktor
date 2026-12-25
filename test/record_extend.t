@@ -176,3 +176,165 @@
   $ timeout 10 diktor --type-check big_tup.kel > big_tup.out; echo $?; grep -o "Int32" big_tup.out | wc -l
   0
   60000
+
+フィールドが 0 個の拡張
+=======================
+
+フィールドを 1 個も書かない `{extends e}` は、`e` と同じレコードを返す。
+右がレコード、タプル、Unit、行変数で終わるレコードなら受理し、型は右の式の型になる。
+右の型が決まっていなければ、行変数のレコードになる(f、j)。入れ子にも、選択の左にも書ける(u、g):
+
+  $ cat > ext0.kel <<'KEL'
+  > let r = {x = 1}
+  > let s = {extends r}
+  > let t: {x: Int32} = {extends r}
+  > let u = {extends {extends r}}
+  > let k = {extends ()}
+  > let w = {extends (1, 2)}
+  > let mk() = {extends {x = 2}}
+  > let v = {extends mk()}
+  > let h[R](p: {extends R}): {extends R} = {extends p}
+  > let f(p) = {extends p}
+  > let j(p) = { let q = {extends p}; q }
+  > let g(p) = {extends p}.x
+  > echoln(show(s.x + t.x + u.x + v.x))
+  > echoln(show(w._0 + w._1 + h(r).x + f(w)._1 + j(r).x + g(r)))
+  > echoln(show(k == ()))
+  > KEL
+  $ diktor --type-check ext0.kel
+  r : {x: Int32}
+  s : {x: Int32}
+  t : {x: Int32}
+  u : {x: Int32}
+  k : {}
+  w : (Int32, Int32)
+  mk : () => {x: Int32}
+  v : {x: Int32}
+  h : ({extends R1}) => {extends R1}
+  f : ({extends R1}) => {extends R1}
+  j : ({extends R1}) => {extends R1}
+  g : ({x: A extends R1}) => A
+  _ : {}
+  _ : {}
+  _ : {}
+  $ diktor ext0.kel
+  5
+  8
+  true
+
+構文木には、右の式を囲むノードが残る:
+
+  $ cat > ext0ast.kel <<'KEL'
+  > let r = {x = 1}
+  > let s = {extends r}
+  > KEL
+  $ diktor --dump-ast ext0ast.kel
+  (dlet (binding r = (extend x 1 {})))
+  (dlet (binding s = (extend0 r)))
+
+値制限は、右の式で判定する。右が構文上の値なら、束縛は一般化される(ext0gen):
+
+  $ cat > ext0gen.kel <<'KEL'
+  > let id = {extends {f = fn(x) => x}}
+  > echoln(show(id.f(1)))
+  > echoln(id.f("s"))
+  > KEL
+  $ diktor --type-check ext0gen.kel
+  id : {f: (A) => A}
+  _ : {}
+  _ : {}
+  $ diktor ext0gen.kel
+  1
+  s
+
+末尾位置も、右の式で判定する。
+関数の本体の末尾、操作節の末尾、`let rec` の右辺の中に書いた形は、
+囲まずに書いた版と同じ KIR になる(ext0pos):
+
+  $ cat > ext0pos.kel <<'KEL'
+  > effect Ask = { ask: () => {n: Int32} }
+  > let rec count(n, acc) = if n == 0 then acc else {extends count(n - 1, {c = acc.c + 1})}
+  > let q() = {n = (perform ask()).n + 1}
+  > let a = q() handle { case ask() => {extends resume({n = 41})} }
+  > let b = {
+  >   let rec down(n) = if n == 0 then {d = 0} else {extends down(n - 1)}
+  >   down(3)
+  > }
+  > echoln(show(count(1000, {c = 0}).c))
+  > echoln(show(a.n + b.d))
+  > KEL
+  $ diktor ext0pos.kel
+  1000
+  42
+  $ sed 's/{extends \(.*\)}/\1/' ext0pos.kel > ext0plain.kel; grep -c extends ext0plain.kel || true
+  0
+  $ diktor ext0plain.kel
+  1000
+  42
+  $ diktor --emit-ir-text ext0pos.kirt ext0pos.kel
+  $ diktor --emit-ir-text ext0plain.kirt ext0plain.kel
+  $ sed 's/ext0plain\.kel/ext0pos.kel/' ext0plain.kirt | cmp - ext0pos.kirt; echo $?
+  0
+
+右がレコードでなければ、フィールドが 1 個以上の拡張と同じ型エラーになる。
+数値、文字列、関数、コンストラクタの値、newtype の値、型パラメータの型の値のどれも書けない(z1〜z6):
+
+  $ cat > z1.kel <<'KEL'
+  > let n: Int32 = {extends 42}
+  > KEL
+  $ diktor --type-check z1.kel
+  ! z1.kel:1:16: 型エラー: {extends _R1} は Integral のインスタンスではありません
+  [1]
+  $ cat > z2.kel <<'KEL'
+  > let s: String = {extends "a"}
+  > KEL
+  $ diktor --type-check z2.kel
+  ! z2.kel:1:17: 型エラー: 型が一致しません: String と {extends _R1}
+  [1]
+  $ cat > z3.kel <<'KEL'
+  > let g = {extends fn(x: Int32) => x}
+  > KEL
+  $ diktor --type-check z3.kel
+  ! z3.kel:1:9: 型エラー: 型が一致しません: (Int32) => Int32 と {extends _R1}
+  [1]
+  $ cat > z4.kel <<'KEL'
+  > let o = {extends Some(1)}
+  > KEL
+  $ diktor --type-check z4.kel
+  ! z4.kel:1:9: 型エラー: 型が一致しません: Option[_A] と {extends _R1}
+  [1]
+  $ cat > z5.kel <<'KEL'
+  > newtype N = MkN({x: Int32})
+  > let n = {extends MkN({x = 1})}
+  > KEL
+  $ diktor --type-check z5.kel
+  ! z5.kel:2:9: 型エラー: 型が一致しません: N と {extends _R1}
+  [1]
+  $ cat > z6.kel <<'KEL'
+  > let f[A](x: A): A = {extends x}
+  > KEL
+  $ diktor --type-check z6.kel
+  ! z6.kel:1:21: 型エラー: スコープ付きの型が一致しません: ς1 と {extends _R1}
+  [1]
+
+右の型が決まっていない関数は、レコードだけを受け取る。レコードでない引数を渡すと型エラーになる(z7):
+
+  $ cat > z7.kel <<'KEL'
+  > let f(x) = {extends x}
+  > let a = f({x = 1})
+  > let b = f(1)
+  > KEL
+  $ diktor --type-check z7.kel
+  f : ({extends R1}) => {extends R1}
+  a : {x: Int32}
+  ! z7.kel:3:11: 型エラー: {extends _R1} は Integral のインスタンスではありません
+  [1]
+
+`let rec` の右辺に書いた無名関数を囲むと、右辺は関数の形でなくなる(z8):
+
+  $ cat > z8.kel <<'KEL'
+  > let rec f = {extends fn(x) => f(x)}
+  > KEL
+  $ diktor --type-check z8.kel
+  ! z8.kel:1:1: 型エラー: let rec の右辺は関数でなければなりません
+  [1]
