@@ -1122,3 +1122,113 @@ snr の Describe を import するファイルを 1 枚挟む:
   $ printf '%s\n' 'let k(x) = desc(x) + right(x)' > cc/c2.kel
   $ (cd cc && diktor --type-check c1.kel c2.kel)
   k : [A: Describe(c1.kel、c2.kel) + Describe(lib/dr.kel)] (A) => String
+
+ファイルへのシンボリックリンクを import すると、そのファイルの相対パスの import は、リンクのあるディレクトリから
+解決する(LangSpec §15.4)。fl/B/impl.kel は fl/A/impl.kel へのリンクで、fl/A と fl/B のそれぞれに dep.kel がある。
+リンクに 1 つのパスだけで到達するときは、リンクのあるディレクトリの dep.kel を読む:
+
+  $ mkdir -p fl/A fl/B fl/C fl/E
+  $ printf 'from "./dep" import name\npub let result: String = name\n' > fl/A/impl.kel
+  $ printf 'pub let name: String = "A"\n' > fl/A/dep.kel
+  $ printf 'pub let name: String = "B"\n' > fl/B/dep.kel
+  $ ln -s ../A/impl.kel fl/B/impl.kel
+  $ ln -s ../A/impl.kel fl/C/impl.kel
+  $ ln -s A fl/D
+  $ printf 'from "impl" import result\necholn(result)\n' > fl/search.kel
+  $ (cd fl && diktor --import-path B search.kel)
+  B
+  $ (cd fl && diktor --import-path A search.kel)
+  A
+  $ printf 'from "./B/impl" import result\nfrom "./A/dep" import name\necholn(result)\necholn(name)\n' > fl/v3.kel
+  $ (cd fl && diktor v3.kel)
+  B
+  A
+  $ printf 'from "./B/impl" import result\nfrom "./B/dep" import name\necholn(result)\necholn(name)\n' > fl/v4.kel
+  $ (cd fl && diktor v4.kel)
+  B
+  B
+
+リンクのあるディレクトリに import 先がなければ、リンクの指す先のディレクトリにあっても、見つからない:
+
+  $ (cd fl && diktor --import-path C search.kel)
+  ! C/impl.kel:1:1: import エラー: import 先が見つかりません: ./dep(C/dep.kel)
+  [1]
+
+同じファイルに、ディレクトリの異なる 2 つのパスで到達すると、エラーになる。どちらを先に読むかで、
+そのファイルの相対パスの import の行き先が変わるからである。import の順序を入れ替えても、エラーになる:
+
+  $ printf 'from "./A/impl" import result\nfrom "./B/impl" import result\necholn(result)\n' > fl/v1ab.kel
+  $ (cd fl && diktor v1ab.kel)
+  ! v1ab.kel:2:1: import エラー: ./B/impl は、別のディレクトリのパスで読み込み済みのファイルです(A/impl.kel と B/impl.kel。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)
+  [1]
+  $ printf 'from "./B/impl" import result\nfrom "./A/impl" import result\necholn(result)\n' > fl/v1ba.kel
+  $ (cd fl && diktor v1ba.kel)
+  ! v1ba.kel:2:1: import エラー: ./A/impl は、別のディレクトリのパスで読み込み済みのファイルです(B/impl.kel と A/impl.kel。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)
+  [1]
+  $ (cd fl && diktor --type-check v1ab.kel)
+  ! v1ab.kel:2:1: import エラー: ./B/impl は、別のディレクトリのパスで読み込み済みのファイルです(A/impl.kel と B/impl.kel。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)
+  [1]
+
+別々のディレクトリに置いた 2 つのリンクでも、別のファイルを経て到達しても、同じである。
+位置は、2 回目に到達した import 文である:
+
+  $ printf 'from "./B/impl" import result\nfrom "./C/impl" import result\n' > fl/v1bc.kel
+  $ (cd fl && diktor v1bc.kel)
+  ! v1bc.kel:2:1: import エラー: ./C/impl は、別のディレクトリのパスで読み込み済みのファイルです(B/impl.kel と C/impl.kel。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)
+  [1]
+  $ printf 'from "../A/impl" import result\npub let via: String = result\n' > fl/E/via.kel
+  $ printf 'from "./B/impl" import result\nfrom "./E/via" import via\necholn(via)\n' > fl/v5.kel
+  $ (cd fl && diktor v5.kel)
+  ! E/via.kel:1:1: import エラー: ../A/impl は、別のディレクトリのパスで読み込み済みのファイルです(B/impl.kel と A/impl.kel。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)
+  [1]
+
+検索パスの 2 個以上のディレクトリで、リンクとその指す先を見つけたときは、検索パスに複数あるエラーになる。
+検索パスの順序を入れ替えても、エラーになる:
+
+  $ (cd fl && diktor --import-path A --import-path B search.kel)
+  ! search.kel:1:1: import エラー: import 先が検索パスに複数あります: impl(A/impl.kel、B/impl.kel)
+  [1]
+  $ (cd fl && diktor --import-path B --import-path A search.kel)
+  ! search.kel:1:1: import エラー: import 先が検索パスに複数あります: impl(B/impl.kel、A/impl.kel)
+  [1]
+  $ (cd fl && diktor --import-path C --import-path A search.kel)
+  ! search.kel:1:1: import エラー: import 先が検索パスに複数あります: impl(C/impl.kel、A/impl.kel)
+  [1]
+
+同じディレクトリを別の表記で書いた検索パスと、ディレクトリへのリンクは、同じディレクトリの同じファイルを指すので、
+1 個と数える。ディレクトリへのリンクを通る 2 つの表記で同じファイルを import してもよい。
+同じディレクトリの中のファイルへのリンクも、ディレクトリが同じなので、指す先と両方 import できる:
+
+  $ (cd fl && diktor --import-path A --import-path ./A search.kel)
+  A
+  $ (cd fl && diktor --import-path D --import-path A search.kel)
+  A
+  $ (cd fl && diktor --import-path A --import-path D search.kel)
+  A
+  $ printf 'from "./A/impl" import result\nfrom "./D/impl" import result\necholn(result)\n' > fl/v6.kel
+  $ (cd fl && diktor v6.kel)
+  A
+  $ ln -s impl.kel fl/A/alias.kel
+  $ printf 'from "./A/alias" import result\nfrom "./A/impl" import result\necholn(result)\n' > fl/v7.kel
+  $ (cd fl && diktor v7.kel)
+  A
+
+循環の検査と、コマンド行で連結したファイルの検査は、この検査より先に行う:
+
+  $ printf 'from "../B/loop" import x\npub let y: Int32 = 1\n' > fl/A/loop.kel
+  $ ln -s ../A/loop.kel fl/B/loop.kel
+  $ printf 'from "./A/loop" import y\n' > fl/v8.kel
+  $ (cd fl && diktor v8.kel)
+  ! A/loop.kel:1:1: import エラー: import が循環しています: A/loop.kel → B/loop.kel
+  [1]
+  $ ln -s ../v9.kel fl/B/v9.kel
+  $ printf 'from "./B/v9" import y\n' > fl/v9.kel
+  $ (cd fl && diktor v9.kel)
+  ! v9.kel:1:1: import エラー: import が循環しています: v9.kel → B/v9.kel
+  [1]
+  $ printf 'pub let z: Int32 = 1\n' > fl/A/root.kel
+  $ ln -s ../A/root.kel fl/B/root.kel
+  $ printf 'from "./B/root" import z\n' > fl/v10.kel
+  $ (cd fl && diktor A/root.kel v10.kel)
+  ! v10.kel:1:1: import エラー: コマンド行で連結したファイルは import できません: ./B/root
+  [1]
