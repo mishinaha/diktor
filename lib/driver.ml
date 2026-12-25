@@ -526,6 +526,18 @@ let parse_file file = with_input (fun () -> parse_unit_with (Lexer'.from_filenam
    同じファイルを別の表記のパスやリンクから 2 回読み込むと、
    型が別物になり、初期化も 2 回行われるからである。
    本節では、この絶対パス(`realpath` で得たパス)を「正規化したパス」(`u_id`)と呼ぶ。
+
+   相対パスの import は、import を書いたファイルの実際に開くパスからファイル名を除いたディレクトリを起点にする。
+   ファイルがシンボリックリンクであっても、リンクの指す先のディレクトリは起点にしない。
+   同じファイルは 1 回だけ読むので、起点になるのは、そのファイルに最初に到達したパスのディレクトリである。
+   このディレクトリの正規化したパスを、本節では「到達のディレクトリ」と呼ぶ。
+   別のディレクトリに置いたシンボリックリンクと、その指す先のファイルとでは、到達のディレクトリが違う。
+   この 2 つを両方 import すると、どちらを先に読むかで、そのファイルの相対パスの import の行き先が変わる。
+   そこで、読み込み済みのファイルに、最初と違う到達のディレクトリのパスで到達したときはエラーにする。
+   検索パスの候補も、正規化したパスと到達のディレクトリの両方が同じものだけを 1 つと数える。
+   受理するプログラムでは、どのファイルも到達のディレクトリが 1 つに決まるので、
+   相対パスの import の行き先は、import 文の順序にも検索パスの順序にもよらない。
+   ディレクトリへのシンボリックリンクだけを通る 2 つの表記は、到達のディレクトリが同じなので、エラーにしない。
    `unix` は OCaml の配布物に含まれるので、
    §16.2 の依存の方針(menhir と sedlex に限る)の対象外とする。
 
@@ -620,7 +632,10 @@ let faithful_display ~id ~path display =
   | _ -> undotted
   | exception Unix.Unix_error _ -> undotted
 
-(* import 文の解決先を (実際に開くパス, 表示用のパス, 正規化したパス) で返す *)
+(* 到達のディレクトリは、実際に開くパスからファイル名を除いたディレクトリの、正規化したパスである *)
+let reached_dir path = realpath (Filename.dirname path)
+
+(* import 文の解決先を (実際に開くパス, 表示用のパス, 正規化したパス, 到達のディレクトリ) で返す *)
 let resolve_import ~import_path (importer : unit_src) (im : Syntax.import_decl) =
   let loc = im.Syntax.im_loc and src = im.Syntax.im_source in
   let rel, comps = split_import_path loc src in
@@ -632,7 +647,7 @@ let resolve_import ~import_path (importer : unit_src) (im : Syntax.import_decl) 
       let display = normalize_display (Filename.dirname importer.u_display ^ "/" ^ prefix ^ file) in
       if Sys.file_exists path then
         let id = realpath path in
-        (path, faithful_display ~id ~path display, id)
+        (path, faithful_display ~id ~path display, id, reached_dir path)
       else import_error loc (Printf.sprintf "import 先が見つかりません: %s(%s)" src display)
   | None -> (
       let found =
@@ -641,20 +656,23 @@ let resolve_import ~import_path (importer : unit_src) (im : Syntax.import_decl) 
             let path = Filename.concat d file in
             if Sys.file_exists path then
               let id = realpath path in
-              Some (path, faithful_display ~id ~path (normalize_display ((if d = "" then "." else d) ^ "/" ^ file)), id)
+              Some (path, faithful_display ~id ~path (normalize_display ((if d = "" then "." else d) ^ "/" ^ file)), id, reached_dir path)
             else None)
           import_path
       in
-      (* 検索パスの複数のディレクトリで同じファイルを見つけたときは、1 つと数える *)
+      (* 検索パスの複数のディレクトリで、同じファイルを同じ到達のディレクトリで見つけたときは、1 つと数える。
+         同じファイルでも到達のディレクトリが違う候補(ファイルへのシンボリックリンクと、その指す先)は、別々に数える *)
       let distinct =
-        List.fold_left (fun acc ((_, _, id) as c) -> if List.exists (fun (_, _, id') -> id' = id) acc then acc else acc @ [ c ]) [] found
+        List.fold_left
+          (fun acc ((_, _, id, dir) as c) -> if List.exists (fun (_, _, id', dir') -> id' = id && dir' = dir) acc then acc else acc @ [ c ])
+          [] found
       in
       match distinct with
       | [ c ] -> c
       | [] -> import_error loc ("import 先が検索パスに見つかりません: " ^ src)
       | cs ->
           import_error loc
-            (Printf.sprintf "import 先が検索パスに複数あります: %s(%s)" src (String.concat "、" (List.map (fun (_, d, _) -> d) cs))))
+            (Printf.sprintf "import 先が検索パスに複数あります: %s(%s)" src (String.concat "、" (List.map (fun (_, d, _, _) -> d) cs))))
 
 let read_unit ~path ~display ~id =
   let imports, decls =
@@ -671,19 +689,30 @@ let load_units options =
   let roots = List.map (fun f -> read_unit ~path:f ~display:f ~id:(realpath f)) options.o_files in
   let root_ids = List.map (fun u -> u.u_id) roots in
   let finished : (string, unit) Hashtbl.t = Hashtbl.create 8 in
+  (* reached は、import で読んだファイルの正規化したパスから、最初の (到達のディレクトリ, 表示用のパス) への表である。
+     起点のファイルは、import すると必ず下の 2 つの検査のどちらかでエラーになるので、登録しない *)
+  let reached : (string, string * string) Hashtbl.t = Hashtbl.create 8 in
   let order = ref [] in
   (* stack は訪問中の (正規化したパス, 表示用のパス) のリストで、先頭が最も新しい *)
   let rec visit stack (u : unit_src) =
     List.iter
       (fun (im : Syntax.import_decl) ->
-        let path, display, id = resolve_import ~import_path:options.o_import_path u im in
+        let path, display, id, dir = resolve_import ~import_path:options.o_import_path u im in
         u.u_targets <- u.u_targets @ [ (im, id) ];
         (if List.exists (fun (id', _) -> id' = id) stack then
            let rec from = function [] -> [] | ((id', _) :: _) as l when id' = id -> l | _ :: rest -> from rest in
            let cycle = List.map snd (from (List.rev stack)) @ [ display ] in
            import_error im.Syntax.im_loc ("import が循環しています: " ^ String.concat " → " cycle));
         if List.mem id root_ids then import_error im.Syntax.im_loc ("コマンド行で連結したファイルは import できません: " ^ im.Syntax.im_source);
+        (match Hashtbl.find_opt reached id with
+        | Some (dir', display') when dir' <> dir ->
+            import_error im.Syntax.im_loc
+              (Printf.sprintf
+                 "%s は、別のディレクトリのパスで読み込み済みのファイルです(%s と %s。相対パスの import の起点が 1 つに決まりません。LangSpec §15.4)"
+                 im.Syntax.im_source display' display)
+        | _ -> ());
         if not (Hashtbl.mem finished id) then (
+          Hashtbl.replace reached id (dir, display);
           let dep = read_unit ~path ~display ~id in
           visit ((id, display) :: stack) dep;
           Hashtbl.replace finished id ();
