@@ -472,7 +472,8 @@ let rec args_of ((_, e) : T.exp) =
      `let`、`letpat`、`letrec` の本体の式、`seq` の最後の式、`match` の節の本体、
      `&&` と `||` の右辺だけが親の値を引き継ぎ、
      それ以外の子ではどちらも偽になる(IRSpec 5.3 節)。
-     木の `Run` は KIR のノードを作らないので、その本体には環境をそのまま渡す。
+     木の `Run` と `RecordExtend0` は KIR のノードを作らないので、
+     その本体と右の式には環境をそのまま渡す。
    - 背骨の外の `resume` を書いたら、その `resume` の持ち主である操作節の関数のカウンタに 1 を足す。
      操作節の分類(§18.10)は、このカウンタが 0 かどうかで T と G を区別する。 *)
 let rec exp env ((_, e) as node : T.exp) : I.exp =
@@ -554,6 +555,7 @@ let rec exp env ((_, e) as node : T.exp) : I.exp =
       let ve = exp (nt env) v in
       let re = exp (nt env) rest in
       I.Rec_extend (l, ve, re)
+  | T.RecordExtend0 rest -> exp env rest
   | T.RecordUpdate (r, l, v) ->
       let re = exp (nt env) r in
       let ve = exp (nt env) v in

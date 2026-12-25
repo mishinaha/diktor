@@ -277,6 +277,7 @@ let rec sexp_of_exp (_, e) =
   | Match (e, cs) -> L (A "match" :: sexp_of_exp e :: List.map sexp_of_clause cs)
   | RecordEmpty -> A "{}"
   | RecordExtend (rest, l, v) -> L [ A "extend"; A l; sexp_of_exp v; sexp_of_exp rest ]
+  | RecordExtend0 e -> L [ A "extend0"; sexp_of_exp e ]
   | RecordUpdate (r, l, v) -> L [ A "update"; A l; sexp_of_exp v; sexp_of_exp r ]
   | RecordRestriction (r, l) -> L [ A "restrict"; A l; sexp_of_exp r ]
   | RecordSelection (r, l) -> L [ A "select"; A l; sexp_of_exp r ]

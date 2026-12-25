@@ -418,6 +418,7 @@ let rec eval env ((_, e) as node : T.exp) : Value.t =
       let vv = eval env v in
       let vrest = eval env rest in
       record_extend vrest (Type.intern l) vv
+  | T.RecordExtend0 rest -> eval env rest (* 重ねるフィールドがないので、右の式の値そのものである *)
   | T.RecordUpdate (r, l, v) ->
       let vr = eval env r in
       let vv = eval env v in
@@ -810,7 +811,7 @@ and eval_rec_bindings env (bs : T.let_binding list) =
    そこで、節本体の末尾の背骨にある `Resume` では、継続を try ブロックの内側で再開しない。
    背骨は、操作節の本体から末尾位置だけをたどった経路である。
    たどるのは、`Seq` の最後、`Let` と `LetRec` の本体の式、`Match` の節本体、
-   `&&` と `||` の右辺、`Run` の本体である。
+   `&&` と `||` の右辺、`Run` の本体、`RecordExtend0` の右の式である。
    `eval_clause_tail` は背骨をたどり、背骨の末尾の `Resume` に達したら、
    引数を評価して検査を済ませ、継続を再開せずに `Clause_resume v` を返す。
    背骨から外れた部分は `eval` で評価し、`Clause_value v` を返す。
@@ -954,7 +955,7 @@ and take_resume env arg =
 (* 操作節の本体を、末尾の背骨に沿って評価する(§14.9)。
    背骨は、操作節の本体から末尾位置だけをたどった経路である。
    たどるのは、`Seq` の最後、`Let` と `LetRec` の本体の式、`Match` の節本体、
-   `&&` と `||` の右辺、`Run` の本体である。
+   `&&` と `||` の右辺、`Run` の本体、`RecordExtend0` の右の式である。
    それ以外のノードは `eval` で評価し、結果を `Clause_value` で返す。
    `Handle` と `Lambda` の中には入らないので、背骨の上の `Resume` は、
    どれもこの節の resume である *)
@@ -996,7 +997,7 @@ and eval_clause_tail env ((_, e) as node : T.exp) : clause_end =
       try_clauses clauses
   | T.BinOp (l, And, r) -> if Builtin.as_bool (eval env l) then eval_clause_tail env r else Clause_value (VBool false)
   | T.BinOp (l, Or, r) -> if Builtin.as_bool (eval env l) then Clause_value (VBool true) else eval_clause_tail env r
-  | T.Run (_, body) -> eval_clause_tail env body
+  | T.Run (_, body) | T.RecordExtend0 body -> eval_clause_tail env body
   | _ -> Clause_value (eval env node)
 
 (* 節本体の末尾の背骨に `Resume` があれば真を返す。背骨の定義は `eval_clause_tail` と同じである *)
@@ -1007,7 +1008,7 @@ and spine_has_resume ((_, e) : T.exp) =
   | T.Let (_, rest) | T.LetRec (_, rest) -> spine_has_resume rest
   | T.Match (_, clauses) -> List.exists (fun ((_, c) : T.clause) -> spine_has_resume c.T.cl_body) clauses
   | T.BinOp (_, (And | Or), r) -> spine_has_resume r
-  | T.Run (_, body) -> spine_has_resume body
+  | T.Run (_, body) | T.RecordExtend0 body -> spine_has_resume body
   | _ -> false
 
 and eval_handle env body clauses =

@@ -1307,6 +1307,13 @@ module Make (Data : Data) = struct
    この順序なら `(a, b, c)` は左の要素から順に評価される。
    第14章も同じ順で評価する。
 
+   `RecordExtend0` は、フィールドを 1 個も書かない拡張 `{extends e}` である。
+   値は `e` の値そのものなので、評価だけを考えれば、構文解析が `e` に置き換えても同じである。
+   それでもノードとして残すのは、`extends` の右にレコードを求める規則(LangSpec §7.2)を、
+   フィールドの数によらず型検査が調べられるようにするためである。
+   `e` に置き換えると、型検査は `{extends 42}` と `42` を区別できない。
+   式の形を見る判定(値制限、末尾位置、期待型を渡す検査)は、このノードを `e` と同じに扱う。
+
    `RecordUpdate` が別のノードなのは、
    `{r with l = e}` が、値の中でのフィールドの順序を保つ必要があるからである。
    フィールドを除去してから追加し直すと、順序が変わり、表示も変わる。
@@ -1367,6 +1374,7 @@ module Make (Data : Data) = struct
     | RecordEmpty
     | RecordExtend of exp * string * exp
         (* (rest, label, value)。評価は value → rest の順(sample.kel:278) *)
+    | RecordExtend0 of exp (* {extends e}。フィールドが 0 個の拡張。値は e の値 *)
     | RecordUpdate of exp * string * exp (* {r with l = e}。フィールドの順序を保つための専用のノード *)
     | RecordRestriction of exp * string (* r \ l *)
     | RecordSelection of exp * string

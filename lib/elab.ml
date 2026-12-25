@@ -2313,6 +2313,7 @@ let rec is_value ((_, e) : T.exp) =
   | T.Variant (_, v) -> is_value v
   | T.Construct (_, args) -> List.for_all (fun a -> is_value a.T.ca_exp) args
   | T.RecordExtend (r, _, v) -> is_value r && is_value v
+  | T.RecordExtend0 r -> is_value r
   | T.RecordRestriction (r, _) -> is_value r
   | _ -> false
 
@@ -2811,6 +2812,12 @@ and elab_exp' env level eff node e =
    注釈のスコーレム定数を `release_rigids` で解放する(§11.28、§11.29)。
    行変数は、残りの式を推論する前に作るので、使わずに終わることがある。
 
+   フィールドが 0 個の拡張 `{extends e}`(`RecordExtend0`)も、同じ規則で型付けする。
+   `e` の型がレコード型ならその型を返し、そうでなければ新しい行変数のレコード型と単一化する。
+   `extends` の右がレコードでなければ、フィールドが 1 個以上の拡張と同じ診断になる(LangSpec §7.2)。
+   値制限(§11.9)、検査モード(§11.19)、resume の走査(§11.21)は、このノードを `e` と同じに扱う。
+   レコード型を持つ式を `{extends ...}` で囲んでも、受理と型が変わらないようにするためである。
+
    `RecordEmpty` の型が Unit なのは、Keleut の仕様による。
    Unit は空のレコードであり、専用の型ではない。
 
@@ -2859,6 +2866,15 @@ and elab_exp' env level eff node e =
             rest_row
       in
       TRecord (TRowExtend (intern l, tv, row))
+  | T.RecordExtend0 rest -> (
+      (* フィールドが 0 個の拡張も、extends の右にレコードを求める(LangSpec §7.2)。
+         型は右の式の型そのものである *)
+      match repr (elab_exp env level eff rest) with
+      | TRecord _ as t -> t
+      | t ->
+          let r = TRecord (new_record_row_var level) in
+          Unify.unify t r;
+          r)
   | T.RecordSelection (r, l) ->
       let tf = new_var level in
       let rest = new_record_row_var level in
@@ -3348,6 +3364,11 @@ and elab_check ?row_note env level eff ((_, e) as node : T.exp) expected =
           elab_check ?row_note env level eff v fty;
           elab_check ?row_note env level eff rest (TRecord rest_row)
       | exception Type_error _ -> fallback ())
+  | T.RecordExtend0 rest, TRecord _ ->
+      (* 期待型がレコードなら、右の式がレコードであることは期待型との検査が確かめるので、
+         期待型をそのまま右の式へ渡す *)
+      Tree.set_ty node expected;
+      elab_check ?row_note env level eff rest expected
   | _ -> fallback ()
 
 (* ## 11.20 操作名の解決
@@ -3496,7 +3517,7 @@ and check_resume_static ?(in_lambda = false) (((_, e) as node) : T.exp) =
   | T.RecordExtend (r, _, v) | T.RecordUpdate (r, _, v) ->
       go r;
       go v
-  | T.RecordRestriction (r, _) | T.RecordSelection (r, _) -> go r
+  | T.RecordExtend0 r | T.RecordRestriction (r, _) | T.RecordSelection (r, _) -> go r
   | T.Perform (_, a) -> go a
   | T.Run (_, b) -> go b
 

@@ -1237,6 +1237,8 @@ arg: lower_id EQ exp { (Some $1, $3) } | exp { (None, $1) }
    空、`extends` だけ、フィールドの並び、並びと `extends`、そして更新 `{base with l = e}` である。
    `extends` は、残りの行をその後ろの式から取ることを表す。
    フィールドは、先頭のものが最も外側になるように `RecordExtend` で重ねる。
+   `extends` だけの形は、重ねるフィールドがないので `RecordExtend0` にする。
+   後ろの式そのものにしないのは、その式がレコードであることを型検査が調べるからである(§1.11)。
 
    更新だけは `RecordUpdate` として AST に残す。
    拡張(`RecordExtend`)は同じラベルのフィールドをもう 1 個外側に重ねるのに対し、
@@ -1266,7 +1268,7 @@ arg: lower_id EQ exp { (Some $1, $3) } | exp { (None, $1) }
 
 record_exp:
   | LBRACE_RECORD RBRACE                        { mk $sloc RecordEmpty }
-  | LBRACE_RECORD EXTENDS exp RBRACE            { $3 }
+  | LBRACE_RECORD EXTENDS exp RBRACE            { mk $sloc (RecordExtend0 $3) }
   | LBRACE_RECORD field_list RBRACE             { record_of_args $sloc (List.map (fun (l, e) -> (Some l, e)) $2) }
   | LBRACE_RECORD field_list EXTENDS exp RBRACE
       { let rec row = function
