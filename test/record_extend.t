@@ -338,3 +338,95 @@
   $ diktor --type-check z8.kel
   ! z8.kel:1:1: 型エラー: let rec の右辺は関数でなければなりません
   [1]
+
+ブロックの最後の式が、ブロックを囲んだ拡張であるときも、囲まずに書いた版と同じ KIR になる。
+入れ子に囲んだ形と、操作節の本体に書いた形も同じである(ext0blk):
+
+  $ cat > ext0blk.kel <<'KEL'
+  > effect Ask = { ask: () => {n: Int32} }
+  > let r = {x = 1}
+  > let f() = {
+  >   echoln("a")
+  >   {extends { echoln("b"); r }}
+  > }
+  > let g() = {
+  >   echoln("c")
+  >   {extends {extends { echoln("d"); {extends { echoln("e"); r }} }}}
+  > }
+  > let q() = {n = (perform ask()).n + 1}
+  > let a = q() handle {
+  >   case ask() => {
+  >     echoln("h")
+  >     {extends { echoln("i"); resume({n = 41}) }}
+  >   }
+  > }
+  > echoln(show(f().x + g().x + a.n))
+  > KEL
+  $ diktor ext0blk.kel
+  h
+  i
+  a
+  b
+  c
+  d
+  e
+  44
+  $ sed -e ':a' -e 's/{extends \(.*\)}/\1/' -e 'ta' ext0blk.kel > ext0blkplain.kel; grep -c extends ext0blkplain.kel || true
+  0
+  $ diktor --emit-ir-text ext0blk.kirt ext0blk.kel
+  $ diktor --emit-ir-text ext0blkplain.kirt ext0blkplain.kel
+  $ sed 's/ext0blkplain\.kel/ext0blk.kel/' ext0blkplain.kirt | cmp - ext0blk.kirt; echo $?
+  0
+
+`with` の右辺の呼び出しを囲んだ形は、中の呼び出しに継続を渡す。
+拡張は、継続を渡した呼び出しの全体を囲む。入れ子に囲んだ形、`_` で受ける形、トップレベルの形も同じで、
+囲まずに書いた版と同じ KIR になる(ext0with):
+
+  $ cat > ext0with.kel <<'KEL'
+  > let g(n, k) = k(n)
+  > let u(k) = k()
+  > let h() = {
+  >   with x = {extends g(1)}
+  >   with y = {extends {extends g(x + 1)}}
+  >   {a = x + y}
+  > }
+  > let w() = {
+  >   with _ = {extends u()}
+  >   echoln("in")
+  > }
+  > echoln(show(h().a))
+  > w()
+  > with z = {extends g(5)}
+  > echoln(show(z))
+  > KEL
+  $ diktor ext0with.kel
+  3
+  in
+  5
+  $ sed -e ':a' -e 's/{extends \(.*\)}/\1/' -e 'ta' ext0with.kel > ext0withplain.kel; grep -c extends ext0withplain.kel || true
+  0
+  $ diktor --emit-ir-text ext0with.kirt ext0with.kel
+  $ diktor --emit-ir-text ext0withplain.kirt ext0withplain.kel
+  $ sed 's/ext0withplain\.kel/ext0with.kel/' ext0withplain.kirt | cmp - ext0with.kirt; echo $?
+  0
+  $ cat > ext0withast.kel <<'KEL'
+  > let g(n, k) = k(n)
+  > with z = {extends g(5)}
+  > z
+  > KEL
+  $ diktor --dump-ast ext0withast.kel
+  (dlet (binding g (params n k) = (apply k (extend _item n {}))))
+  (exp (extend0 (apply g (extend _item 5 (extend _item (fn (z) z) {})))))
+
+囲んだ式が呼び出しでなければ、囲まずに書いたときと同じ構文エラーになる(z9):
+
+  $ cat > z9.kel <<'KEL'
+  > let r = {a = 1}
+  > let h() = {
+  >   with x = {extends {extends r}}
+  >   x
+  > }
+  > KEL
+  $ diktor --type-check z9.kel
+  z9.kel:3:30: 構文エラー: with の右辺は関数呼び出しでなければなりません
+  [2]
