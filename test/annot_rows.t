@@ -1922,3 +1922,170 @@ effect の操作の型の先頭の矢印の @ は、どの書き方でも型エ�
   get
   wrap
   both
+
+名前の参照でない式を、関数型を要求しない位置に置くための書き方(LangSpec §13.2 の 1 つ目の制限)。
+コンストラクタの引数に mk() を直接置くと、行の末尾を開かないので型エラーになる:
+
+  $ cat > nonnamector.kel <<'KEL'
+  > newtype Box(() => Unit @ Console)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = Box(mk())
+  > echoln("use")
+  > b match { case Box(f) => { f(); f() } }
+  > KEL
+  $ diktor nonnamector.kel
+  ! nonnamector.kel:3:9: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ Box のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
+  [1]
+
+名前に束縛してから置く書き方と、仮引数の型が関数型である関数に渡す書き方は、
+mk() を 1 回だけ評価する。build は use より前に 1 回出る:
+
+  $ cat > nonnamebind.kel <<'KEL'
+  > newtype Box(() => Unit @ Console)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = { let g = mk(); Box(g) }
+  > echoln("use")
+  > b match { case Box(f) => { f(); f() } }
+  > KEL
+  $ diktor nonnamebind.kel
+  build
+  use
+  $ cat > nonnameparam.kel <<'KEL'
+  > newtype Box(() => Unit @ Console)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let wrap(f: () => Unit @ Console): Box = Box(f)
+  > let b = wrap(mk())
+  > echoln("use")
+  > b match { case Box(f) => { f(); f() } }
+  > KEL
+  $ diktor nonnameparam.kel
+  build
+  use
+
+無名関数で包む書き方は、mk() の評価を、包んだ無名関数の呼び出しまで遅らせ、
+呼び出すたびに評価し直す。build は use より後に、呼び出しの回数だけ出る:
+
+  $ cat > nonnamethunk.kel <<'KEL'
+  > newtype Box(() => Unit @ Console)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = Box(fn() => mk()())
+  > echoln("use")
+  > b match { case Box(f) => { f(); f() } }
+  > KEL
+  $ diktor nonnamethunk.kel
+  use
+  build
+  build
+
+フィールドの行を型パラメータにした型では、行を開かずに、フィールドの行が実引数の行に決まる。
+mk() は 1 回だけ評価され、値の型は Box[{}] になる:
+
+  $ cat > nonnamerowparam.kel <<'KEL'
+  > newtype Box[E: EffectRow](() => Unit @ E)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = Box(mk())
+  > echoln("use")
+  > b match { case Box(f) => { f(); f() } }
+  > KEL
+  $ diktor --type-check nonnamerowparam.kel
+  mk : () => (() => {} @ {}) @ {Console}
+  b : Box[{}]
+  _ : {}
+  _ : {}
+  $ diktor nonnamerowparam.kel
+  build
+  use
+
+束縛は、束縛を書いた位置で評価する。タプルの前の要素より先に束縛すると、build が a より前に出る。
+仮引数の型が関数型である関数に渡す書き方は、式の位置を変えないので、a が先に出る:
+
+  $ cat > nonnameorder.kel <<'KEL'
+  > let a(): Int32 @ Console = { echoln("a"); 1 }
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let loud(): Unit @ Console = echoln("loud")
+  > let p = { let g = mk(); (a(), if true then g else loud) }
+  > echoln("use")
+  > KEL
+  $ diktor nonnameorder.kel
+  build
+  a
+  use
+  $ cat > nonnameorder2.kel <<'KEL'
+  > let a(): Int32 @ Console = { echoln("a"); 1 }
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let loud(): Unit @ Console = echoln("loud")
+  > let open(f: () => Unit @ Console): () => Unit @ Console = f
+  > let p = (a(), if true then open(mk()) else loud)
+  > echoln("use")
+  > KEL
+  $ diktor nonnameorder2.kel
+  a
+  build
+  use
+
+無名関数で包むと、mk() が起こすエフェクトも、包んだ無名関数の行に入る。
+フィールドの行に Console がなければ、名前に束縛する書き方は型検査に通り、包む書き方は通らない:
+
+  $ cat > nonnamebindeff.kel <<'KEL'
+  > effect Foo = { foo: () => Unit }
+  > newtype Box(() => Unit @ Foo)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = { let g = mk(); Box(g) }
+  > echoln("use")
+  > (b match { case Box(f) => { f(); f() } }) handle { case foo() => resume(()) }
+  > KEL
+  $ diktor nonnamebindeff.kel
+  build
+  use
+  $ cat > nonnamethunkeff.kel <<'KEL'
+  > effect Foo = { foo: () => Unit }
+  > newtype Box(() => Unit @ Foo)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let b = Box(fn() => mk()())
+  > KEL
+  $ diktor nonnamethunkeff.kel
+  ! nonnamethunkeff.kel:4:9: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ Box のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
+  [1]
+
+関数の行のラベルがフィールドの行に含まれていなければ、どの書き方でも型検査に通らない:
+
+  $ cat > nonnamerev.kel <<'KEL'
+  > newtype Box(() => Unit @ {})
+  > let mk(): (() => Unit @ Console) @ Console = { echoln("build"); fn() => echoln("x") }
+  > let b = { let g = mk(); Box(g) }
+  > KEL
+  $ diktor nonnamerev.kel
+  ! nonnamerev.kel:3:25: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ Box のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
+  [1]
+  $ cat > nonnamerev2.kel <<'KEL'
+  > newtype Box(() => Unit @ {})
+  > let mk(): (() => Unit @ Console) @ Console = { echoln("build"); fn() => echoln("x") }
+  > let wrap(f: () => Unit @ {}): Box = Box(f)
+  > let b = wrap(mk())
+  > KEL
+  $ diktor nonnamerev2.kel
+  ! nonnamerev2.kel:4:14: 型エラー: ラベル Console がありません(行は閉じています)
+  [1]
+  $ cat > nonnamerev3.kel <<'KEL'
+  > newtype Box(() => Unit @ {})
+  > let mk(): (() => Unit @ Console) @ Console = { echoln("build"); fn() => echoln("x") }
+  > let b = Box(fn() => mk()())
+  > KEL
+  $ diktor nonnamerev3.kel
+  ! nonnamerev3.kel:3:9: 型エラー: ラベル Console がありません(行は閉じています)(コンストラクタ Box のフィールドの行です。newtype のフィールドの矢印は書いたとおりに読み、@ の省略は @ {} — 純粋 — です。行を伝えるなら行変数を型パラメータに取ってください。LangSpec §13.2)
+  [1]
+
+フィールドの行を型パラメータにした型の値は、実引数の行を型引数に持つ。
+Box(mk()) の型は Box[{}] なので、Box[{Console}] を要求する位置には置けない:
+
+  $ cat > nonnamerowparam2.kel <<'KEL'
+  > newtype Box[E: EffectRow](() => Unit @ E)
+  > let mk(): (() => Unit @ {}) @ Console = { echoln("build"); fn() => () }
+  > let use(b: Box[{Console}]): Unit @ Console = b match { case Box(f) => f() }
+  > use(Box(mk()))
+  > KEL
+  $ diktor --type-check nonnamerowparam2.kel
+  mk : () => (() => {} @ {}) @ {Console}
+  use : (Box[{Console}]) => {} @ {Console}
+  ! nonnamerowparam2.kel:4:5: 型エラー: ラベル Console がありません(行は閉じています)
+  [1]
