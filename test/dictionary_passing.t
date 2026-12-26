@@ -540,3 +540,61 @@ f は Int32 の show を、g は Boolean の show を使い、f を後でもう�
   > KEL
   $ diktor dblockexp2.kel
   1
+
+宣言の位置で評価しないのは、型クラスの制約が付いた型変数を一般化した値束縛と式文である(LangSpec §6.4)。
+前の束縛の一般化しなかった型変数だけが制約を持つ値束縛と式文は、その型変数を一般化しないので、
+宣言の位置で評価する。before を出した後、??? に到達する:
+
+  $ cat > dweakbind.kel <<'KEL'
+  > let id2 = fn(x) => x
+  > let w = id2(show)
+  > echoln("before")
+  > let p = (w, ???)
+  > echoln("after")
+  > echoln(w(1))
+  > KEL
+  $ diktor --type-check dweakbind.kel
+  id2 : (A) => A
+  w : [_A: Show] (_A) => String @ {}
+  _ : {}
+  p : [_A: Show] ((_A) => String, B)
+  _ : {}
+  _ : {}
+  $ diktor dweakbind.kel
+  before
+  実行時エラー: ??? に到達しました
+  [3]
+  $ cat > dweakexp.kel <<'KEL'
+  > let id2 = fn(x) => x
+  > let w = id2(show)
+  > echoln("before")
+  > (w, ???)
+  > echoln("after")
+  > echoln(w(1))
+  > KEL
+  $ diktor --type-check dweakexp.kel
+  id2 : (A) => A
+  w : [_A: Show] (_A) => String @ {}
+  _ : {}
+  _ : [_A: Show] ((_A) => String, B)
+  _ : {}
+  _ : {}
+  $ diktor dweakexp.kel
+  before
+  実行時エラー: ??? に到達しました
+  [3]
+
+制約の付いた型変数を一般化した値束縛は、宣言の位置で評価しないので、after まで進む:
+
+  $ cat > dgenbind.kel <<'KEL'
+  > echoln("before")
+  > let p = (show, ???)
+  > echoln("after")
+  > KEL
+  $ diktor --type-check dgenbind.kel
+  _ : {}
+  p : [A: Show] ((A) => String, B)
+  _ : {}
+  $ diktor dgenbind.kel
+  before
+  after
