@@ -71,3 +71,22 @@ cancel 節の中で起こした操作も未処理になる。その脱出は抑�
   inner cancel
   outer cancel
   [3]
+
+対話的な実行は、抑制の記録も標準出力に書く。cancel 節の中で起こした未処理の操作を抑制したときの記録は、
+その入力が受理されるときも、最上位に達したときと同じ文言である:
+
+  $ printf '%s\n' 'effect Ask = { ask: () => Int32 }' 'let r = perform Console.other() handle { case tidy() => resume(()) case cancel() => { let n = perform Console.other(); perform write("not reached\n") } }' 'let s = 1' 'let q = (({ perform ask(); 5 }) handle { case tidy() => resume(()) case cancel() => { let n = perform Console.other(); () } }) handle { case ask() => 7 }' 'let t = 2' > replcancel.in
+  $ diktor --prelude pre.kel --repl < replcancel.in
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  未処理のエフェクト操作: Console.other
+  s : Int32 = 1
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  q : Int32 = 7
+  t : Int32 = 2
+  $ diktor --prelude pre.kel --repl < replcancel.in 2> /dev/null
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  未処理のエフェクト操作: Console.other
+  s : Int32 = 1
+  cancel 節で例外が抑制されました: 未処理のエフェクト操作: Console.other
+  q : Int32 = 7
+  t : Int32 = 2
