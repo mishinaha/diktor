@@ -458,3 +458,35 @@ f の入力では A だけが見えるので受理し、B を宣言した後の 
   ! <stdin>:1:9: 型エラー: {extends _R1} は Integral のインスタンスではありません
   r : {x: Int32} = {x = 1}
   _ : Int32 = 1
+
+制約の付いた型変数が残らない値の式文は一般化しない(LangSpec §6.2)。型変数は、一般化しなかった
+束縛と同じく、先頭に _ を付けて表示する。:type は let の右辺の規則で一般化した型を表示する。
+制約の付いた型変数が残る値の式文は一般化し、同じ型の制約のない型変数も一般化する:
+
+  $ diktor --repl <<'EOF2'
+  > fn(x) => x
+  > :type fn(x) => x
+  > let _ = fn(x) => x
+  > let v = fn(x) => x
+  > Nil
+  > #A
+  > (fn(x) => x, show)
+  > (fn(x) => x, 1)
+  > EOF2
+  _ : (_A) => _A = <fn>
+  (A) => A
+  v : (A) => A = <fn>
+  _ : List[_A] = []
+  _ : #A | _R1 = #A
+  _ : [B: Show] ((A) => A, (B) => String) = (<fn>, <fn>)
+  _ : ((_A) => _A, Int32) = (<fn>, 1)
+
+ファイルの型検査でも同じ型を表示する:
+
+  $ cat > expgen.kel <<'KEL'
+  > fn(x) => x
+  > (fn(x) => x, show)
+  > KEL
+  $ diktor --type-check expgen.kel
+  _ : (_A) => _A
+  _ : [B: Show] ((A) => A, (B) => String)
